@@ -14,8 +14,7 @@
     },
     "dependencies": {
         "opal": {
-            "url": "https://github.com/praetorian555/opal/archive/refs/tags/opal-0.11.0.tar.gz",
-            "sha256": "84cde30f569375185b8813070867cf59d3effa719b492cdc26ef627acd163015",
+            "path": "../opal",
             "rules": "third-party/opal.rules.cpp"
         },
         "imgui": {
