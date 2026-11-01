@@ -295,9 +295,8 @@ and sanitizers.
 
 ## Opal port
 
-Step 2 of the order, after builder. Read against `web` at `ef8a637` (0.11.0) on 2026-11-01. Nothing here has been
-compiled: `emcc` is not installed on this machine, so which files fail is worked out from the source, and the first
-compile will correct it.
+Step 2 of the order, after builder. Read against `web` at `ef8a637` (0.11.0) on 2026-11-01. The plan below was worked
+out from the source before anything compiled. Step 2 has since compiled it, and it held.
 
 **Done when** `opal_test` passes as wasm64 under Node, the library builds as wasm64 with `OPAL_EXCEPTIONS=OFF`, which
 is how rndr takes it, and a CI job keeps both true beside the existing Windows, Linux and macOS ones.
@@ -330,7 +329,10 @@ and `thread.cpp`. The header's `#error`s catch any branch that gets missed.
 Each step is a commit or a few on Opal's `web` branch.
 
 1. **Toolchain.** Comes from the builder work above.
-2. **The library compiles.** Add `OPAL_PLATFORM_WEB` and the branches from the table.
+2. **The library compiles. Done on Opal's `web` branch, 2026-11-01.** Debug and Release, with and without exceptions,
+   on emscripten 6.0.13 with builder 0.5.0. The plan held, with two additions: `LinearAllocator::Reset` lost a `virtual`
+   that a `final` class cannot use, which clang 24's `-Wunnecessary-virtual-specifier` rejects, and `GetCpuInfo` reports
+   one core. `ThreadPool::Create` returns `CreateThread`'s `OSFailure`, so it needs no change. None of it has run yet.
    - `opal.rules.cpp` leaves `process.cpp` and `socket.cpp` out for `Platform::Web`. `-m64` comes from the toolchain
      file, so a consumer cannot disagree.
    - Build with `builder build --platform=web`. Opal's strict warnings have not been read against emscripten, so
@@ -340,21 +342,34 @@ Each step is a commit or a few on Opal's `web` branch.
    - Single-thread behaviour, since a wait with no other thread can never end. `Signal::Wait` and
      `ConditionVariable::Wait` are a contract violation when they would block, and their timed forms time out at
      once. `CreateThread` already returns `OSFailure` when `pthread_create` fails, before it spins on the thread id.
-     What `ThreadPool` does with that failure is still to read.
-3. **Allocator.** `SystemMemoryAllocator` reserves with `mmap(PROT_NONE)`, commits with `mprotect`, and wasm memory
-   has no such split. Emscripten's emulation may simply back the whole reservation at once, as remembered, which is
-   fine at the 1 MB default and wasteful for anything large. Test it and change it only if that fails. Separately, it
-   compares `mmap`'s result with `nullptr` rather than `MAP_FAILED`, so a failed reservation goes unnoticed on every
-   POSIX platform. Fix that either way.
-4. **Tests under Node.** `opal_test` needs exceptions, so this build has them on, `-fwasm-exceptions` in the toolchain.
-   Link with `-sENVIRONMENT=node`, `-sEXIT_RUNTIME=1`, `-sALLOW_MEMORY_GROWTH=1` and a larger `-sSTACK_SIZE`.
-   - Tests link with `NODERAWFS`, so they see the real disk where a browser has MEMFS. The probe found a JUnit report
-     is lost otherwise. Paths such as `/tmp` then fail on a Windows host, and the first browser run covers MEMFS.
+3. **Allocator. Done on Opal's `web` branch, 2026-11-01.** `SystemMemoryAllocator` reserves with `mmap(PROT_NONE)`,
+   commits with `mprotect`, and wasm memory has no such split. A probe under Node settled it, so nothing changes for
+   the web: emscripten's `mmap` backs and zeroes the whole reservation at once, which costs nothing at the 1 MB default
+   and is a real cost at scale, a 1 GiB reservation growing the heap to 1 GiB in 129 ms, and the heap never shrinks
+   again. So a reservation on the web should be sized for what it will use. `mmap`'s result is now compared with
+   `MAP_FAILED` rather than `nullptr`, which had hidden a failed reservation on every POSIX platform, with a test that
+   fails without the fix on Linux. Two limits turned up, neither in Opal's way today:
+   - The heap stops at 2 GiB, emscripten's default `MAXIMUM_MEMORY`, so wasm64 buys no room until a link raises it.
+     Whether builder's toolchain file or rndr sets that is open.
+   - A size past 2^53 aborts in emscripten's heap growth instead of failing, since it no longer fits a JS number.
+4. **Tests under Node. Done on Opal's `web` branch, 2026-11-01.** `builder test --platform=web --exceptions` passes in
+   Debug and Release on a Windows host: 1044 cases, 1031 passed and 13 skipped. `test_link` from the builder work
+   supplies the link flags.
+   - Tests link with `NODERAWFS`, so they see the real disk where a browser has MEMFS, and MEMFS is still unrun. On a
+     Windows host `getcwd` then returns a `C:\` path, which `NormalizePath` reads as relative, since on POSIX it turns
+     every `\` into `/`. A browser's working directory is `/`, so the library stays as it is: `file-system-test.cpp`
+     works in `.` on the web, and the two cases of `paths-test.cpp` that need an absolute working directory skip on a
+     Windows host only. They should run on a Linux host, which has not happened yet.
    - `process-test.cpp`, `socket-test.cpp`, `thread-test.cpp`, `executor-test.cpp` and `future-test.cpp` leave the web
-     build, 125 test cases, along with `opal_test_process_helper`.
+     build, along with `opal_test_process_helper`.
+   - `web-test.cpp` is new, and web only. It covers what those files would have: threads failing to start, one core,
+     and `Signal` and `ConditionVariable` waits that time out at once or report a contract violation.
    - `allocator-test.cpp`, `atomic-test.cpp` and `small-block-allocator-test.cpp` start threads in parts of their
-     cases. Those parts skip behind a test-side define.
-   - Fix what fails. MEMFS timestamps, and paths tests that assume a working directory, are the likely ones.
+     cases. Those skip through `OPAL_SKIP_WITHOUT_THREADS`, 11 cases.
+   - What failing tests found: `SetThreadName` needed a web branch, since emscripten has no `pthread_setname_np`.
+     `Commit` no longer calls `mprotect` on the web, a stub that warned on every call. `assert-test.cpp` had a variable
+     clang 24 rejects as set and never read, and `transform-test.cpp` compared a sine with `==`, which differs in the
+     last bit between compile-time folding and wasm's libm. None were the MEMFS timestamps first guessed at.
 5. **CI.** A job in `builder.yml` installs the pinned emsdk, builds both configurations from the done-when line and
    runs the tests with `builder test --platform=web`.
 6. **Docs.** `CLAUDE.md` in Opal gains the web under Platforms: POSIX, single threaded, what is left out and why.
