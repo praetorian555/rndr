@@ -370,8 +370,12 @@ Each step is a commit or a few on Opal's `web` branch.
      `Commit` no longer calls `mprotect` on the web, a stub that warned on every call. `assert-test.cpp` had a variable
      clang 24 rejects as set and never read, and `transform-test.cpp` compared a sine with `==`, which differs in the
      last bit between compile-time folding and wasm's libm. None were the MEMFS timestamps first guessed at.
-5. **CI.** A job in `builder.yml` installs the pinned emsdk, builds both configurations from the done-when line and
-   runs the tests with `builder test --platform=web`.
+5. **CI. Done on Opal's `web` branch, 2026-11-01.** A `web` job in `builder.yml`, Debug and Release on `ubuntu-24.04`,
+   installs emsdk 6.0.13, runs the tests with `builder test --platform=web --exceptions` and builds without exceptions.
+   The workflow now also runs on pushes to `web`. The first run passed all 23 jobs at `8788daa`, which also settled the
+   builder 0.5.0 pin through `setup-builder`. On a Linux host 1033 of the 1044 cases pass and 11 skip, the thread ones,
+   so the two `paths-test.cpp` cases that skip on a Windows host do run. Emscripten works on a Linux host untouched,
+   with builder's launchers and its `.emscripten` lookup as written.
 6. **Docs.** `CLAUDE.md` in Opal gains the web under Platforms: POSIX, single threaded, what is left out and why.
 
 Then rndr's core goes through the same build, which is the second half of step 2 of the order. Fixes that turn out to
