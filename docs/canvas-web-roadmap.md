@@ -72,13 +72,12 @@ its reflection.
 - `CompileResult` already carries `parameters` and `vertex_inputs`, and entry points are discovered, not listed.
 - The options stay in one place, rather than a second list to keep equal, the way `cmake/shaders.cmake` does with a
   test guarding it. They include `-matrix-layout-row-major`, which `ShaderCompiler` sets and which changes the WGSL.
-- Python stays out of the build. The emscripten build cannot compile a host tool itself, so it comes in through
-  `ExternalProject_Add` with the native compiler.
+- Python stays out of the build. The tool builds in the host configuration builder adds to a cross build, and runs
+  as a step.
 - It is not web specific. A SPIR-V target later would give Forge the same structs.
 
-It generates a header and a `.cpp` per `.slang` into the build directory, not checked in, through
-`rndr_bake_shader(target source)` beside `rndr_compile_shader`, with a depfile so an `#include`d Slang file triggers a
-rebuild.
+It generates a header and a `.cpp` per `.slang` into the build directory, not checked in, through a builder step,
+with a depfile so an `#include`d Slang file triggers a rebuild.
 
 ```cpp
 namespace Rndr::Canvas::Baked::CanvasPbr
@@ -150,7 +149,7 @@ tag: CMake through `GIT_TAG web`, builder through `{"path": "../opal"}`, since a
 `sha256`. CMake picks up new commits at configure time, and builder uses whatever the local checkout holds, so that
 checkout has to stay on `web`. Before this reaches `master`, Opal's work merges to `main` and rndr pins a tag again.
 
-**Decided, 2026-10-31:** the first web build is wasm64 (`-sMEMORY64`). `String` packs its SSO flag and size into the
+**Decided, 2026-10-31:** the first web build is wasm64 (`-m64`). `String` packs its SSO flag and size into the
 top bits of the allocator pointer and has `static_assert(sizeof(void*) == 8)`, so wasm32 fails nearly everywhere rndr
 includes it. wasm32 is dealt with if it turns out to be needed.
 
@@ -163,19 +162,7 @@ What that costs:
 - Unverified: `-sMEMORY64=2`, which as remembered lowers a wasm64 build to run on wasm32 engines. If it holds, it may
   reach Safari without changing `String`.
 
-The rest of the port:
-
-- `defines.h` knows only `_WIN32` and `__linux__`. Web defines `OPAL_PLATFORM_LINUX`, as Android does, plus a new
-  `OPAL_PLATFORM_WEB` for the exceptions, rather than a third branch in every platform `#if`.
-- `process.cpp` and `socket.cpp` stay out of the web build. rndr uses neither.
-- `LinearAllocator` reserves with `mmap(PROT_NONE)` and commits later, and wasm memory has no such split. It needs a
-  plain block or growing chunks on the web.
-- `signal.cpp` calls `SYS_futex` directly, `atomic.cpp` uses `membarrier`, and `thread.cpp` uses `SYS_gettid` and
-  affinity. All three need carve-outs, and `read-write-mutex.cpp` a look at `pthread_rwlockattr_setkind_np`, which is
-  glibc only.
-- `paths.cpp` reads `/proc/self/exe` for the executable path. rndr does not call that outside Forge.
-- Needs no change: the hash table has a scalar fallback, and `file-system.cpp` is plain POSIX.
-- Opal's suite runs under Node in CI, without the process and socket tests.
+The steps are in [Opal port](#opal-port) below.
 
 rndr itself needs `RNDR_WEB` in `definitions.hpp`, where `RNDR_DEBUG_BREAK` and the like branch, and link flags for
 memory growth and a larger stack.
@@ -231,7 +218,8 @@ assets can be converted on the host.
 ## Order
 
 1. Untangle core from Canvas (hard part 5). Worth doing regardless of what the spike says.
-2. Port Opal and rndr's core to emscripten, in CMake first, the way Android started.
+2. Teach builder emscripten, since Opal's CI is builder only and builder's host configuration runs the bake tool.
+   Then port Opal, then rndr's core.
 3. Spike: one Slang shader through WGSL to a triangle in a browser, built as wasm64, with a readback that checks a
    row-major matrix arrives correct. Decides whether the plan stands.
 4. `Application`, window and input on the web.
@@ -241,11 +229,153 @@ assets can be converted on the host.
 
 ---
 
+## Builder support
+
+Step 2 of the order, before Opal. **Decided, 2026-11-01:** the web builds through builder first, not CMake. Read
+against builder 0.4.1 on the same day, and step 1 ran on emscripten 6.0.13 by hand.
+
+**Done when** `builder build --platform=web` builds a Catch2 program as wasm64, and `builder test --platform=web` runs
+it under Node.
+
+Android left a cross build to reuse: `--platform`, a configuration per architecture, a host configuration for tools,
+and per-platform option defaults. What is missing:
+
+1. **Probe by hand. Done, 2026-11-01.** emsdk 6.0.13 is at `F:\emsdk`, with clang 24, Node 24.19.0 and Python 3.13.3,
+   not on `PATH` and not registered. What it settled:
+   - Drive everything with `em++.exe` and `emar.exe`. `emcc` leaves C++ symbols undefined at link. On Windows these are
+     launchers rather than `.bat` files, so cmd's 8191 character limit does not apply. `em++` costs 0.2 s a compile over
+     calling emsdk's `clang++` directly, which is not worth repeating its internal flags for.
+   - wasm64 is `-m64`, on compile and link. `-sMEMORY64` is deprecated and warns.
+   - The launcher needs one thing of the environment: `EMSDK_PYTHON`, or a `python.exe` on `PATH`. With it the link
+     works from an otherwise empty environment.
+   - A link writes `name.js` and `name.wasm`, with `name.html` for an `.html` output and `name.data` with
+     `--preload-file`. `-sSINGLE_FILE=1` gives one `.js`. Ninja tracks the `.wasm` as an implicit output, and deleting it
+     relinks.
+   - GCC depfiles, `@` response files, Ninja's `rspfile`, precompiled headers, `-fwasm-exceptions` and `-fno-exceptions`
+     all work as they do for clang.
+   - Node runs wasm64 without a flag, 24.19.0 and 24.16.0 alike, and a program's exit code comes through. Catch2 lists,
+     passes and fails as it does natively, under wasm64 with exceptions.
+   - A JUnit file written to MEMFS is lost with an exit code of 0. Under `-sNODERAWFS=1` it reaches the disk, absolute
+     Windows paths included. `/tmp` then means the host's, which Windows does not have.
+   - emscripten defines `__EMSCRIPTEN__`, `__wasm64__` and `__unix__` but not `__linux__`, and `long` is 64 bits.
+   - System libraries build on first use into emsdk's cache, 328 MB so far, in seconds.
+
+   Not tried: a browser, and WebGPU under wasm64.
+2. **Platform and architecture. Done on builder's `web` branch, 2026-11-01.** `Platform::Web` and `Architecture::Wasm64` in the SDK's `rules.hpp`, `rules.cpp` and
+   `rules-runner.cpp`, and `web` in the option defaults in `manifest.cpp`.
+3. **Detection. Done on builder's `web` branch, 2026-11-01.** `FindEmscripten` reads `EMSDK` and nothing else, and
+   `DetectEmscriptenToolchain` gives `em++`, `emar`, `-m64`, and emsdk's Python and Node from `.emscripten`. Actions run
+   in a stripped environment, so `HostToolchain` gained an `environment` field holding `EMSDK_PYTHON`.
+4. **Toolchain file. Done on builder's `web` branch, 2026-11-01.** `toolchains/emscripten.json` from `android.json`,
+   without `-static-libstdc++` and the rpath, with `-fwasm-exceptions` as exceptions on, `-sALLOW_MEMORY_GROWTH=1` on
+   every link, and the optimization level on the link as well as the compile, since emscripten optimizes there too.
+   No `shared_library` or sanitizers.
+5. **One cross path. Done on builder's `web` branch, 2026-11-01.** `--platform=web` works, `--arch` defaults to
+   `wasm64`, and the configuration is `web-wasm64-debug`. Android and the web share one cross path, with a host
+   configuration for tools, and `RunNinja` adds the toolchain's `environment` to the clean one.
+6. **Several link outputs. Done on builder's `web` branch, 2026-11-01.** `executable_companions` in the toolchain file
+   names what a link writes beside an executable, so Ninja tracks `name.wasm`. It is fixed per toolchain, so what a
+   target's own link flags change is not covered: `--preload-file`'s `.data` and the assets behind it stay untracked,
+   and `-sSINGLE_FILE=1` never writes the declared `.wasm`. Bundled assets (hard part 8) will need an answer.
+7. **`builder test`. Done on builder's `web` branch, 2026-11-01.** `builder test --platform=web` starts a test as
+   `node name.js`, with Node from `HostToolchain::runner`, and skips the host configuration. `test_link` in the
+   toolchain file adds `-sENVIRONMENT=node`, `-sEXIT_RUNTIME=1`, `-sNODERAWFS=1` and `-sSTACK_SIZE=8MB` to test targets,
+   so `--junit` works unchanged. A program for the browser gets none of them, and `builder run` still refuses the web:
+   Node is not what such a program runs in.
+8. **Tests, docs and a release. Done, 2026-11-01.** builder 0.5.0 is published to `setup-builder` for Windows, Linux
+   and macOS, from builder's `web` branch, which is pushed and not merged to `main`. `setup-builder` needed no change,
+   and Opal's `web` branch pins 0.5.0 in `builder.yml`. Its CI runs on `main` only, so that pin has not run there yet.
+   The done-when above holds on the released binary, on Windows: a real Catch2 program ran under Node, with `--list`,
+   `--filter`, `--junit` and exceptions. The `[emscripten]` tests skip on Linux and macOS, where no emsdk is installed.
+
+Later: `--preload-file` from a module's `assets`, `builder run` in a browser with a local server, a packaged page,
+and sanitizers.
+
+---
+
+## Opal port
+
+Step 2 of the order, after builder. Read against `web` at `ef8a637` (0.11.0) on 2026-11-01. Nothing here has been
+compiled: `emcc` is not installed on this machine, so which files fail is worked out from the source, and the first
+compile will correct it.
+
+**Done when** `opal_test` passes as wasm64 under Node, the library builds as wasm64 with `OPAL_EXCEPTIONS=OFF`, which
+is how rndr takes it, and a CI job keeps both true beside the existing Windows, Linux and macOS ones.
+
+### Scope
+
+| Area | On the web | Change |
+|---|---|---|
+| `defines.h` | No platform is defined | New `OPAL_PLATFORM_WEB`, which implies `OPAL_PLATFORM_POSIX` |
+| Containers, math, JSON, hashing, `String`, RNG | Portable, and wasm64 keeps `sizeof(void*) == 8` | None expected |
+| Hash table | No `__SSE2__`, so the scalar path | None. `-msimd128` is a later speed-up |
+| `CpuPause` | No x86 or ARM, so it compiles to nothing | None |
+| `MallocAllocator`, `time.cpp`, `logging.cpp` | POSIX path | None expected |
+| `file-system.cpp` | POSIX path over MEMFS | None expected. Its tests decide |
+| `SystemMemoryAllocator` | `mmap` and `mprotect` are emulated | Test first, see step 3 |
+| `Mutex`, `ReadWriteMutex` | Emscripten's pthread stubs | None. `setkind_np` is already guarded by `__GLIBC__` |
+| `ConditionVariable`, `Signal` | Linux branches, nothing can wake a wait | Single-thread behaviour, see step 2 |
+| `atomic.cpp` | `membarrier` is Linux | Take the macOS branch: a plain fence |
+| `thread.cpp` | Thread id, affinity and two more Linux branches | Carve-outs. `CreateThread` needs none |
+| `paths.cpp` | `GetExecutablePath` reads `/proc/self/exe` | Returns an error |
+| `process.cpp`, `socket.cpp` | Nothing to run them on | Out of the web build. rndr uses neither |
+
+The platform macro changes from what was first planned. 0.11.0 added `OPAL_PLATFORM_POSIX`, so the web joins that
+beside Linux and macOS, rather than posing as Linux the way Android does. Most platform `#if`s then work untouched,
+and what is left is the 13 Linux-only branches in `atomic.cpp`, `condition-variable.cpp`, `paths.cpp`, `signal.cpp`
+and `thread.cpp`. The header's `#error`s catch any branch that gets missed.
+
+### Steps
+
+Each step is a commit or a few on Opal's `web` branch.
+
+1. **Toolchain.** Comes from the builder work above.
+2. **The library compiles.** Add `OPAL_PLATFORM_WEB` and the branches from the table.
+   - `opal.rules.cpp` leaves `process.cpp` and `socket.cpp` out for `Platform::Web`. `-m64` comes from the toolchain
+     file, so a consumer cannot disagree.
+   - Build with `builder build --platform=web`. Opal's strict warnings have not been read against emscripten, so
+     expect to fix them here.
+   - The native-storage `static_assert`s in `mutex.cpp`, `condition-variable.cpp` and `read-write-mutex.cpp` check
+     the 64 byte buffers against wasm64's pthread types.
+   - Single-thread behaviour, since a wait with no other thread can never end. `Signal::Wait` and
+     `ConditionVariable::Wait` are a contract violation when they would block, and their timed forms time out at
+     once. `CreateThread` already returns `OSFailure` when `pthread_create` fails, before it spins on the thread id.
+     What `ThreadPool` does with that failure is still to read.
+3. **Allocator.** `SystemMemoryAllocator` reserves with `mmap(PROT_NONE)`, commits with `mprotect`, and wasm memory
+   has no such split. Emscripten's emulation may simply back the whole reservation at once, as remembered, which is
+   fine at the 1 MB default and wasteful for anything large. Test it and change it only if that fails. Separately, it
+   compares `mmap`'s result with `nullptr` rather than `MAP_FAILED`, so a failed reservation goes unnoticed on every
+   POSIX platform. Fix that either way.
+4. **Tests under Node.** `opal_test` needs exceptions, so this build has them on, `-fwasm-exceptions` in the toolchain.
+   Link with `-sENVIRONMENT=node`, `-sEXIT_RUNTIME=1`, `-sALLOW_MEMORY_GROWTH=1` and a larger `-sSTACK_SIZE`.
+   - Tests link with `NODERAWFS`, so they see the real disk where a browser has MEMFS. The probe found a JUnit report
+     is lost otherwise. Paths such as `/tmp` then fail on a Windows host, and the first browser run covers MEMFS.
+   - `process-test.cpp`, `socket-test.cpp`, `thread-test.cpp`, `executor-test.cpp` and `future-test.cpp` leave the web
+     build, 125 test cases, along with `opal_test_process_helper`.
+   - `allocator-test.cpp`, `atomic-test.cpp` and `small-block-allocator-test.cpp` start threads in parts of their
+     cases. Those parts skip behind a test-side define.
+   - Fix what fails. MEMFS timestamps, and paths tests that assume a working directory, are the likely ones.
+5. **CI.** A job in `builder.yml` installs the pinned emsdk, builds both configurations from the done-when line and
+   runs the tests with `builder test --platform=web`.
+6. **Docs.** `CLAUDE.md` in Opal gains the web under Platforms: POSIX, single threaded, what is left out and why.
+
+Then rndr's core goes through the same build, which is the second half of step 2 of the order. Fixes that turn out to
+be general go to Opal's `main` as well, rather than waiting for the branch to merge.
+
+### Left out on purpose
+
+- wasm32. `String` stays as it is, per the wasm64 decision.
+- Threads. `-pthread`, `emscripten_futex_wait` and a threaded test run come with web audio, if it comes.
+- A browser test run. Node and Chrome share V8, and the headless browser arrives with `[canvas]`.
+
+---
+
 ## Open questions
 
 - Does any desktop project outside this repo, such as the video player, use Canvas or ImGui? If none does, OpenGL is
   deleted at cutover. If one does, the OpenGL Canvas is frozen until a replacement exists on Forge.
-- Is builder expected to target emscripten, or does the web stay CMake only for now, as Android has?
+- Does rndr's web build stay builder only? CMake would need the bake tool as an external project, and CMake is due to
+  be retired.
 - Does the C++ API stay the public surface, or do pages need a JavaScript or TypeScript binding as well?
 - Is Chrome and Firefox enough for good, or does Safari become a target? wasm64 leaves it out today. Unverified:
   current WebGPU support in Firefox and on Android browsers, which decides how far this reaches.
