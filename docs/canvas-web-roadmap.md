@@ -118,9 +118,11 @@ Checked on 2026-10-31: `slangc` 2026.10.2, the pinned version, compiled both ent
 `bitmap-text-render.slang` and `canvas-pbr.slang` to WGSL. The PBR fragment shader is 13.4 KB, 3.1 KB gzipped, from
 a run without the row-major option. The PBR vertex shader also compiles with it.
 
-Unverified: no browser has validated that WGSL, matrices have not been checked on a GPU, and the inline shaders in
-the grid, shape and cubemap renderers have not been tried. The spike below exists to answer this, and the rest of the
-plan depends on the answer.
+The spike settled the core of it, 2026-11-01: a Slang shader with a uniform matrix, compiled to WGSL with
+`-matrix-layout-row-major`, renders correctly in a browser on a real GPU, see step 3 of the order. Slang stores the rows
+as an array of `vec4` and multiplies `v * M`, so a row-major `Matrix4x4f` goes in by `memcpy`. Still unverified: textures,
+samplers and storage buffers through WGSL, the PBR shaders in a browser, and the inline shaders in the grid, shape and
+cubemap renderers.
 
 ### 2. Main loop
 
@@ -157,8 +159,8 @@ What that costs:
 
 - Safari, on macOS and iOS, does not run Memory64. Chrome has since 133 and Firefox since 134, so those two are the
   target for now.
-- Whether `emdawnwebgpu`, the WebGPU binding emscripten uses, works under `MEMORY64` is not confirmed. Dawn has fixes
-  for it, but no statement of support turned up. The spike has to run as wasm64.
+- `emdawnwebgpu`, the WebGPU binding emscripten uses, works under `MEMORY64`. The spike ran on it as wasm64: adapter,
+  device, pipelines, a canvas surface, a texture copy and a buffer map.
 - Unverified: `-sMEMORY64=2`, which as remembered lowers a wasm64 build to run on wasm32 engines. If it holds, it may
   reach Safari without changing `String`.
 
@@ -233,7 +235,13 @@ assets can be converted on the host.
 2. Teach builder emscripten, since Opal's CI is builder only and builder's host configuration runs the bake tool.
    Then port Opal, then rndr's core.
 3. Spike: one Slang shader through WGSL to a triangle in a browser, built as wasm64, with a readback that checks a
-   row-major matrix arrives correct. Decides whether the plan stands.
+   row-major matrix arrives correct. Decides whether the plan stands. **Done, 2026-11-01: it stands.** In Chromium 152
+   on an NVIDIA GPU, emscripten 6.0.13 with `--use-port=emdawnwebgpu`, linked against `libRndr.a`, a triangle drew on a
+   canvas with `sizeof(void*) == 8`. Every one of the 4096 readback pixels not within a pixel of an edge matched what
+   the CPU worked out from the rndr matrix. The same program without `-matrix-layout-row-major` fails with 934
+   mismatched, so the check tells the two apart, and the flag is required. It ran on callbacks alone, as hard part 3
+   proposed: no Asyncify, no JSPI, and `main` returned at once. Not covered: Firefox, a software adapter, and rndr's
+   pinned Slang, since this ran on the Vulkan SDK's `slangc`.
 4. `Application`, window and input on the web.
 5. The bake tool, then the renderers on top of it with the `Brush` rework.
 6. Tests in a headless browser.
