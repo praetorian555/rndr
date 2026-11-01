@@ -169,10 +169,22 @@ memory growth and a larger stack.
 
 ### 5. Core depends on Canvas
 
-- `include/rndr/file.hpp` includes `rndr/canvas/renderers/pbr-renderer.hpp`.
-- `src/projection-camera.cpp` includes `rndr/canvas/projections.hpp`.
+Done, 2026-11-01.
 
-Both have to leave Canvas whichever way the rest goes, or the desktop build cannot drop it.
+- `include/rndr/file.hpp` included `rndr/canvas/renderers/pbr-renderer.hpp` and used nothing from it, so the include
+  went.
+- `src/projection-camera.cpp` needed `Canvas::Orthographic` and `Canvas::Perspective`. They moved to
+  `rndr/projections.hpp` as `OrthographicOpenGL` and `PerspectiveOpenGL`, beside the Vulkan pair.
+
+`ApiComplexity::Basic` still means OpenGL's depth range of -1 to 1, and WebGPU's is 0 to 1, so the projection Canvas
+uses changes when the renderers move.
+
+The core then compiled for the web in Debug and Release with `builder build --platform=web`, in the second half of
+step 2 of the order, and a small program linked against it ran under Node: projections, `ProjectionCamera`, `Bitmap`
+and the clock. It needed `RNDR_WEB`, and rules that leave out `process.cpp` and `socket.cpp` in `opal.rules.cpp`, the
+OpenGL backend in `imgui.rules.cpp`, and Slang. `application.cpp` and `platform-application.cpp` stay out of the web
+build until step 4, since `Application` is built around a window. `assimp`, `ktx`, `tests` and `samples` default off
+on the web, so `rndr_test` does not build there yet.
 
 ### 6. Tests
 

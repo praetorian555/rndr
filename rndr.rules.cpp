@@ -10,8 +10,8 @@ static constexpr const char* k_rndr_version = "0.9.6";
 
 static bool RndrHasShaderCompiler(const Builder::Rules::ConfigurationInfo& c)
 {
-    // Slang ships no Android build, so there shaders are compiled on the host.
-    return !c.platform.Is(Builder::Rules::Platform::Android);
+    // Slang ships no Android or web build, so there shaders are compiled on the host.
+    return !c.platform.Is(Builder::Rules::Platform::Android) && !c.platform.Is(Builder::Rules::Platform::Web);
 }
 
 // Every module starts from cmake/compiler-warnings.cmake and cmake/compiler-options.cmake: strict, as
@@ -52,8 +52,12 @@ BUILDER_MODULE(Rndr, m, t)
     m.public_deps = {"opal::Opal", "imgui::Imgui", "StbImage"};
 
     m.sources.Add("src", {"time.cpp", "input-system.cpp", "projection-camera.cpp", "file.cpp", "bitmap.cpp", "fly-camera.cpp",
-                          "frames-per-second-counter.cpp", "trace.cpp", "log.cpp", "projections.cpp", "application.cpp",
-                          "platform-application.cpp", "pixel-format.cpp"});
+                          "frames-per-second-counter.cpp", "trace.cpp", "log.cpp", "projections.cpp", "pixel-format.cpp"});
+    // The web has no window yet, and Application is built around one.
+    if (!t.platform.Is(Platform::Web))
+    {
+        m.sources.Add("src", {"application.cpp", "platform-application.cpp"});
+    }
     if ((canvas || forge) && shader_compiler)
     {
         m.sources.Add("src/core/shader-compiler.cpp");

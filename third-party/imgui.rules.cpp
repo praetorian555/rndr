@@ -5,15 +5,19 @@
 BUILDER_MODULE(Imgui, m, t)
 {
     m.public_includes = {"."};
-    for (const char* source : {"imgui.cpp", "imgui_draw.cpp", "imgui_demo.cpp", "imgui_tables.cpp", "imgui_widgets.cpp",
-                               "backends/imgui_impl_opengl3.cpp"})
+    for (const char* source : {"imgui.cpp", "imgui_draw.cpp", "imgui_demo.cpp", "imgui_tables.cpp", "imgui_widgets.cpp"})
     {
         m.sources.Add(source);
     }
     m.headers.Add("imgui.h");
     m.headers.Add("imconfig.h");
     m.headers.Add("imgui_internal.h");
-    m.headers.Add("backends/imgui_impl_opengl3.h");
+    // The web has no OpenGL to render with.
+    if (!t.platform.Is(Platform::Web))
+    {
+        m.sources.Add("backends/imgui_impl_opengl3.cpp");
+        m.headers.Add("backends/imgui_impl_opengl3.h");
+    }
     if (t.platform.Is(Platform::Windows))
     {
         m.sources.Add("backends/imgui_impl_win32.cpp");

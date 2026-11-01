@@ -12,6 +12,8 @@
 #define RNDR_ANDROID 1
 #elif defined(OPAL_PLATFORM_LINUX)
 #define RNDR_LINUX 1
+#elif defined(OPAL_PLATFORM_WEB)
+#define RNDR_WEB 1
 #endif
 
 #if defined(OPAL_DEBUG)
@@ -24,7 +26,7 @@
 #define RNDR_ALIGN(Amount) __declspec(align(Amount))
 #define RNDR_FORCE_INLINE __forceinline
 #define RNDR_DEBUG_BREAK __debugbreak()
-#elif RNDR_LINUX || RNDR_ANDROID
+#elif RNDR_LINUX || RNDR_ANDROID || RNDR_WEB
 #if defined(__clang__)
 #define RNDR_OPTIMIZE_OFF _Pragma("clang optimize off")
 #define RNDR_OPTIMIZE_ON _Pragma("clang optimize on")
