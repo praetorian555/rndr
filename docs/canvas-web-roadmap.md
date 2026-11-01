@@ -376,7 +376,8 @@ Each step is a commit or a few on Opal's `web` branch.
    builder 0.5.0 pin through `setup-builder`. On a Linux host 1033 of the 1044 cases pass and 11 skip, the thread ones,
    so the two `paths-test.cpp` cases that skip on a Windows host do run. Emscripten works on a Linux host untouched,
    with builder's launchers and its `.emscripten` lookup as written.
-6. **Docs.** `CLAUDE.md` in Opal gains the web under Platforms: POSIX, single threaded, what is left out and why.
+6. **Docs. Done on Opal's `web` branch, 2026-11-01.** `CLAUDE.md` in Opal has the web under Platforms: POSIX, single
+   threaded, what is left out and why.
 
 Then rndr's core goes through the same build, which is the second half of step 2 of the order. Fixes that turn out to
 be general go to Opal's `main` as well, rather than waiting for the branch to merge.
