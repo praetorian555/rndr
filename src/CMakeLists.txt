@@ -34,10 +34,6 @@ set(SOURCE_LIST
         "${PROJECT_SOURCE_DIR}/src/application.cpp"
         "${PROJECT_SOURCE_DIR}/src/platform-application.cpp"
         "${PROJECT_SOURCE_DIR}/src/pixel-format.cpp"
-        # Canvas-namespaced but pure math with no GL dependency, and projection-camera.cpp
-        # (always built) calls it, so it cannot be gated on RNDR_CANVAS.
-        "${PROJECT_SOURCE_DIR}/include/rndr/canvas/projections.hpp"
-        "${PROJECT_SOURCE_DIR}/src/canvas/projections.cpp"
 )
 
 if (${RNDR_CANVAS} OR ${RNDR_FORGE})

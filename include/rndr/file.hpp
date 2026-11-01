@@ -9,10 +9,6 @@
 
 #include "rndr/bitmap.hpp"
 
-#if RNDR_CANVAS
-#include "rndr/canvas/renderers/pbr-renderer.hpp"
-#endif
-
 #if RNDR_AUDIO
 #include "rndr/audio/audio-clip.hpp"
 #include "rndr/audio/audio-types.hpp"

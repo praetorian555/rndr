@@ -53,7 +53,7 @@ BUILDER_MODULE(Rndr, m, t)
 
     m.sources.Add("src", {"time.cpp", "input-system.cpp", "projection-camera.cpp", "file.cpp", "bitmap.cpp", "fly-camera.cpp",
                           "frames-per-second-counter.cpp", "trace.cpp", "log.cpp", "projections.cpp", "application.cpp",
-                          "platform-application.cpp", "pixel-format.cpp", "canvas/projections.cpp"});
+                          "platform-application.cpp", "pixel-format.cpp"});
     if ((canvas || forge) && shader_compiler)
     {
         m.sources.Add("src/core/shader-compiler.cpp");

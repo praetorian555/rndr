@@ -3,7 +3,7 @@
 #include "opal/paths.h"
 #include "rndr/canvas/context.hpp"
 #include "rndr/canvas/gl-result.hpp"
-#include "rndr/canvas/projections.hpp"
+#include "rndr/projections.hpp"
 #include "rndr/file.hpp"
 #include "rndr/log.hpp"
 
@@ -236,7 +236,7 @@ void Rndr::Canvas::BitmapTextRenderer::Render(DrawList& draw_list)
 {
     const f32 width = static_cast<f32>(m_context->GetWidth());
     const f32 height = static_cast<f32>(m_context->GetHeight());
-    const Matrix4x4f mvp = Orthographic(0, width, 0, height, -1.0f, 1.0f);
+    const Matrix4x4f mvp = OrthographicOpenGL(0, width, 0, height, -1.0f, 1.0f);
 
     (void)m_brush.SetUniform("mvp", mvp);
     m_brush.SetTexture("glyph_atlas", m_glyph_atlas);

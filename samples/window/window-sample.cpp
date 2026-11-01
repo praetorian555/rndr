@@ -7,7 +7,7 @@
 #include "rndr/application.hpp"
 #include "rndr/canvas/context.hpp"
 #include "rndr/canvas/draw-list.hpp"
-#include "rndr/canvas/projections.hpp"
+#include "rndr/projections.hpp"
 #include "rndr/canvas/texture.hpp"
 #include "rndr/fly-camera.hpp"
 #include "rndr/frames-per-second-counter.hpp"

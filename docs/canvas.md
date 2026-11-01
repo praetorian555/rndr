@@ -375,8 +375,8 @@ Attributes: `Position`, `Normal`, `UV`, `Color`, `Tangent`.
 Utility functions for creating projection matrices. Both produce right-handed view space matrices that map Z to [-1, 1].
 
 ```cpp
-auto ortho = Canvas::Orthographic(-500.0f, 500.0f, -100.0f, 100.0f, 0.1f, 100.0f);
-auto persp = Canvas::Perspective(60.0f, width / height, 0.1f, 100.0f);
+auto ortho = OrthographicOpenGL(-500.0f, 500.0f, -100.0f, 100.0f, 0.1f, 100.0f);
+auto persp = PerspectiveOpenGL(60.0f, width / height, 0.1f, 100.0f);
 ```
 
 ### Format
@@ -569,7 +569,7 @@ A minimal render loop drawing a PBR cube with a grid and skybox:
 #include "rndr/canvas/renderers/pbr-renderer.hpp"
 #include "rndr/canvas/renderers/grid-renderer.hpp"
 #include "rndr/canvas/renderers/cubemap-renderer.hpp"
-#include "rndr/canvas/projections.hpp"
+#include "rndr/projections.hpp"
 
 // Setup (once).
 auto context = Canvas::Context::CreateContext(window).GetValue();
@@ -588,7 +588,7 @@ material.metallic_factor = 0.8f;
 // Frame loop.
 while (running)
 {
-    auto vp = Canvas::Perspective(60.0f, aspect, 0.1f, 1000.0f) * view;
+    auto vp = PerspectiveOpenGL(60.0f, aspect, 0.1f, 1000.0f) * view;
 
     Canvas::DrawList draw_list;
     draw_list.SetRenderTarget(context);
