@@ -271,8 +271,11 @@ Steps:
 1. **Frame loop. Done, 2026-11-02.** `Application::RunFrames` takes an owned `FrameHandler`, whose `Frame` returns false
    to stop. It is static, because the handler owns the `Application` and may destroy it. On the desktop it loops in place,
    so `while` loops keep working and no sample has to move.
-2. **Backend skeleton.** `web-application` and `web-window` in `platform/`, `RNDR_WEB` branches in `application.cpp` and
-   `platform-application.cpp`, and both back in the web build. `RunFrames` registers with `requestAnimationFrame`.
+2. **Backend skeleton. Done, 2026-11-02.** `WebApplication` and `WebWindow` in `platform/`, `RNDR_WEB` branches in
+   `application.cpp` and `platform-application.cpp`, and both back in the web build. `RunFrames` registers with
+   `requestAnimationFrame` and clamps a delta to 0.25 s, so the first frame back from a hidden tab does not jump. In
+   headless Edge `main` returned first, then 120 frames ran from a handler owning the `Application` and its window. The
+   window is a size from the desc for now, and `ProcessSystemEvents` has nothing to drain yet.
 3. **Window on a canvas element.** One window: a second `CreateGenericWindow` is an error. The selector comes through
    `GenericWindowDesc`, `#canvas` by default. Size from CSS size and `devicePixelRatio`. Move, minimize and title do
    nothing or report `FeatureNotSupported`. `OnWindowClose` never fires, since a tab just goes away.
@@ -281,12 +284,13 @@ Steps:
    `preventDefault` so the browser's shortcuts do not take game keys.
 5. **The rest.** `CursorPositionMode::ResetToCenter` is Pointer Lock, which needs a click first. `SetCursorPosition`
    cannot work. One monitor, from `window.screen`. The browser's clipboard is asynchronous, so set works and get is
-   `FeatureNotSupported` until something needs it. Gamepads wait. `requestAnimationFrame` stops in a hidden tab, so the
-   first delta back is clamped.
+   `FeatureNotSupported` until something needs it. Gamepads wait.
 6. **Page and sample.** `samples/web-window` with its `index.html`. It needs `--use-port=emdawnwebgpu` and
    `-sENVIRONMENT=web` through the rules, which have not been tried and may need builder to change.
 7. **Test.** `html5.h` does not run under Node, so until the headless browser of step 6 of the order this is synthetic
-   events in a browser, checked against what the page prints.
+   events in a browser, checked against what the page prints. The app's browser pane does not fire
+   `requestAnimationFrame` while it is hidden, so a frame loop runs in headless Edge instead: `msedge --headless=new`,
+   with the page sending what it prints to the local server. `--virtual-time-budget` does not tick frames.
 
 ---
 

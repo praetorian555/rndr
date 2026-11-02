@@ -20,6 +20,8 @@
 #elif RNDR_LINUX
 #include "rndr/platform/linux-application.hpp"
 #include "rndr/platform/linux-window.hpp"
+#elif RNDR_WEB
+#include "rndr/platform/web-application.hpp"
 #endif
 
 namespace
@@ -71,6 +73,8 @@ Rndr::Application::Application(const ApplicationDesc& desc) : m_desc(desc)
         Opal::MakeScoped<PlatformApplication, AndroidApplication>(Opal::GetDefaultAllocator(), this, desc.android_application);
 #elif RNDR_LINUX
     m_platform_application = Opal::MakeScoped<PlatformApplication, LinuxApplication>(Opal::GetDefaultAllocator(), this);
+#elif RNDR_WEB
+    m_platform_application = Opal::MakeScoped<PlatformApplication, WebApplication>(Opal::GetDefaultAllocator(), this);
 #else
 #error "Platform not supported!"
 #endif
@@ -114,6 +118,9 @@ void Rndr::Application::RunFrames(Opal::ScopePtr<FrameHandler> handler)
     {
         return;
     }
+#if RNDR_WEB
+    RunFramesInBrowser(std::move(handler));
+#else
     Timestamp previous = GetTimestamp();
     while (true)
     {
@@ -125,6 +132,7 @@ void Rndr::Application::RunFrames(Opal::ScopePtr<FrameHandler> handler)
             break;
         }
     }
+#endif
 }
 
 void Rndr::Application::ShowCursor(bool show)

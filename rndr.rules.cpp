@@ -52,12 +52,8 @@ BUILDER_MODULE(Rndr, m, t)
     m.public_deps = {"opal::Opal", "imgui::Imgui", "StbImage"};
 
     m.sources.Add("src", {"time.cpp", "input-system.cpp", "projection-camera.cpp", "file.cpp", "bitmap.cpp", "fly-camera.cpp",
-                          "frames-per-second-counter.cpp", "trace.cpp", "log.cpp", "projections.cpp", "pixel-format.cpp"});
-    // The web has no window yet, and Application is built around one.
-    if (!t.platform.Is(Platform::Web))
-    {
-        m.sources.Add("src", {"application.cpp", "platform-application.cpp"});
-    }
+                          "frames-per-second-counter.cpp", "trace.cpp", "log.cpp", "projections.cpp", "application.cpp",
+                          "platform-application.cpp", "pixel-format.cpp"});
     if ((canvas || forge) && shader_compiler)
     {
         m.sources.Add("src/core/shader-compiler.cpp");
@@ -112,6 +108,10 @@ BUILDER_MODULE(Rndr, m, t)
     {
         m.sources.Add("src/platform", {"linux-application.cpp", "linux-window.cpp"});
         m.private_deps.push_back("Xcb");
+    }
+    else if (t.platform.Is(Platform::Web))
+    {
+        m.sources.Add("src/platform", {"web-application.cpp", "web-window.cpp"});
     }
     else if (t.platform.Is(Platform::Android))
     {

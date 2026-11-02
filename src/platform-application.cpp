@@ -8,6 +8,8 @@
 #include "rndr/platform/android-window.hpp"
 #elif RNDR_LINUX
 #include "rndr/platform/linux-window.hpp"
+#elif RNDR_WEB
+#include "rndr/platform/web-window.hpp"
 #endif
 
 Rndr::PlatformApplication::~PlatformApplication()
@@ -48,6 +50,8 @@ Opal::Expected<Opal::Ref<Rndr::GenericWindow>, Rndr::ErrorCode> Rndr::PlatformAp
     Opal::Expected<Opal::ScopePtr<GenericWindow>, ErrorCode> window_result = AndroidWindow::Create(resolved_desc);
 #elif RNDR_LINUX
     Opal::Expected<Opal::ScopePtr<GenericWindow>, ErrorCode> window_result = LinuxWindow::Create(resolved_desc);
+#elif RNDR_WEB
+    Opal::Expected<Opal::ScopePtr<GenericWindow>, ErrorCode> window_result = WebWindow::Create(resolved_desc);
 #else
 #error "Platform not supported!"
 #endif
