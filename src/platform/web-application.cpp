@@ -5,6 +5,7 @@
 #include <emscripten/html5.h>
 
 #include "rndr/log.hpp"
+#include "rndr/platform/web-window.hpp"
 
 namespace
 {
@@ -47,6 +48,10 @@ Rndr::WebApplication::~WebApplication() = default;
 void Rndr::WebApplication::ProcessSystemEvents(u32 timeout_ms)
 {
     (void)timeout_ms;
+    for (const Opal::ScopePtr<GenericWindow>& window : m_generic_windows)
+    {
+        static_cast<WebWindow*>(window.Get())->Refresh(*m_message_handler);
+    }
 }
 
 void Rndr::WebApplication::ShowCursor(bool show)

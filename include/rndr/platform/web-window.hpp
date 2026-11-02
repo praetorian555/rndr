@@ -6,6 +6,7 @@
 
 #include "opal/container/expected.h"
 #include "opal/container/scope-ptr.h"
+#include "opal/container/string.h"
 
 #include "rndr/error-codes.hpp"
 #include "rndr/generic-window.hpp"
@@ -14,12 +15,23 @@
 namespace Rndr
 {
 
-/** A canvas element on the page. The page lays it out, so what moves or decorates a desktop window does nothing here. */
+struct SystemMessageHandler;
+
+/**
+ * A canvas element on the page. The page lays it out, so what moves or decorates a desktop window does nothing here. GetSize is
+ * the element's size in device pixels, which the drawing buffer follows, and GetNativeHandle is its CSS selector.
+ */
 class WebWindow : public GenericWindow
 {
 public:
-    /** @return The window. */
+    /**
+     * Takes over the canvas element desc names.
+     * @return ErrorCode::InvalidArgument when the page has no such element, ErrorCode::FeatureNotSupported when a window is
+     * already live, since a page gets one.
+     */
     [[nodiscard]] static Opal::Expected<Opal::ScopePtr<GenericWindow>, ErrorCode> Create(const GenericWindowDesc& desc);
+
+    ~WebWindow() override;
 
     ErrorCode RequestClose() override;
 
@@ -62,19 +74,32 @@ public:
     [[nodiscard]] bool IsHighPrecisionCursorModeEnabled() const override { return false; }
 
     [[nodiscard]] Vector2i GetPosition() const override { return Vector2i(0); }
-    [[nodiscard]] Vector2i GetSize() const override { return Vector2i(m_desc.width, m_desc.height); }
+    [[nodiscard]] Vector2i GetSize() const override { return Vector2i(m_width, m_height); }
     [[nodiscard]] Vector2i GetCursorClientPosition() const override { return Vector2i(0); }
     [[nodiscard]] GenericWindowMode GetMode() const override { return GenericWindowMode::Windowed; }
     [[nodiscard]] NativeWindowHandle GetNativeHandle() const override;
     [[nodiscard]] NativeDisplayHandle GetNativeDisplayHandle() const override { return nullptr; }
 
 private:
-    explicit WebWindow(const GenericWindowDesc& desc) : GenericWindow(desc) {}
+    explicit WebWindow(const GenericWindowDesc& desc) : GenericWindow(desc), m_selector(desc.web_canvas_selector) {}
 
     template <typename T, typename... Args>
     friend T* Opal::New(Opal::AllocatorBase* /*allocator*/, Args&&... /*args*/);
 
+    /** ProcessSystemEvents calls Refresh, since a page's layout can change the element at any time without an event. */
+    friend class WebApplication;
+
+    /** Sizes the drawing buffer. The page may give the element no CSS size, in which case the desc does. */
+    void Initialize();
+    /** Follows the element's CSS size and the page's device pixel ratio, reporting what changed. */
+    void Refresh(SystemMessageHandler& message_handler);
+    /** Sets the drawing buffer to a CSS size in device pixels. */
+    void ApplySize(f64 css_width, f64 css_height);
+
+    Opal::StringUtf8 m_selector;
     bool m_is_enabled = true;
+    i32 m_width = 0;
+    i32 m_height = 0;
 };
 
 }  // namespace Rndr

@@ -166,6 +166,11 @@ struct GenericWindowDesc
     ScreenOrientation orientation = ScreenOrientation::Any;
     /** See GenericWindow::SetPreferredRefreshRate. 0 for no preference. */
     f32 preferred_refresh_rate = 0.0f;
+    /**
+     * Web only: the CSS selector of the canvas element that is the window. The element has to be on the page. If the page
+     * gives it a CSS size, that size is the window's and width and height are ignored; otherwise they set it, in CSS pixels.
+     */
+    const char* web_canvas_selector = "#canvas";
 };
 
 class GenericWindow
@@ -393,6 +398,7 @@ private:
     friend class WindowsApplication;
     friend class LinuxApplication;
     friend class AndroidApplication;
+    friend class WebWindow;
     void MarkClosed() { m_is_closed = true; }
     void SetDpiScale(f32 dpi_scale) { m_dpi_scale = dpi_scale; }
 };

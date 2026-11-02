@@ -2,13 +2,105 @@
 
 #if RNDR_WEB
 
+#include <emscripten/emscripten.h>
+#include <emscripten/html5.h>
+
 #include "rndr/application.hpp"
+#include "rndr/log.hpp"
+#include "rndr/system-message-handler.hpp"
+
+namespace
+{
+bool g_is_window_live = false;
+
+Rndr::i32 ToDevicePixels(Rndr::f64 css_size, Rndr::f64 device_pixel_ratio)
+{
+    const Rndr::i32 size = static_cast<Rndr::i32>(css_size * device_pixel_ratio + 0.5);
+    return size > 0 ? size : 1;
+}
+}  // namespace
 
 Opal::Expected<Opal::ScopePtr<Rndr::GenericWindow>, Rndr::ErrorCode> Rndr::WebWindow::Create(const GenericWindowDesc& desc)
 {
     using ResultType = Opal::Expected<Opal::ScopePtr<GenericWindow>, ErrorCode>;
+    if (g_is_window_live)
+    {
+        RNDR_LOG_ERROR("A page has one window, and one is live");
+        return ResultType(ErrorCode::FeatureNotSupported);
+    }
+    f64 css_width = 0;
+    f64 css_height = 0;
+    if (desc.web_canvas_selector == nullptr ||
+        emscripten_get_element_css_size(desc.web_canvas_selector, &css_width, &css_height) != EMSCRIPTEN_RESULT_SUCCESS)
+    {
+        RNDR_LOG_ERROR("The page has no canvas element '{}'", desc.web_canvas_selector != nullptr ? desc.web_canvas_selector : "");
+        return ResultType(ErrorCode::InvalidArgument);
+    }
     Opal::ScopePtr<GenericWindow> window = Opal::MakeScoped<GenericWindow, WebWindow>(Opal::GetDefaultAllocator(), desc);
+    static_cast<WebWindow*>(window.Get())->Initialize();
+    g_is_window_live = true;
     return ResultType(std::move(window));
+}
+
+Rndr::WebWindow::~WebWindow()
+{
+    g_is_window_live = false;
+}
+
+void Rndr::WebWindow::Initialize()
+{
+    SetDpiScale(static_cast<f32>(emscripten_get_device_pixel_ratio()));
+    f64 css_width = 0;
+    f64 css_height = 0;
+    emscripten_get_element_css_size(*m_selector, &css_width, &css_height);
+
+    // An element the page leaves unsized takes its layout size from the drawing buffer, and following that would grow it every frame.
+    emscripten_set_canvas_element_size(*m_selector, static_cast<int>(css_width) + 1, static_cast<int>(css_height) + 1);
+    f64 probed_width = 0;
+    f64 probed_height = 0;
+    emscripten_get_element_css_size(*m_selector, &probed_width, &probed_height);
+    if (probed_width != css_width)
+    {
+        css_width = m_desc.width;
+        css_height = m_desc.height;
+        emscripten_set_element_css_size(*m_selector, css_width, css_height);
+    }
+    ApplySize(css_width, css_height);
+}
+
+void Rndr::WebWindow::Refresh(SystemMessageHandler& message_handler)
+{
+    const f64 device_pixel_ratio = emscripten_get_device_pixel_ratio();
+    if (static_cast<f32>(device_pixel_ratio) != GetDpiScale())
+    {
+        const f32 new_dpi_scale = static_cast<f32>(device_pixel_ratio);
+        SetDpiScale(new_dpi_scale);
+        on_dpi_change.Execute(new_dpi_scale);
+        message_handler.OnWindowDpiChanged(*this, new_dpi_scale);
+    }
+
+    f64 css_width = 0;
+    f64 css_height = 0;
+    // A hidden element measures zero, and the window keeps its size until it is back.
+    if (emscripten_get_element_css_size(*m_selector, &css_width, &css_height) != EMSCRIPTEN_RESULT_SUCCESS || css_width <= 0 || css_height <= 0)
+    {
+        return;
+    }
+    const i32 width = ToDevicePixels(css_width, device_pixel_ratio);
+    const i32 height = ToDevicePixels(css_height, device_pixel_ratio);
+    if (width != m_width || height != m_height)
+    {
+        ApplySize(css_width, css_height);
+        message_handler.OnWindowSizeChanged(*this, m_width, m_height);
+    }
+}
+
+void Rndr::WebWindow::ApplySize(f64 css_width, f64 css_height)
+{
+    const f64 device_pixel_ratio = emscripten_get_device_pixel_ratio();
+    m_width = ToDevicePixels(css_width, device_pixel_ratio);
+    m_height = ToDevicePixels(css_height, device_pixel_ratio);
+    emscripten_set_canvas_element_size(*m_selector, m_width, m_height);
 }
 
 Rndr::ErrorCode Rndr::WebWindow::RequestClose()
@@ -45,13 +137,13 @@ Rndr::ErrorCode Rndr::WebWindow::SetOpacity(f32 opacity)
 
 Rndr::ErrorCode Rndr::WebWindow::SetTitle(const Opal::StringUtf8& title)
 {
-    (void)title;
-    return ErrorCode::FeatureNotSupported;
+    emscripten_set_window_title(*title);
+    return ErrorCode::Success;
 }
 
 Rndr::NativeWindowHandle Rndr::WebWindow::GetNativeHandle() const
 {
-    return reinterpret_cast<NativeWindowHandle>(const_cast<WebWindow*>(this));
+    return reinterpret_cast<NativeWindowHandle>(const_cast<char*>(*m_selector));
 }
 
 #endif  // RNDR_WEB

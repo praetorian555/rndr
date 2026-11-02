@@ -276,9 +276,16 @@ Steps:
    `requestAnimationFrame` and clamps a delta to 0.25 s, so the first frame back from a hidden tab does not jump. In
    headless Edge `main` returned first, then 120 frames ran from a handler owning the `Application` and its window. The
    window is a size from the desc for now, and `ProcessSystemEvents` has nothing to drain yet.
-3. **Window on a canvas element.** One window: a second `CreateGenericWindow` is an error. The selector comes through
-   `GenericWindowDesc`, `#canvas` by default. Size from CSS size and `devicePixelRatio`. Move, minimize and title do
-   nothing or report `FeatureNotSupported`. `OnWindowClose` never fires, since a tab just goes away.
+3. **Window on a canvas element. Done, 2026-11-02.** One window: a second `CreateGenericWindow` reports
+   `FeatureNotSupported`, and a missing element `InvalidArgument`. The selector comes through
+   `GenericWindowDesc::web_canvas_selector`, `#canvas` by default, and is what `GetNativeHandle` returns. `GetSize` is
+   the element's CSS size times `devicePixelRatio`, and the drawing buffer follows it. `ProcessSystemEvents` measures
+   the element every frame instead of listening for `resize`, since a page's layout can change it without an event. An
+   element with no CSS size of its own takes its layout from the drawing buffer, which would grow it every frame, so
+   `Initialize` tests for that by nudging the buffer, and then `width` and `height` from the desc set its CSS size.
+   Without that guard a canvas reached 33554432 pixels wide in 20 frames. Move, minimize and opacity do nothing or
+   report `FeatureNotSupported`, `SetTitle` sets the page's title, and fullscreen waits. The browser never sends
+   `OnWindowClose`, since a tab just goes away.
 4. **Input through `emscripten/html5.h`.** `KeyboardEvent.code` to `InputPrimitive`, `OnCharacter` from `key`, mouse
    buttons, double click, wheel, movement from `movementX` and `movementY`, focus and tab visibility, and
    `preventDefault` so the browser's shortcuts do not take game keys.
