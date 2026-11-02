@@ -242,10 +242,51 @@ assets can be converted on the host.
    mismatched, so the check tells the two apart, and the flag is required. It ran on callbacks alone, as hard part 3
    proposed: no Asyncify, no JSPI, and `main` returned at once. Not covered: Firefox, a software adapter, and rndr's
    pinned Slang, since this ran on the Vulkan SDK's `slangc`.
-4. `Application`, window and input on the web.
+4. `Application`, window and input on the web. See the section below.
 5. The bake tool, then the renderers on top of it with the `Brush` rework.
 6. Tests in a headless browser.
 7. Delete OpenGL, WGL and `glad`, and flip the build defaults.
+
+---
+
+## Application on the web
+
+Step 4 of the order, read against `canvas-web` at `829d321` on 2026-11-02. `PlatformApplication` and `GenericWindow` are
+interfaces and `SystemMessageHandler` already carries what `InputSystem` needs, so the web is one more backend beside
+Linux and Android, with one API addition.
+
+**Done when** a sample in a browser opens a canvas, clears it through WebGPU, ticks frames and reports keyboard and mouse
+input, with `application.cpp` and `platform-application.cpp` back in the web build.
+
+Two things shape it:
+
+- **`main`'s stack does not survive.** The browser needs `main` to return, so a loop body cannot reach `app` and `window`
+  as locals. The frame's state lives on the heap and the loop owns it. The spike got away with globals.
+- **Events cannot be pulled.** DOM callbacks fire between frames, not inside `ProcessSystemEvents`. `WebApplication`
+  queues them and drains the queue in `ProcessSystemEvents`, so handlers run at the same point in a frame as on the
+  desktop. `timeout_ms` is ignored, since nothing may block.
+
+Steps:
+
+1. **Frame loop. Done, 2026-11-02.** `Application::RunFrames` takes an owned `FrameHandler`, whose `Frame` returns false
+   to stop. It is static, because the handler owns the `Application` and may destroy it. On the desktop it loops in place,
+   so `while` loops keep working and no sample has to move.
+2. **Backend skeleton.** `web-application` and `web-window` in `platform/`, `RNDR_WEB` branches in `application.cpp` and
+   `platform-application.cpp`, and both back in the web build. `RunFrames` registers with `requestAnimationFrame`.
+3. **Window on a canvas element.** One window: a second `CreateGenericWindow` is an error. The selector comes through
+   `GenericWindowDesc`, `#canvas` by default. Size from CSS size and `devicePixelRatio`. Move, minimize and title do
+   nothing or report `FeatureNotSupported`. `OnWindowClose` never fires, since a tab just goes away.
+4. **Input through `emscripten/html5.h`.** `KeyboardEvent.code` to `InputPrimitive`, `OnCharacter` from `key`, mouse
+   buttons, double click, wheel, movement from `movementX` and `movementY`, focus and tab visibility, and
+   `preventDefault` so the browser's shortcuts do not take game keys.
+5. **The rest.** `CursorPositionMode::ResetToCenter` is Pointer Lock, which needs a click first. `SetCursorPosition`
+   cannot work. One monitor, from `window.screen`. The browser's clipboard is asynchronous, so set works and get is
+   `FeatureNotSupported` until something needs it. Gamepads wait. `requestAnimationFrame` stops in a hidden tab, so the
+   first delta back is clamped.
+6. **Page and sample.** `samples/web-window` with its `index.html`. It needs `--use-port=emdawnwebgpu` and
+   `-sENVIRONMENT=web` through the rules, which have not been tried and may need builder to change.
+7. **Test.** `html5.h` does not run under Node, so until the headless browser of step 6 of the order this is synthetic
+   events in a browser, checked against what the page prints.
 
 ---
 

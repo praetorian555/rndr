@@ -30,6 +30,20 @@ struct ApplicationDesc
 class GenericWindow;
 struct GenericWindowDesc;
 
+/** What Application::RunFrames calls once per frame. It owns everything a frame uses, see Application::RunFrames. */
+class FrameHandler
+{
+public:
+    virtual ~FrameHandler() = default;
+
+    /**
+     * Run one frame.
+     * @param delta_seconds Seconds since the previous frame started; close to zero on the first one.
+     * @return False to stop.
+     */
+    virtual bool Frame(f32 delta_seconds) = 0;
+};
+
 class Application : public SystemMessageHandler
 {
 public:
@@ -90,6 +104,15 @@ public:
      *                  one event arrives.
      */
     void ProcessSystemEvents(u32 timeout_ms = 0);
+
+    /**
+     * Run a handler once per frame until its Frame returns false, then destroy it. This is the loop that holds on every
+     * platform. A browser freezes the tab under a `while` loop, so on the web this returns before the first frame and the
+     * caller's stack is gone by then: the handler owns everything a frame uses, the Application and its windows included.
+     * Static for that reason, since the Application may be destroyed with the handler.
+     * @param handler What to run. Null does nothing.
+     */
+    static void RunFrames(Opal::ScopePtr<FrameHandler> handler);
 
     /** Cursor manipulation API. */
     void ShowCursor(bool show);

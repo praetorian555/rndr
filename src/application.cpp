@@ -10,6 +10,7 @@
 #include "rndr/log.hpp"
 #include "rndr/monitor-info.hpp"
 #include "rndr/platform-application.hpp"
+#include "rndr/time.hpp"
 
 #if RNDR_WINDOWS
 #include "rndr/platform/windows-application.hpp"
@@ -105,6 +106,25 @@ Rndr::InputSystem& Rndr::Application::GetInputSystemChecked() const
 void Rndr::Application::ProcessSystemEvents(u32 timeout_ms)
 {
     m_platform_application->ProcessSystemEvents(timeout_ms);
+}
+
+void Rndr::Application::RunFrames(Opal::ScopePtr<FrameHandler> handler)
+{
+    if (!handler.IsValid())
+    {
+        return;
+    }
+    Timestamp previous = GetTimestamp();
+    while (true)
+    {
+        const Timestamp now = GetTimestamp();
+        const f32 delta_seconds = static_cast<f32>(GetDuration(previous, now));
+        previous = now;
+        if (!handler->Frame(delta_seconds))
+        {
+            break;
+        }
+    }
 }
 
 void Rndr::Application::ShowCursor(bool show)
