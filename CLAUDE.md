@@ -113,6 +113,12 @@ output endpoint and plays through it; it skips on a machine without one, and `RN
 a failure. Read [docs/audio.md](docs/audio.md) before touching `src/audio/` - the thread split and the clip-lifetime
 rule are the whole design.
 
+The web backend (`src/platform/web-*.cpp`) is not in `rndr_test`: `html5.h` needs a page, which Node does not have.
+`web_platform_test` is a page of its own, run in headless Edge or Chrome, and exits 1 on a failed check:
+
+    builder build web_platform_test --platform=web --build-dir=build/builder
+    python test/web/run-web-platform-test.py build/builder/web-wasm64-debug/bin
+
 ## Commits
 
 `type(Scope): Sentence-case subject`, imperative, no trailing period — e.g.

@@ -324,10 +324,22 @@ Steps:
    so a readback belongs inside `requestAnimationFrame`. Run by hand on 2026-11-07 in a visible window of the default
    browser on Windows, with a real keyboard and mouse, pointer lock and resizing included: all as described. Not
    tried: Firefox and Safari, and a software adapter.
-7. **Test.** `html5.h` does not run under Node, so until the headless browser of step 6 of the order this is synthetic
-   events in a browser, checked against what the page prints. The app's browser pane does not fire
-   `requestAnimationFrame` while it is hidden, so a frame loop runs in headless Edge instead: `msedge --headless=new`,
-   with the page sending what it prints to the local server. `--virtual-time-budget` does not tick frames.
+7. **Test. Done, 2026-11-07.** `html5.h` does not run under Node, so the backend's test is a page of its own rather
+   than a case in `rndr_test`: `web_platform_test`, from `test/web`, built for the web alone. The program registers a
+   `SystemMessageHandler` that records every event it is given as a line the page reads, and exports what the page
+   calls. `web-platform-test.html` drives it with synthetic DOM events and checks 61 things against the recorded
+   events, the DOM and what the backend reports: the window and frame loop of steps 1 to 3, the keyboard and mouse of
+   step 4, and the cursor, pointer lock, clipboard and monitor of step 5. Synthetic events carry no user activation,
+   so the page stands in for `navigator.userActivation`, the pointer lock and the clipboard. `run-web-platform-test.py`
+   serves the build's `bin`, opens the page with `?report` in headless Edge or Chrome, or `RNDR_TEST_BROWSER`, at
+   device pixel ratios 1 and 2, each with a fresh profile, collects the lines the page sends to `/log` and exits 1
+   on a failed check or a page that never finishes. `--headless=new` ticks `requestAnimationFrame` in real time, where
+   the app's browser pane does not while hidden and `--virtual-time-budget` does not at all. All 61 pass at both
+   ratios, and fourteen mutations of the backend each fail at least one. Opened through `builder run
+   web_platform_test --platform=web` the page lists the checks itself. Not covered: WebGPU, which the sample of step 6
+   shows by hand, the clamp on a frame's delta, an element with no CSS size of its own, and browsers other than
+   Chromium. It is not part of `builder test`, which runs Node, and step 6 of the order is where the suite moves into
+   a browser.
 
 ---
 

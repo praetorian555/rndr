@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{{ NAME }}}</title>
+<style>
+    html, body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 monospace; }
+    #canvas { display: block; width: 320px; height: 200px; background: #234; }
+    #outside { height: 40px; }
+    #results { margin: 0; padding: 4px 8px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="outside"></div>
+<pre id="results"></pre>
+<script>
+// The web backend driven by synthetic DOM events, checked against what it delivers to a SystemMessageHandler, what it does
+// to the DOM and what it reports. run-web-platform-test.py opens this page with ?report and collects the lines from /log.
+var reporting = location.search.indexOf('report') >= 0;
+var results = document.getElementById('results');
+function report(text) {
+    results.textContent += text + '\n';
+    console.log(text);
+    if (reporting) {
+        fetch('/log?' + encodeURIComponent(text));
+    }
+}
+var passed = 0, failed = 0;
+function check(name, ok, detail) {
+    if (ok) { ++passed; } else { ++failed; }
+    report((ok ? 'PASS ' : 'FAIL ') + name + (ok || detail === undefined ? '' : ' [' + detail + ']'));
+}
+function same(name, actual, expected) {
+    var a = JSON.stringify(actual), e = JSON.stringify(expected);
+    check(name, a === e, 'got ' + a + ', expected ' + e);
+}
+
+var consoleErrors = [];
+var consoleError = console.error;
+console.error = function () { consoleErrors.push(Array.prototype.join.call(arguments, ' ')); consoleError.apply(console, arguments); };
+window.addEventListener('error', function (event) { report('FAIL uncaught: ' + event.message); ++failed; });
+
+// A trusted click carries transient user activation and a synthetic one does not, so the page grants it for a click alone.
+var activation = false;
+Object.defineProperty(navigator, 'userActivation', { configurable: true, get: function () { return { isActive: activation, hasBeenActive: true }; } });
+
+var Module = {
+    print: function (text) { report('out ' + text); },
+    printErr: function (text) { report('err ' + text); },
+    onRuntimeInitialized: function () { runTests().catch(function (e) { ++failed; report('FAIL exception ' + e + ' ' + e.stack); report('DONE ' + passed + ' passed, ' + failed + ' failed'); }); },
+};
+
+function frames(n) {
+    var target = Module._test_frames() + n;
+    return new Promise(function (resolve) {
+        function tick() { if (Module._test_frames() >= target) { resolve(); } else { requestAnimationFrame(tick); } }
+        requestAnimationFrame(tick);
+    });
+}
+function settle() { return new Promise(function (resolve) { setTimeout(resolve, 0); }); }
+function takeEvents() { var e = window.rndrEvents || []; window.rndrEvents = []; return e; }
+/** @return The events the next frame delivers, after the ones already waiting are dropped. */
+async function deliver(action) {
+    await frames(1);
+    takeEvents();
+    var result = action();
+    await frames(1);
+    return { events: takeEvents(), result: result };
+}
+function key(type, code, keyText, options) {
+    var init = Object.assign({ code: code, key: keyText, bubbles: true, cancelable: true }, options || {});
+    return window.dispatchEvent(new KeyboardEvent(type, init));
+}
+function press(code, keyText, options) {
+    var notPrevented = key('keydown', code, keyText, options);
+    key('keyup', code, keyText, options);
+    return notPrevented;
+}
+var canvas = document.getElementById('canvas');
+function mouseAt(target, type, x, y, init) {
+    var rect = canvas.getBoundingClientRect();
+    return target.dispatchEvent(new MouseEvent(type, Object.assign({ bubbles: true, cancelable: true, clientX: rect.left + x, clientY: rect.top + y }, init || {})));
+}
+function click() {
+    activation = true;
+    mouseAt(canvas, 'mousedown', 5, 5, { button: 0 });
+    mouseAt(canvas, 'mouseup', 5, 5, { button: 0 });
+    activation = false;
+}
+
+async function runTests() {
+    var M = Module;
+    var dpr = window.devicePixelRatio;
+    var px = function (css) { return Math.floor(css * dpr + 0.5); };
+    var at = function (css) { return Math.floor(css * dpr); };
+    var fns = M._test_error_code(2);
+    report('device pixel ratio ' + dpr);
+    await frames(2);
+
+    // Window and frame loop.
+    same('main returns before the first frame', M._test_frames_when_main_returned(), 0);
+    same('a missing canvas element is InvalidArgument', M._test_missing_element_error(), M._test_error_code(1));
+    same('a second window is FeatureNotSupported', M._test_second_window_error(), fns);
+    same('the window is the element\'s CSS size in device pixels', [M._test_window_width(), M._test_window_height()], [px(320), px(200)]);
+    same('the drawing buffer follows it', [canvas.width, canvas.height], [px(320), px(200)]);
+    same('SetTitle sets the page title', [M._test_set_title(), document.title], [0, 'rndr título']);
+    var resized = await deliver(function () { canvas.style.width = '200px'; });
+    same('a layout change reports the new size', resized.events, ['size ' + px(200) + ' ' + px(200)]);
+    same('and the window and buffer take it', [M._test_window_width(), canvas.width], [px(200), px(200)]);
+    canvas.style.width = '320px';
+    await frames(2);
+
+    // Keyboard.
+    takeEvents();
+    press('KeyA', 'a');
+    same('events wait for ProcessSystemEvents', takeEvents(), []);
+    await frames(1);
+    same('a key and what it types', takeEvents(), ['down 65 0', 'char 97 0', 'up 65 0']);
+    var r = await deliver(function () { return key('keydown', 'KeyA', 'a', { repeat: true }); });
+    same('a held key repeats', r.events, ['down 65 1', 'char 97 1']);
+    key('keyup', 'KeyA', 'a');
+    r = await deliver(function () { return press('KeyQ', 'a'); });
+    same('keys are physical: KeyQ typing a on AZERTY', r.events, ['down 81 0', 'char 97 0', 'up 81 0']);
+    r = await deliver(function () {
+        key('keydown', 'ShiftLeft', 'Shift', { shiftKey: true });
+        press('KeyB', 'B', { shiftKey: true });
+        return key('keyup', 'ShiftLeft', 'Shift');
+    });
+    same('Shift types nothing itself', r.events, ['down 160 0', 'down 66 0', 'char 66 0', 'up 66 0', 'up 160 0']);
+    r = await deliver(function () { return press('KeyC', 'c', { ctrlKey: true }); });
+    same('a shortcut is a key but types nothing', r.events, ['down 67 0', 'up 67 0']);
+    check('and stays the browser\'s', r.result === true);
+    r = await deliver(function () { return press('KeyE', '€', { ctrlKey: true, altKey: true }); });
+    same('AltGr, Control and Alt together, types', r.events, ['down 69 0', 'char 8364 0', 'up 69 0']);
+    r = await deliver(function () { return press('Digit2', 'é'); });
+    same('a key typing two UTF-8 bytes', r.events, ['down 50 0', 'char 233 0', 'up 50 0']);
+    r = await deliver(function () { return press('Enter', 'Enter'); });
+    same('Enter types a carriage return', r.events, ['down 13 0', 'char 13 0', 'up 13 0']);
+    check('a game key is kept from the browser', press('KeyW', 'w') === false);
+    r = await deliver(function () { return press('F5', 'F5'); });
+    same('a function key is reported', r.events, ['down 116 0', 'up 116 0']);
+    check('and left to the browser', r.result === true);
+    r = await deliver(function () { return press('IntlUnknownKey', 'Unidentified'); });
+    same('an unknown key reports nothing', r.events, []);
+    check('and stays the browser\'s', r.result === true);
+    r = await deliver(function () { key('keydown', 'KeyD', 'd'); window.dispatchEvent(new FocusEvent('blur')); });
+    same('losing the focus lets go of held keys', r.events, ['down 68 0', 'char 100 0', 'up 68 0']);
+    same('and the window is not focused', M._test_is_focused(), 0);
+    window.dispatchEvent(new FocusEvent('focus'));
+    same('until the focus comes back', M._test_is_focused(), 1);
+
+    // Mouse, in device pixels.
+    r = await deliver(function () { return mouseAt(canvas, 'mousemove', 30, 40, { movementX: 3, movementY: -2 }); });
+    same('movement and position', r.events, ['move ' + (3 * dpr) + ' ' + (-2 * dpr) + ' ' + at(30) + ' ' + at(40)]);
+    r = await deliver(function () {
+        mouseAt(canvas, 'mousedown', 30, 40, { button: 0 });
+        return mouseAt(document.getElementById('outside'), 'mouseup', 30, 220, { button: 0 });
+    });
+    same('a button let go outside the canvas is seen', r.events, ['mousedown 1 ' + at(30) + ' ' + at(40), 'mouseup 1 ' + at(30) + ' ' + at(40)]);
+    r = await deliver(function () {
+        mouseAt(canvas, 'mousedown', 7, 8, { button: 2 });
+        mouseAt(canvas, 'mouseup', 7, 8, { button: 2 });
+        mouseAt(canvas, 'mousedown', 7, 8, { button: 1 });
+        return mouseAt(canvas, 'mouseup', 7, 8, { button: 1 });
+    });
+    same('right and middle buttons', r.events, ['mousedown 2 ' + at(7) + ' ' + at(8), 'mouseup 2 ' + at(7) + ' ' + at(8),
+                                               'mousedown 4 ' + at(7) + ' ' + at(8), 'mouseup 4 ' + at(7) + ' ' + at(8)]);
+    check('the canvas keeps the right-click menu away', canvas.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })) === false);
+    r = await deliver(function () { return mouseAt(canvas, 'dblclick', 5, 6, { button: 0 }); });
+    same('a double click', r.events, ['dblclick 1 ' + at(5) + ' ' + at(6)]);
+    r = await deliver(function () {
+        var rect = canvas.getBoundingClientRect();
+        canvas.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -100, deltaMode: 0, clientX: rect.left + 9, clientY: rect.top + 9 }));
+        return canvas.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 3, deltaMode: 1, clientX: rect.left + 9, clientY: rect.top + 9 }));
+    });
+    same('a wheel notch is 1, positive away from the user, in pixels or lines', r.events, ['wheel 1.00 ' + at(9) + ' ' + at(9), 'wheel -1.00 ' + at(9) + ' ' + at(9)]);
+    canvas.dispatchEvent(new MouseEvent('mouseenter'));
+    same('hovering the canvas', M._test_is_hovered(), 1);
+    canvas.dispatchEvent(new MouseEvent('mouseleave'));
+    same('and leaving it', M._test_is_hovered(), 0);
+
+    // Cursor visibility and shape.
+    same('a new window has the arrow', canvas.style.cursor, 'default');
+    M._test_show_cursor(0);
+    same('ShowCursor(false) hides it', [canvas.style.cursor, M._test_is_cursor_visible()], ['none', 0]);
+    M._test_set_cursor_shape(2);
+    same('a shape set while hidden stays hidden', canvas.style.cursor, 'none');
+    M._test_show_cursor(1);
+    same('ShowCursor(true) shows the shape set meanwhile', canvas.style.cursor, 'pointer');
+    var shapes = ['default', 'text', 'pointer', 'crosshair', 'ew-resize', 'ns-resize', 'nwse-resize', 'nesw-resize', 'move', 'not-allowed', 'wait', 'progress', 'help'];
+    var drawn = [];
+    for (var shape = 0; shape < shapes.length; ++shape) {
+        M._test_set_cursor_shape(shape);
+        drawn.push(canvas.style.cursor);
+    }
+    same('every shape has a CSS cursor', drawn, shapes);
+    M._test_set_cursor_shape(shapes.length);
+    same('CursorShape::Count is ignored', canvas.style.cursor, 'help');
+    M._test_set_cursor_shape(0);
+
+    // Monitor, in device pixels.
+    same('one monitor', M._test_monitor(8), 1);
+    same('its size, work area and scale, from window.screen', [0, 1, 2, 3, 4, 5, 6, 7].map(function (i) { return M._test_monitor(i); }),
+         [px(screen.width), px(screen.height), px(screen.availLeft || 0), px(screen.availTop || 0), px(screen.availWidth), px(screen.availHeight),
+          Math.floor(dpr * 100 + 0.5), 60]);
+
+    // Clipboard.
+    var written = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: function (t) { written.push(t); return Promise.resolve(); } } });
+    same('SetClipboardText hands the browser the text', [M._test_set_clipboard(), written], [0, ['héllo wörld']]);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: function () { return Promise.reject(new Error('denied')); } } });
+    var errors = consoleErrors.length;
+    same('a refusal comes later, so the call succeeds', M._test_set_clipboard(), 0);
+    await settle();
+    await settle();
+    check('and the refusal reaches the console', consoleErrors.length === errors + 1 && consoleErrors[errors].indexOf('denied') >= 0, consoleErrors.slice(errors).join('|'));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    same('without a clipboard it is FeatureNotSupported', M._test_set_clipboard(), fns);
+    same('GetClipboardText is FeatureNotSupported', M._test_get_clipboard_error(), fns);
+
+    // Pointer lock, for CursorPositionMode::ResetToCenter. The page stands in for the browser's lock.
+    var locks = 0, exits = 0, lockElement = null;
+    canvas.requestPointerLock = function () { ++locks; };
+    document.exitPointerLock = function () { ++exits; };
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: function () { return lockElement; } });
+    function lockChange(element) { lockElement = element; document.dispatchEvent(new Event('pointerlockchange')); }
+    await frames(3);
+    same('Normal mode never locks', [locks, exits], [0, 0]);
+    M._test_set_cursor_mode(1);
+    await frames(3);
+    same('ResetToCenter waits for a click', locks, 0);
+    click();
+    same('the click locks the pointer', locks, 1);
+    await frames(3);
+    same('a pending lock is asked for once', locks, 1);
+    lockChange(canvas);
+    await frames(1);
+    mouseAt(canvas, 'mousemove', 10, 20, { movementX: 4, movementY: 5 });
+    await frames(1);
+    var w = M._test_window_width(), h = M._test_window_height();
+    same('a locked pointer reports the center', [M._test_cursor_x(), M._test_cursor_y()], [Math.floor(w / 2), Math.floor(h / 2)]);
+    await frames(3);
+    same('a held lock is not asked for again', locks, 1);
+    lockChange(null);
+    await frames(3);
+    same('after Escape the lock waits for a click', locks, 1);
+    click();
+    same('the next click locks it again', locks, 2);
+    document.dispatchEvent(new Event('pointerlockerror'));
+    await frames(3);
+    same('a refusal is not retried every frame', locks, 2);
+    click();
+    same('the click after a refusal only lets the page ask', locks, 2);
+    await frames(2);
+    click();
+    same('and the click after that locks', locks, 3);
+    M._test_set_cursor_mode(0);
+    await frames(2);
+    check('Normal mode lets the pointer go', exits >= 1, exits);
+    mouseAt(canvas, 'mousemove', 10, 20);
+    await frames(1);
+    same('an unlocked pointer reports where it is', [M._test_cursor_x(), M._test_cursor_y()], [at(10), at(20)]);
+    M._test_set_cursor_mode(1);
+    await frames(2);
+    M._test_set_cursor_mode(0);
+    await frames(2);
+    click();
+    same('a request dropped before its click never locks', locks, 3);
+
+    report('DONE ' + passed + ' passed, ' + failed + ' failed');
+}
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

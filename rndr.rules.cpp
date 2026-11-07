@@ -299,6 +299,12 @@ BUILDER_MODULE(AudioSample, m, t)
     m.private_deps = {"SamplesShared"};
 }
 
+BUILDER_MODULE(WebPlatformTest, m, t)
+{
+    m.sources.Add("test/web/web-platform-test.cpp");
+    m.private_deps = {"Rndr"};
+}
+
 // WebGPU's C API comes from emscripten's emdawnwebgpu port, which the first compile fetches into the emsdk's cache.
 BUILDER_MODULE(WebWindowSample, m, t)
 {
@@ -350,6 +356,15 @@ BUILDER_TARGET(audio_sample, t, c)
 {
     t.modules = {"AudioSample"};
     t.enabled = c.GetBool("samples") && c.GetBool("audio");
+}
+
+// The web backend in a browser, which rndr_test cannot cover since html5.h does not run under Node:
+// test/web/run-web-platform-test.py runs the page in a headless browser.
+BUILDER_TARGET(web_platform_test, t, c)
+{
+    t.modules = {"WebPlatformTest"};
+    t.web.page = "test/web/web-platform-test.html";
+    t.enabled = c.platform.Is(Platform::Web);
 }
 
 BUILDER_TARGET(web_window_sample, t, c)
