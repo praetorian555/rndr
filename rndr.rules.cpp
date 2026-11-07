@@ -299,6 +299,15 @@ BUILDER_MODULE(AudioSample, m, t)
     m.private_deps = {"SamplesShared"};
 }
 
+// WebGPU's C API comes from emscripten's emdawnwebgpu port, which the first compile fetches into the emsdk's cache.
+BUILDER_MODULE(WebWindowSample, m, t)
+{
+    m.sources.Add("samples/web-window/web-window-sample.cpp");
+    m.private_deps = {"Rndr"};
+    m.private_compile_flags = {"--use-port=emdawnwebgpu"};
+    m.link_flags = {"--use-port=emdawnwebgpu"};
+}
+
 BUILDER_TARGET(rndr, t, c)
 {
     t.kind = TargetKind::StaticLibrary;
@@ -341,4 +350,11 @@ BUILDER_TARGET(audio_sample, t, c)
 {
     t.modules = {"AudioSample"};
     t.enabled = c.GetBool("samples") && c.GetBool("audio");
+}
+
+BUILDER_TARGET(web_window_sample, t, c)
+{
+    t.modules = {"WebWindowSample"};
+    t.web.page = "samples/web-window/index.html";
+    t.enabled = c.GetBool("samples") && c.platform.Is(Platform::Web);
 }

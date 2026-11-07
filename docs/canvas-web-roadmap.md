@@ -308,8 +308,21 @@ Steps:
    Checked in headless Edge at 1x and 2x with 36 checks against the DOM, with `requestPointerLock`,
    `navigator.userActivation` and the clipboard stubbed in the page, since synthetic events carry no user activation;
    ten mutations of the backend each fail at least one. No real mouse has locked the pointer yet.
-6. **Page and sample.** `samples/web-window` with its `index.html`. It needs `--use-port=emdawnwebgpu` and
-   `-sENVIRONMENT=web` through the rules, which have not been tried and may need builder to change.
+6. **Page and sample. Done, 2026-11-07.** `web_window_sample`, from `samples/web-window`, builds for the web alone and
+   `builder run web_window_sample --platform=web` serves it, on builder 0.6.1 with no change to builder. Its module turns
+   the WebGPU port on with `--use-port=emdawnwebgpu` in its own compile and link flags, and `t.web.page` names its
+   `index.html`, which lays the canvas out above a status line and the printed output. `-sENVIRONMENT=web` is not needed,
+   since emscripten's default loader runs in a browser. The adapter and the device arrive in callbacks after `main` has
+   returned, frames run meanwhile and draw nothing, and the surface is configured again on every `on_window_resize`.
+   Each frame clears the canvas, to orange while the left button is down, and nothing presents it, since
+   `wgpuSurfacePresent` aborts on the web and the browser shows the frame when it returns. Keys, text, mouse buttons,
+   movement summed per frame and the wheel go through `InputSystem` actions to the page, and L toggles
+   `ResetToCenter`. The `samples` option is now on by default for the web as well, since every other sample is gated on
+   `canvas`, `forge` or `audio`. Checked in headless Edge at 1x and 2x with synthetic events and a 2D-canvas readback:
+   the clear color reads 13,89,102 idle and 217,115,25 while pressed, and again after a layout change shrank the canvas,
+   with every event printed. Read between frames rather than inside one, `drawImage` of the WebGPU canvas gives black,
+   so a readback belongs inside `requestAnimationFrame`. Not tried: a real keyboard and mouse, a visible window, Firefox
+   and Safari, and a software adapter.
 7. **Test.** `html5.h` does not run under Node, so until the headless browser of step 6 of the order this is synthetic
    events in a browser, checked against what the page prints. The app's browser pane does not fire
    `requestAnimationFrame` while it is hidden, so a frame loop runs in headless Edge instead: `msedge --headless=new`,
