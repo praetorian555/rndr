@@ -293,8 +293,8 @@ Steps:
    without clicking the canvas, and mouse up does too, so a button let go outside it is seen. Losing the focus releases
    held keys, since their key up goes elsewhere. Game keys are `preventDefault`ed, while `Ctrl`, `Cmd`, the function
    keys and unknown keys stay the browser's, and the canvas blocks the right-click menu. A page with its own text fields
-   would lose keys to this, which nothing needs yet. Synthetic events only so far: no real keyboard or mouse has driven
-   it. `EM_JS` gets a pointer as a BigInt on wasm64, so `UTF8ToString` needs a `Number` around it.
+   would lose keys to this, which nothing needs yet. Checked with synthetic events, then by hand through the sample of
+   step 6 on 2026-11-07. `EM_JS` gets a pointer as a BigInt on wasm64, so `UTF8ToString` needs a `Number` around it.
 5. **The rest. Done, 2026-11-07.** `CursorPositionMode::ResetToCenter` is Pointer Lock. A page may lock the pointer
    only from a click or a key, so `ProcessSystemEvents` asks once through emscripten's deferred request, which the next
    click carries out. Escape lets go, and the click after locks again. A refusal, as Chrome gives for a second after
@@ -307,7 +307,7 @@ Steps:
    context there is no clipboard, so it is `FeatureNotSupported`. Get stays `FeatureNotSupported`. Gamepads wait.
    Checked in headless Edge at 1x and 2x with 36 checks against the DOM, with `requestPointerLock`,
    `navigator.userActivation` and the clipboard stubbed in the page, since synthetic events carry no user activation;
-   ten mutations of the backend each fail at least one. No real mouse has locked the pointer yet.
+   ten mutations of the backend each fail at least one. A real mouse locked the pointer through the sample of step 6.
 6. **Page and sample. Done, 2026-11-07.** `web_window_sample`, from `samples/web-window`, builds for the web alone and
    `builder run web_window_sample --platform=web` serves it, on builder 0.6.1 with no change to builder. Its module turns
    the WebGPU port on with `--use-port=emdawnwebgpu` in its own compile and link flags, and `t.web.page` names its
@@ -321,8 +321,9 @@ Steps:
    `canvas`, `forge` or `audio`. Checked in headless Edge at 1x and 2x with synthetic events and a 2D-canvas readback:
    the clear color reads 13,89,102 idle and 217,115,25 while pressed, and again after a layout change shrank the canvas,
    with every event printed. Read between frames rather than inside one, `drawImage` of the WebGPU canvas gives black,
-   so a readback belongs inside `requestAnimationFrame`. Not tried: a real keyboard and mouse, a visible window, Firefox
-   and Safari, and a software adapter.
+   so a readback belongs inside `requestAnimationFrame`. Run by hand on 2026-11-07 in a visible window of the default
+   browser on Windows, with a real keyboard and mouse, pointer lock and resizing included: all as described. Not
+   tried: Firefox and Safari, and a software adapter.
 7. **Test.** `html5.h` does not run under Node, so until the headless browser of step 6 of the order this is synthetic
    events in a browser, checked against what the page prints. The app's browser pane does not fire
    `requestAnimationFrame` while it is hidden, so a frame loop runs in headless Edge instead: `msedge --headless=new`,
