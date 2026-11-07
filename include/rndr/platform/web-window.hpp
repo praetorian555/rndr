@@ -62,20 +62,20 @@ public:
 
     [[nodiscard]] bool IsMaximized() const override { return false; }
     [[nodiscard]] bool IsMinimized() const override { return false; }
-    [[nodiscard]] bool IsVisible() const override { return true; }
-    [[nodiscard]] bool IsFocused() const override { return true; }
+    [[nodiscard]] bool IsVisible() const override;
+    [[nodiscard]] bool IsFocused() const override;
     [[nodiscard]] bool IsEnabled() const override { return m_is_enabled; }
     [[nodiscard]] bool IsBorderlessFullscreen() const override { return false; }
     [[nodiscard]] bool IsResizable() const override { return false; }
     [[nodiscard]] bool IsWindowed() const override { return true; }
-    [[nodiscard]] bool IsMouseHovering() const override { return false; }
+    [[nodiscard]] bool IsMouseHovering() const override;
 
     void EnableHighPrecisionCursorMode(bool enable) override { (void)enable; }
     [[nodiscard]] bool IsHighPrecisionCursorModeEnabled() const override { return false; }
 
     [[nodiscard]] Vector2i GetPosition() const override { return Vector2i(0); }
     [[nodiscard]] Vector2i GetSize() const override { return Vector2i(m_width, m_height); }
-    [[nodiscard]] Vector2i GetCursorClientPosition() const override { return Vector2i(0); }
+    [[nodiscard]] Vector2i GetCursorClientPosition() const override;
     [[nodiscard]] GenericWindowMode GetMode() const override { return GenericWindowMode::Windowed; }
     [[nodiscard]] NativeWindowHandle GetNativeHandle() const override;
     [[nodiscard]] NativeDisplayHandle GetNativeDisplayHandle() const override { return nullptr; }

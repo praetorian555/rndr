@@ -7,6 +7,7 @@
 
 #include "rndr/application.hpp"
 #include "rndr/log.hpp"
+#include "rndr/platform/web-application.hpp"
 #include "rndr/system-message-handler.hpp"
 
 namespace
@@ -45,6 +46,10 @@ Opal::Expected<Opal::ScopePtr<Rndr::GenericWindow>, Rndr::ErrorCode> Rndr::WebWi
 Rndr::WebWindow::~WebWindow()
 {
     g_is_window_live = false;
+    if (WebApplication* application = WebApplication::Get(); application != nullptr)
+    {
+        application->DetachWindow(*m_selector);
+    }
 }
 
 void Rndr::WebWindow::Initialize()
@@ -66,6 +71,10 @@ void Rndr::WebWindow::Initialize()
         emscripten_set_element_css_size(*m_selector, css_width, css_height);
     }
     ApplySize(css_width, css_height);
+    if (WebApplication* application = WebApplication::Get(); application != nullptr)
+    {
+        application->AttachWindow(*m_selector);
+    }
 }
 
 void Rndr::WebWindow::Refresh(SystemMessageHandler& message_handler)
@@ -139,6 +148,30 @@ Rndr::ErrorCode Rndr::WebWindow::SetTitle(const Opal::StringUtf8& title)
 {
     emscripten_set_window_title(*title);
     return ErrorCode::Success;
+}
+
+bool Rndr::WebWindow::IsVisible() const
+{
+    EmscriptenVisibilityChangeEvent status;
+    return emscripten_get_visibility_status(&status) != EMSCRIPTEN_RESULT_SUCCESS || !status.hidden;
+}
+
+bool Rndr::WebWindow::IsFocused() const
+{
+    const WebApplication* application = WebApplication::Get();
+    return application != nullptr && application->HasFocus();
+}
+
+bool Rndr::WebWindow::IsMouseHovering() const
+{
+    const WebApplication* application = WebApplication::Get();
+    return application != nullptr && application->IsMouseOverWindow();
+}
+
+Rndr::Vector2i Rndr::WebWindow::GetCursorClientPosition() const
+{
+    const WebApplication* application = WebApplication::Get();
+    return application != nullptr ? application->GetCursorPosition() : Vector2i(0);
 }
 
 Rndr::NativeWindowHandle Rndr::WebWindow::GetNativeHandle() const

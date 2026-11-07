@@ -286,9 +286,15 @@ Steps:
    Without that guard a canvas reached 33554432 pixels wide in 20 frames. Move, minimize and opacity do nothing or
    report `FeatureNotSupported`, `SetTitle` sets the page's title, and fullscreen waits. The browser never sends
    `OnWindowClose`, since a tab just goes away.
-4. **Input through `emscripten/html5.h`.** `KeyboardEvent.code` to `InputPrimitive`, `OnCharacter` from `key`, mouse
-   buttons, double click, wheel, movement from `movementX` and `movementY`, focus and tab visibility, and
-   `preventDefault` so the browser's shortcuts do not take game keys.
+4. **Input through `emscripten/html5.h`. Done, 2026-11-02.** DOM listeners queue into `WebApplication`, and
+   `ProcessSystemEvents` delivers. `KeyboardEvent.code` gives the `InputPrimitive`, so keys are physical where the
+   desktop's follow the layout, and `key` gives `OnCharacter`, which a shortcut does not type. Mouse positions and deltas
+   are device pixels, and a wheel notch is 1, positive away from the user. Keys listen on the window, so they work
+   without clicking the canvas, and mouse up does too, so a button let go outside it is seen. Losing the focus releases
+   held keys, since their key up goes elsewhere. Game keys are `preventDefault`ed, while `Ctrl`, `Cmd`, the function
+   keys and unknown keys stay the browser's, and the canvas blocks the right-click menu. A page with its own text fields
+   would lose keys to this, which nothing needs yet. Synthetic events only so far: no real keyboard or mouse has driven
+   it. `EM_JS` gets a pointer as a BigInt on wasm64, so `UTF8ToString` needs a `Number` around it.
 5. **The rest.** `CursorPositionMode::ResetToCenter` is Pointer Lock, which needs a click first. `SetCursorPosition`
    cannot work. One monitor, from `window.screen`. The browser's clipboard is asynchronous, so set works and get is
    `FeatureNotSupported` until something needs it. Gamepads wait.
