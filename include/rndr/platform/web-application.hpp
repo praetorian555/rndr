@@ -32,14 +32,25 @@ public:
     /** @param timeout_ms Ignored: the page cannot wait for an event, since events only arrive once it returns to the browser. */
     void ProcessSystemEvents(u32 timeout_ms) override;
 
+    /** Sets the canvas's CSS cursor to none, or back to the window's shape. */
     void ShowCursor(bool show) override;
     [[nodiscard]] bool IsCursorVisible() const override;
+    /** Does nothing: a page cannot move the cursor. CursorPositionMode::ResetToCenter locks the pointer instead. */
     void SetCursorPosition(const Vector2i& pos) override;
+    /** @return The cursor on the canvas, in device pixels, not on the screen, which a page cannot see. While the pointer is locked,
+     * the canvas's center. */
     [[nodiscard]] Vector2i GetCursorPosition() const override;
 
+    /**
+     * Hands the text to the browser's clipboard, which takes it later: the call cannot report a refusal, which goes to the browser's
+     * console. A browser refuses a page that does not have the focus, and Firefox and Safari a call outside a click or a key.
+     * @return ErrorCode::FeatureNotSupported when the page has no clipboard, which needs a secure context such as https or localhost.
+     */
     ErrorCode SetClipboardText(const Opal::StringUtf8& text) override;
+    /** @return ErrorCode::FeatureNotSupported: the browser's clipboard answers later, and nothing has needed to wait for it yet. */
     [[nodiscard]] Opal::Expected<Opal::StringUtf8, ErrorCode> GetClipboardText() override;
 
+    /** The one screen the browser shows a page, from window.screen, in device pixels. Its refresh rate is not known, so it is 60. */
     [[nodiscard]] Opal::DynamicArray<MonitorInfo> GetMonitors() const override;
     [[nodiscard]] MonitorInfo GetPrimaryMonitor() const override;
     [[nodiscard]] MonitorInfo GetMonitorAtPosition(const Vector2i& pos) const override;
@@ -54,6 +65,7 @@ public:
 
     [[nodiscard]] bool HasFocus() const { return m_has_focus; }
     [[nodiscard]] bool IsMouseOverWindow() const { return m_is_mouse_over_window; }
+    [[nodiscard]] bool IsPointerLocked() const { return m_is_pointer_locked; }
 
     /** What the DOM's listeners call. */
     bool OnDomKey(const EmscriptenKeyboardEvent& event, bool is_down);
@@ -63,6 +75,8 @@ public:
     bool OnDomWheel(const EmscriptenWheelEvent& event);
     void OnDomMouseOverWindow(bool is_over);
     void OnDomFocus(bool has_focus);
+    void OnDomPointerLockChange(bool is_locked);
+    void OnDomPointerLockError();
 
 private:
     enum class EventKind : u8
@@ -90,6 +104,11 @@ private:
 
     void Dispatch(const Event& event, const GenericWindow& window);
     void UpdateModifiers(InputPrimitive primitive, bool is_down);
+    /**
+     * CursorPositionMode::ResetToCenter is the browser's pointer lock. A page may only lock it from a click or a key, so the request
+     * waits for the next one, and the user can let go with Escape, after which the next click locks it again.
+     */
+    void UpdatePointerLock(const GenericWindow& window);
     [[nodiscard]] Vector2i ToClientPosition(const EmscriptenMouseEvent& event) const;
 
     Opal::DynamicArray<Event> m_events;
@@ -98,6 +117,11 @@ private:
     bool m_is_cursor_visible = true;
     bool m_has_focus = true;
     bool m_is_mouse_over_window = false;
+    bool m_is_pointer_locked = false;
+    /** A lock asked for and not granted yet, so a frame does not ask again. */
+    bool m_is_pointer_lock_requested = false;
+    /** The browser refused the last request, as Chrome does for a second of an Escape. The next click asks again. */
+    bool m_is_pointer_lock_refused = false;
     Vector2i m_cursor_position = Vector2i(0);
 };
 

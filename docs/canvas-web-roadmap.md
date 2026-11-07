@@ -295,9 +295,19 @@ Steps:
    keys and unknown keys stay the browser's, and the canvas blocks the right-click menu. A page with its own text fields
    would lose keys to this, which nothing needs yet. Synthetic events only so far: no real keyboard or mouse has driven
    it. `EM_JS` gets a pointer as a BigInt on wasm64, so `UTF8ToString` needs a `Number` around it.
-5. **The rest.** `CursorPositionMode::ResetToCenter` is Pointer Lock, which needs a click first. `SetCursorPosition`
-   cannot work. One monitor, from `window.screen`. The browser's clipboard is asynchronous, so set works and get is
-   `FeatureNotSupported` until something needs it. Gamepads wait.
+5. **The rest. Done, 2026-11-07.** `CursorPositionMode::ResetToCenter` is Pointer Lock. A page may lock the pointer
+   only from a click or a key, so `ProcessSystemEvents` asks once through emscripten's deferred request, which the next
+   click carries out. Escape lets go, and the click after locks again. A refusal, as Chrome gives for a second after
+   Escape, is not retried every frame: the next click lets the page ask, and the one after locks. While locked the
+   cursor reports the canvas's center, as the desktop warps it there, and deltas still come from `movementX` and
+   `movementY`. `SetCursorPosition` does nothing. `ShowCursor` and `SetCursorShape` set the canvas's CSS `cursor`. One
+   monitor, from `window.screen`, in device pixels like a window's size, the work area from `availWidth` and
+   `availHeight`, and a refresh rate of 60, which a page cannot learn. `SetClipboardText` hands the text to
+   `navigator.clipboard.writeText`, whose refusal arrives later and reaches only the console, and outside a secure
+   context there is no clipboard, so it is `FeatureNotSupported`. Get stays `FeatureNotSupported`. Gamepads wait.
+   Checked in headless Edge at 1x and 2x with 36 checks against the DOM, with `requestPointerLock`,
+   `navigator.userActivation` and the clipboard stubbed in the page, since synthetic events carry no user activation;
+   ten mutations of the backend each fail at least one. No real mouse has locked the pointer yet.
 6. **Page and sample.** `samples/web-window` with its `index.html`. It needs `--use-port=emdawnwebgpu` and
    `-sENVIRONMENT=web` through the rules, which have not been tried and may need builder to change.
 7. **Test.** `html5.h` does not run under Node, so until the headless browser of step 6 of the order this is synthetic

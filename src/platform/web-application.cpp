@@ -18,6 +18,23 @@ EM_JS(void, RndrSetContextMenuBlocked, (const char* selector, bool blocked), {
     document.querySelector(UTF8ToString(Number(selector))).oncontextmenu = blocked ? function(event) { event.preventDefault(); } : null;
 });
 
+// The clipboard answers with a promise, after the call has returned, so a refusal can only reach the console.
+EM_JS(int, RndrWriteClipboard, (const char* text), {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) {
+        return 0;
+    }
+    navigator.clipboard.writeText(UTF8ToString(Number(text))).catch(function(error) {
+        console.error('The browser refused the clipboard text: ' + error);
+    });
+    return 1;
+});
+
+// What html5.h leaves out of window.screen: the area outside the taskbar and the like. availLeft and availTop are not in every browser.
+EM_JS(int, RndrGetScreenValue, (int which), {
+    var values = [screen.width, screen.height, screen.availLeft || 0, screen.availTop || 0, screen.availWidth, screen.availHeight];
+    return values[which] | 0;
+});
+
 namespace
 {
 // requestAnimationFrame stops in a hidden tab, so the first frame back would otherwise report the whole time away.
@@ -235,6 +252,24 @@ bool OnBlur(int, const EmscriptenFocusEvent*, void* application)
     return false;
 }
 
+bool OnPointerLockChange(int, const EmscriptenPointerlockChangeEvent* event, void* application)
+{
+    static_cast<Rndr::WebApplication*>(application)->OnDomPointerLockChange(event->isActive);
+    return false;
+}
+
+bool OnPointerLockError(int, const void*, void* application)
+{
+    static_cast<Rndr::WebApplication*>(application)->OnDomPointerLockError();
+    return false;
+}
+
+/** @return A value of window.screen in device pixels, the unit of a window's size. */
+Rndr::i32 GetScreenDevicePixels(int which)
+{
+    return static_cast<Rndr::i32>(RndrGetScreenValue(which) * emscripten_get_device_pixel_ratio() + 0.5);
+}
+
 bool RunFrame(double now_ms, void*)
 {
     const double elapsed_ms = g_previous_frame_ms < 0.0 ? 0.0 : now_ms - g_previous_frame_ms;
@@ -271,6 +306,8 @@ Rndr::WebApplication::WebApplication(SystemMessageHandler* message_handler) : Pl
     emscripten_set_mouseup_callback(window, this, false, &OnMouseUp);
     emscripten_set_focus_callback(window, this, false, &OnFocus);
     emscripten_set_blur_callback(window, this, false, &OnBlur);
+    emscripten_set_pointerlockchange_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, this, false, &OnPointerLockChange);
+    emscripten_set_pointerlockerror_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, this, false, &OnPointerLockError);
 }
 
 Rndr::WebApplication::~WebApplication()
@@ -325,6 +362,30 @@ void Rndr::WebApplication::ProcessSystemEvents(u32 timeout_ms)
         Dispatch(m_events[i], window);
     }
     m_events.Clear();
+    UpdatePointerLock(window);
+}
+
+void Rndr::WebApplication::UpdatePointerLock(const GenericWindow& window)
+{
+    const bool wants_lock = window.GetCursorPositionMode() == CursorPositionMode::ResetToCenter;
+    if (wants_lock && !m_is_pointer_locked && !m_is_pointer_lock_requested)
+    {
+        const char* selector = reinterpret_cast<const char*>(window.GetNativeHandle());
+        const EMSCRIPTEN_RESULT result = emscripten_request_pointerlock(selector, true);
+        if (result != EMSCRIPTEN_RESULT_SUCCESS && result != EMSCRIPTEN_RESULT_DEFERRED)
+        {
+            RNDR_LOG_ERROR("The browser cannot lock the pointer, so ResetToCenter leaves the cursor free: error {}", result);
+        }
+        // Asked once, not every frame. A request that fails stays asked, so the error is reported once.
+        m_is_pointer_lock_requested = true;
+    }
+    else if (!wants_lock && (m_is_pointer_locked || m_is_pointer_lock_requested))
+    {
+        // Also drops a request still waiting for a click.
+        emscripten_exit_pointerlock();
+        m_is_pointer_lock_requested = false;
+        m_is_pointer_lock_refused = false;
+    }
 }
 
 void Rndr::WebApplication::Dispatch(const Event& event, const GenericWindow& window)
@@ -395,6 +456,11 @@ void Rndr::WebApplication::UpdateModifiers(InputPrimitive primitive, bool is_dow
 
 Rndr::Vector2i Rndr::WebApplication::ToClientPosition(const EmscriptenMouseEvent& event) const
 {
+    // A locked pointer stays where it was locked, and ResetToCenter reports the center, as the desktop warps the cursor there.
+    if (m_is_pointer_locked && !m_generic_windows.IsEmpty())
+    {
+        return m_generic_windows[0]->GetSize() / 2;
+    }
     const f64 device_pixel_ratio = emscripten_get_device_pixel_ratio();
     return Vector2i(static_cast<i32>(event.targetX * device_pixel_ratio), static_cast<i32>(event.targetY * device_pixel_ratio));
 }
@@ -436,6 +502,12 @@ bool Rndr::WebApplication::OnDomMouseButton(const EmscriptenMouseEvent& event, b
     if (primitive == InputPrimitive::Invalid)
     {
         return false;
+    }
+    if (is_down && m_is_pointer_lock_refused)
+    {
+        // This click lets the page ask again, from the next frame, while the click still counts as the user's.
+        m_is_pointer_lock_refused = false;
+        m_is_pointer_lock_requested = false;
     }
     Event queued;
     queued.kind = is_down ? EventKind::MouseDown : EventKind::MouseUp;
@@ -518,9 +590,30 @@ void Rndr::WebApplication::OnDomFocus(bool has_focus)
     }
 }
 
+void Rndr::WebApplication::OnDomPointerLockChange(bool is_locked)
+{
+    m_is_pointer_locked = is_locked;
+    // Unlocked by Escape or by the page losing the focus, a later frame asks again, and the request waits for a click.
+    m_is_pointer_lock_requested = false;
+    if (is_locked && !m_generic_windows.IsEmpty())
+    {
+        m_cursor_position = m_generic_windows[0]->GetSize() / 2;
+    }
+}
+
+void Rndr::WebApplication::OnDomPointerLockError()
+{
+    RNDR_LOG_WARNING("The browser refused to lock the pointer, and the next click asks again");
+    m_is_pointer_lock_refused = true;
+}
+
 void Rndr::WebApplication::ShowCursor(bool show)
 {
     m_is_cursor_visible = show;
+    for (const Opal::ScopePtr<GenericWindow>& window : m_generic_windows)
+    {
+        static_cast<WebWindow*>(window.Get())->ApplyCursor();
+    }
 }
 
 bool Rndr::WebApplication::IsCursorVisible() const
@@ -541,8 +634,12 @@ Rndr::Vector2i Rndr::WebApplication::GetCursorPosition() const
 
 Rndr::ErrorCode Rndr::WebApplication::SetClipboardText(const Opal::StringUtf8& text)
 {
-    (void)text;
-    return ErrorCode::FeatureNotSupported;
+    if (RndrWriteClipboard(*text) == 0)
+    {
+        RNDR_LOG_ERROR("The page has no clipboard, which takes a secure context such as https or localhost");
+        return ErrorCode::FeatureNotSupported;
+    }
+    return ErrorCode::Success;
 }
 
 Opal::Expected<Opal::StringUtf8, Rndr::ErrorCode> Rndr::WebApplication::GetClipboardText()
@@ -559,13 +656,11 @@ Opal::DynamicArray<Rndr::MonitorInfo> Rndr::WebApplication::GetMonitors() const
 
 Rndr::MonitorInfo Rndr::WebApplication::GetPrimaryMonitor() const
 {
-    int width = 0;
-    int height = 0;
-    emscripten_get_screen_size(&width, &height);
     MonitorInfo monitor;
     monitor.name = "Browser";
-    monitor.size = Vector2i(width, height);
-    monitor.work_area_size = monitor.size;
+    monitor.size = Vector2i(GetScreenDevicePixels(0), GetScreenDevicePixels(1));
+    monitor.work_area_position = Vector2i(GetScreenDevicePixels(2), GetScreenDevicePixels(3));
+    monitor.work_area_size = Vector2i(GetScreenDevicePixels(4), GetScreenDevicePixels(5));
     monitor.dpi_scale = static_cast<f32>(emscripten_get_device_pixel_ratio());
     monitor.is_primary = true;
     return monitor;

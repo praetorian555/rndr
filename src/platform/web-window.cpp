@@ -2,6 +2,7 @@
 
 #if RNDR_WEB
 
+#include <emscripten/em_js.h>
 #include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
 
@@ -10,9 +11,50 @@
 #include "rndr/platform/web-application.hpp"
 #include "rndr/system-message-handler.hpp"
 
+// On wasm64 a pointer reaches JavaScript as a BigInt, which UTF8ToString does not take.
+EM_JS(void, RndrSetElementCursor, (const char* selector, const char* cursor), {
+    document.querySelector(UTF8ToString(Number(selector))).style.cursor = UTF8ToString(Number(cursor));
+});
+
 namespace
 {
 bool g_is_window_live = false;
+
+/** @return The CSS cursor that draws a shape. */
+const char* ToCssCursor(Rndr::CursorShape shape)
+{
+    switch (shape)
+    {
+        case Rndr::CursorShape::IBeam:
+            return "text";
+        case Rndr::CursorShape::Hand:
+            return "pointer";
+        case Rndr::CursorShape::Crosshair:
+            return "crosshair";
+        case Rndr::CursorShape::ResizeHorizontal:
+            return "ew-resize";
+        case Rndr::CursorShape::ResizeVertical:
+            return "ns-resize";
+        case Rndr::CursorShape::ResizeDiagonalDown:
+            return "nwse-resize";
+        case Rndr::CursorShape::ResizeDiagonalUp:
+            return "nesw-resize";
+        case Rndr::CursorShape::ResizeAll:
+            return "move";
+        case Rndr::CursorShape::NotAllowed:
+            return "not-allowed";
+        case Rndr::CursorShape::Wait:
+            return "wait";
+        case Rndr::CursorShape::Progress:
+            return "progress";
+        case Rndr::CursorShape::Help:
+            return "help";
+        case Rndr::CursorShape::Arrow:
+        case Rndr::CursorShape::Count:
+            break;
+    }
+    return "default";
+}
 
 Rndr::i32 ToDevicePixels(Rndr::f64 css_size, Rndr::f64 device_pixel_ratio)
 {
@@ -71,6 +113,7 @@ void Rndr::WebWindow::Initialize()
         emscripten_set_element_css_size(*m_selector, css_width, css_height);
     }
     ApplySize(css_width, css_height);
+    ApplyCursor();
     if (WebApplication* application = WebApplication::Get(); application != nullptr)
     {
         application->AttachWindow(*m_selector);
@@ -110,6 +153,19 @@ void Rndr::WebWindow::ApplySize(f64 css_width, f64 css_height)
     m_width = ToDevicePixels(css_width, device_pixel_ratio);
     m_height = ToDevicePixels(css_height, device_pixel_ratio);
     emscripten_set_canvas_element_size(*m_selector, m_width, m_height);
+}
+
+void Rndr::WebWindow::SetCursorShape(CursorShape shape)
+{
+    GenericWindow::SetCursorShape(shape);
+    ApplyCursor();
+}
+
+void Rndr::WebWindow::ApplyCursor()
+{
+    const WebApplication* application = WebApplication::Get();
+    const bool is_visible = application == nullptr || application->IsCursorVisible();
+    RndrSetElementCursor(*m_selector, is_visible ? ToCssCursor(GetCursorShape()) : "none");
 }
 
 Rndr::ErrorCode Rndr::WebWindow::RequestClose()

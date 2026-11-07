@@ -73,6 +73,9 @@ public:
     void EnableHighPrecisionCursorMode(bool enable) override { (void)enable; }
     [[nodiscard]] bool IsHighPrecisionCursorModeEnabled() const override { return false; }
 
+    /** Sets the canvas's CSS cursor, which the browser shows at once. */
+    void SetCursorShape(CursorShape shape) override;
+
     [[nodiscard]] Vector2i GetPosition() const override { return Vector2i(0); }
     [[nodiscard]] Vector2i GetSize() const override { return Vector2i(m_width, m_height); }
     [[nodiscard]] Vector2i GetCursorClientPosition() const override;
@@ -95,6 +98,8 @@ private:
     void Refresh(SystemMessageHandler& message_handler);
     /** Sets the drawing buffer to a CSS size in device pixels. */
     void ApplySize(f64 css_width, f64 css_height);
+    /** Sets the element's CSS cursor from its shape, or to none while Application::ShowCursor hides it. */
+    void ApplyCursor();
 
     Opal::StringUtf8 m_selector;
     bool m_is_enabled = true;
