@@ -243,7 +243,7 @@ assets can be converted on the host.
    proposed: no Asyncify, no JSPI, and `main` returned at once. Not covered: Firefox, a software adapter, and rndr's
    pinned Slang, since this ran on the Vulkan SDK's `slangc`.
 4. `Application`, window and input on the web. See the section below.
-5. The bake tool, then the renderers on top of it with the `Brush` rework.
+5. The bake tool, then the renderers on top of it with the `Brush` rework. See [Bake tool](#bake-tool) below.
 6. Tests in a headless browser.
 7. Delete OpenGL, WGL and `glad`, and flip the build defaults.
 
@@ -340,6 +340,121 @@ Steps:
    shows by hand, the clamp on a frame's delta, an element with no CSS size of its own, and browsers other than
    Chromium. It is not part of `builder test`, which runs Node, and step 6 of the order is where the suite moves into
    a browser.
+
+---
+
+## Bake tool
+
+First half of step 5 of the order, planned against `canvas-web` at `38adb81e` on 2026-11-08. Hard part 1 says what it
+generates and why. This section says how it is built, in what order and how each step is checked. The renderers and the
+`Brush` rework, the second half of step 5, come after it and get a section of their own.
+
+**Done when** `builder build --platform=web` bakes the five built-in shaders into a header and a source each, with
+every struct layout checked by `static_assert`. An edit to a `.slang` file, or to a file it imports, reruns only that
+bake and what includes its header. A readback in a browser confirms on a real GPU that the generated layouts are the
+ones WGSL uses.
+
+What is there to build on:
+
+- **builder already has what the step needs.** `m.Run(name, tool)` takes an executable target of the root package as
+  its tool, builds it in the host configuration of a web build, and waits for its link. A `Header` output puts the
+  step's directory on the module's include path, a `Source` output compiles with the module, `Depfile()` reads a
+  Makefile depfile and `Restat()` keeps an unchanged output from rebuilding what reads it. builder needs no change.
+- **`ShaderCompiler` loads a string, with no search paths,** so that `ShaderCacheKey` can hash exactly what Slang saw. A
+  file that `import`s another does not compile through it today, and nothing reports which files a module read.
+- **Reflection is flat.** `ShaderParameter` gives a name, a binding, an offset and a size, with no field types and no
+  nested structs. A struct with a nested struct or an array of structs cannot be generated from it.
+- **The shaders.** `bitmap-text-render.slang` and `canvas-pbr.slang` are files under `assets/shaders`. The grid, shape
+  and cubemap renderers hold theirs inline. They declare bare `uniform` globals, which Slang gathers into an implicit
+  buffer, and also a `cbuffer`, a `StructuredBuffer`, a `Sampler2D` and a `SamplerCube`. `canvas-pbr.slang` has
+  `static const` flags that the CPU repeats by hand.
+- **No case tests `ShaderCompiler` on its own.** The only check is the `[forge]` case comparing it with `slangc`.
+
+Decided in this plan, open to change before step 2:
+
+- **builder only.** CMake's desktop build keeps Canvas on OpenGL compiling at run time until step 7 of the order
+  deletes it, so nothing there reads a baked shader. That settles the open question about CMake for the bake. The
+  generator's cases run in `rndr_test` under CMake as well, since they need nothing from builder.
+- **The tool compiles its own copy of `shader-compiler.cpp`, the generator and `log.cpp`** against Opal and Slang. It
+  does not link `Rndr`. Otherwise the host configuration would build Canvas, OpenGL and audio only to run a code generator.
+- **The slot types are core, not Canvas.** `BakedShader`, `UniformSlot<T>`, `StorageSlot<T>` and `TextureSlot` go in
+  `include/rndr/core/baked-shader.hpp`, so a SPIR-V bake for Forge later uses the same ones. Each generated namespace
+  is named in the rules, as `Rndr::Canvas::Baked::CanvasPbr` is for a built-in shader. An application names its own.
+- **Bare globals become a struct named `Globals`.** Slang already treats them as one buffer, and the built-in shaders
+  keep their `uniform` declarations unchanged.
+- **The tool refuses what the CPU cannot mirror without guessing.**
+  - A struct laid out differently in a uniform and a storage buffer. The author splits it.
+  - `bool` in a buffer.
+  - `float3x3` in a buffer, whose columns WGSL pads to 16 bytes. The author uses `float4x4`.
+  - A uniform array whose stride is not the element's size. An example is `float[4]`, whose elements WGSL spaces 16
+    bytes apart.
+
+  Each refusal names the field and the `.slang` file and line, and the build stops.
+
+Steps:
+
+1. **Probe by hand.** Run Slang 2026.10.2 on its WGSL target, through a scratch program on the API rather than slangc, to
+   settle what the later steps assume:
+   - the type layouts reflection gives under WGSL rules, for a `cbuffer`, bare globals, a `StructuredBuffer` and a
+     nested struct;
+   - which `@group` and `@binding` each resource gets, both halves of a `Sampler2D` included;
+   - whether `static const` values are reachable;
+   - whether `getDependencyFileCount` on a module that `import`s another lists the imported file;
+   - whether the five built-in shaders compile to WGSL with the row-major layout. Only two have been tried, and the PBR
+     fragment shader only without it.
+
+   The findings go into this section. Nothing from the probe is committed.
+2. **`ShaderCompiler` for the bake.**
+   - `ShaderOutputFormat::Wgsl`.
+   - `LoadModuleFromFile`, with the source's directory as a search path. It reports every file the module read, for the
+     depfile. `LoadModule` from a string keeps its empty search path, for the cache.
+   - A type layout on each top-level parameter: kind, scalar type, rows and columns, element count and stride, size,
+     alignment, and fields with their offsets, nested.
+
+   Checked by a new `[shader]` tag in `rndr_test`, natively. The cases cover:
+   - a WGSL entry point that compiles;
+   - the layouts of a struct with each kind of field, against offsets worked out by hand from the WGSL rules;
+   - a dependency list that names an imported file;
+   - a file that does not exist, and a source that does not compile.
+3. **The generator.** `src/core/shader-bake.cpp` turns the compiled entry points and their reflection into the text of
+   a header and a source. It is a pure function, so `rndr_test` drives it without running the tool.
+   - The header has a struct per buffer type, with gaps as explicit padding fields and a `static_assert` on the size and
+     on every field's offset.
+   - Its slots carry binding numbers, and a `TextureSlot` holds both halves of a `Sampler2D`.
+   - It has a vertex layout from the vertex inputs, and the `static const` values if step 1 finds them.
+   - The source holds the WGSL of each entry point and the binding table, as one `BakedShader`.
+
+   Checked by `[shader]` cases on small shaders: padding before a `float4`, none between a `float3` and a `float`, a
+   nested struct, an array of structs, each refusal above with its message, and a source that is the same on every run.
+4. **Tool and step.** `tools/bake/main.cpp` becomes `rndr_bake`, a host executable target that runs where the shader
+   compiler does. `BakeShader(m, source, ns)` in `rndr.rules.cpp` declares the step with `Depfile()` and `Restat()`. A
+   `BakeTest` module in `rndr_test` bakes `test/shaders/bake-test.slang`, which holds every supported case, and its cases
+   use the generated structs and slots. Their `static_assert`s run in every compile.
+
+   Checked on the native build and on `--platform=web`, where the tool comes from `windows-debug-host`:
+   - Editing `bake-test.slang` reruns the bake. Editing a file it imports does too, and both prove the depfile.
+   - An unchanged rebake recompiles nothing, which proves restat.
+   - Renaming a field in Slang breaks the compile where C++ uses the old name.
+   - A refused field stops the build with its message.
+5. **Built-in shaders.**
+   - The grid, shape and cubemap shaders move out of their `.cpp` files into `assets/shaders`, and the OpenGL renderers
+     read them with `FromSource`, as the PBR renderer does. The desktop is unchanged otherwise.
+   - The Rndr module bakes all five in the web build, under `Rndr::Canvas::Baked`.
+   - Nothing reads the result yet. The web Canvas does, in the second half of step 5.
+   - Checked by a web build that compiles all five generated headers, and by `[canvas]` on the desktop with the moved
+     shaders.
+6. **Layouts on a GPU.**
+   - A `web_bake_test` page fills `bake-test.slang`'s uniform and storage buffers from the generated structs, and
+     fills its texture slot with a 1x1 texture of a known color.
+   - A compute entry point copies every field, and the sampled color, into a storage buffer of `u32`.
+   - The page maps that buffer and compares it with the values the CPU wrote.
+
+   The device setup follows `web_window_sample`, and `run-web-platform-test.py` learns to run a page other than the
+   platform test. It is the first check that a struct the generator laid out reads back the same on a real GPU. A
+   mutation that drops one padding field must fail it.
+
+Not covered: a macOS host, since `builder.json` pins no Slang archive for it, and SPIR-V for Forge, which the format
+enum leaves room for.
 
 ---
 
