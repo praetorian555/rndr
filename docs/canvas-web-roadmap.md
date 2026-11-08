@@ -453,6 +453,40 @@ Steps:
    - the layouts of a struct with each kind of field, against offsets worked out by hand from the WGSL rules;
    - a dependency list that names an imported file;
    - a file that does not exist, and a source that does not compile.
+
+   **Done, 2026-11-08.** The step grew by what step 1 found, so that the generator needs nothing from Slang itself:
+   - **`CompileModule`** links every entry point into one piece of code, with the global parameters, the vertex inputs
+     of the vertex entry point and the thread group size of the compute one. GLSL holds a single entry point, so it
+     refuses GLSL.
+   - **`DiscoverConstants`** returns the scalar `static const` values.
+   - **`GetDependencies`** lists the files the module read.
+   - **Types.** Layouts live in a flat `CompileResult::types` array of `ShaderTypeLayout`s that refer to each other by
+     index. A parameter's `type_index` points into it: a uniform buffer's struct, a structured buffer's element, a bare
+     global's own type. `Rndr::ShaderType` was already taken by an enum in `graphics-types.hpp`.
+   - **The bare globals' buffer** has its binding and its struct in `global_uniform_binding_index` and
+     `global_uniform_type_index`. Each global is still a parameter of its own, whose `binding_index` is its byte offset,
+     as before. With one bare global at offset 0, as every built-in shader has, that is the same number. With two, the
+     OpenGL `Brush` would make a second buffer at the second one's offset. That bug is out of this step.
+   - **Resources** say their texture shape, whether they are a combined sampler, and whether a storage buffer is
+     writable. Vertex inputs carry their location. `ScalarType` gained `UInt32` and `Bool`. A `uint` vertex input used to
+     report `Unknown`, and the OpenGL vertex layout treats both alike.
+   - **`MergeParameters`** clears `type_index`, since the two stages' indices point into different arrays.
+
+   The tag is `[shader-compiler]`, since the Canvas shader cases already use `[shader]`. Its nine cases cover:
+   - one WGSL module holding every entry point, and one entry point compiled alone;
+   - the vertex inputs' locations and types, and the thread group size;
+   - every binding, the texture shapes, the combined samplers and the writable buffer;
+   - a uniform buffer and a storage buffer laid out by hand from the WGSL rules, as are the bare globals' struct and a
+     module that has none;
+   - an import from a file beside it, with both files in the dependencies;
+   - a missing file, a source that does not compile and a missing import;
+   - the static constants;
+   - the merge;
+   - each call `CompileModule` refuses.
+
+   They write their files into `build/shader-compiler-test`, or under `RNDR_TEST_DATA_DIR`. Fourteen mutations of
+   `shader-compiler.cpp` each fail a case. A fifteenth dropped the search path planned above and nothing failed: Slang
+   looks for a file-loaded module's imports beside the file, so the session has no search path for either kind of load.
 3. **The generator.** `src/core/shader-bake.cpp` turns the compiled entry points and their reflection into the text of
    a header and a source. It is a pure function, so `rndr_test` drives it without running the tool.
    - The header has a struct per buffer type, with gaps as explicit padding fields and a `static_assert` on the size and

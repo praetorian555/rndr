@@ -138,6 +138,9 @@ if (${RNDR_BUILD_TESTS})
                 test/canvas/bitmap-test.cpp
                 test/canvas/timestamp-query-test.cpp)
     endif ()
+    if ((${RNDR_CANVAS} OR ${RNDR_FORGE}) AND RNDR_SHADER_COMPILER)
+        list(APPEND RNDR_TEST_FILES test/shader-compiler-test.cpp)
+    endif ()
     if (${RNDR_FORGE})
         list(APPEND RNDR_TEST_FILES
                 test/forge/smoke-test.cpp

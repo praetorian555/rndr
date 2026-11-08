@@ -176,6 +176,10 @@ BUILDER_MODULE(Rndr, m, t)
                                            "shader-test.cpp", "mesh-test.cpp", "brush-test.cpp", "bitmap-test.cpp",
                                            "timestamp-query-test.cpp"});
     }
+    if ((canvas || forge) && shader_compiler)
+    {
+        m.test_sources.Add("test/shader-compiler-test.cpp");
+    }
     if (forge)
     {
         m.test_sources.Add("test/forge", {"smoke-test.cpp", "window-test.cpp"});

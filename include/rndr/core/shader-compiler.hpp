@@ -27,6 +27,12 @@ enum class ShaderOutputFormat : u8
 
     /** OpenGL GLSL source text, consumed by the Canvas (OpenGL) backend via glShaderSource. */
     Glsl,
+
+    /**
+     * WGSL source text, which a browser's createShaderModule takes. Compiled on the host by the bake tool, since there
+     * is no Slang in a web build. Layouts in the reflection follow WGSL's rules.
+     */
+    Wgsl,
 };
 
 /**
@@ -46,6 +52,97 @@ struct NumThreads
     u32 x = 0;
     u32 y = 0;
     u32 z = 0;
+};
+
+/** Scalar type of a vertex input attribute, or of a value in a type layout. */
+enum class ScalarType : u8
+{
+    Unknown,
+    Float32,
+    Int32,
+    UInt32,
+    Bool,
+};
+
+/** The shape of a texture parameter. */
+enum class TextureShape : u8
+{
+    None,
+    Texture1D,
+    Texture2D,
+    Texture3D,
+    TextureCube,
+};
+
+/** What a ShaderTypeLayout describes. */
+enum class ShaderTypeKind : u8
+{
+    Scalar,
+    Vector,
+    Matrix,
+    Array,
+    Struct,
+
+    /** A texture, a sampler, a buffer or anything else with no layout of its own in memory. */
+    Other,
+};
+
+/** A field of a struct ShaderTypeLayout. */
+struct ShaderField
+{
+    Opal::StringUtf8 name;
+
+    /** Byte offset from the start of the struct. */
+    u32 offset = 0;
+
+    /** Index into CompileResult::types. */
+    i32 type_index = -1;
+};
+
+/**
+ * The memory layout of a type, as reflection gives it under the output format's rules: WGSL's for Wgsl. Types refer to
+ * each other by index into the CompileResult::types array that holds them, so a nested struct or an array of structs is
+ * a chain of indices rather than a tree.
+ */
+struct ShaderTypeLayout
+{
+    ShaderTypeKind kind = ShaderTypeKind::Other;
+
+    /** The struct's name, empty for any other kind and for the struct inside a cbuffer, which has none. */
+    Opal::StringUtf8 name;
+
+    /** The scalar of a scalar, vector or matrix. */
+    ScalarType scalar_type = ScalarType::Unknown;
+
+    /** 1 and 1 for a scalar, 1 and the component count for a vector, rows and columns for a matrix. */
+    u32 rows = 0;
+    u32 columns = 0;
+
+    /** For an array: the element count, 0 when unbounded, the byte stride between elements, and the element's type. */
+    u32 element_count = 0;
+    u32 stride = 0;
+    i32 element_type_index = -1;
+
+    /** Size and alignment in bytes. Both 0 for Other. */
+    u32 size = 0;
+    u32 alignment = 0;
+
+    /** The fields of a struct, in declaration order. */
+    Opal::DynamicArray<ShaderField> fields;
+};
+
+/** A `static const` value the module declares, such as a flag the CPU sets to match it. */
+struct ShaderConstant
+{
+    Opal::StringUtf8 name;
+
+    /** Float32, Int32, UInt32 or Bool. */
+    ScalarType scalar_type = ScalarType::Unknown;
+
+    /** True when integer_value holds the value; otherwise float_value does. */
+    bool is_integer = false;
+    i64 integer_value = 0;
+    f32 float_value = 0.0f;
 };
 
 /**
@@ -124,14 +221,22 @@ struct ShaderParameter
 
     /** What kind of resource this parameter represents. */
     ParameterCategory category = ParameterCategory::EnumCount;
-};
 
-/** Scalar type for vertex input attributes. */
-enum class ScalarType : u8
-{
-    Unknown,
-    Float32,
-    Int32,
+    /**
+     * Index into CompileResult::types of what this parameter holds, or -1 when it holds no data: a texture or a
+     * sampler. A uniform field or a bare global points at its own type, a top-level uniform buffer at the struct
+     * inside it, and a structured buffer at its element.
+     */
+    i32 type_index = -1;
+
+    /** The texture's shape, for a Texture parameter. */
+    TextureShape texture_shape = TextureShape::None;
+
+    /** True for a texture and sampler declared as one, such as Sampler2D, which WGSL splits into two bindings. */
+    bool is_combined_sampler = false;
+
+    /** True for a storage buffer the shader may write, such as RWStructuredBuffer. */
+    bool is_writable = false;
 };
 
 /**
@@ -148,6 +253,9 @@ struct VertexInputAttribute
 
     /** Scalar type of the attribute. */
     ScalarType scalar_type = ScalarType::Unknown;
+
+    /** The attribute's location, @location in WGSL. */
+    u32 location = 0;
 };
 
 /** Information about a discovered entry point. */
@@ -157,29 +265,41 @@ struct EntryPointInfo
     ShaderStage stage = ShaderStage::Unknown;
 };
 
-/** Result of compiling a single entry point. */
+/** Result of compiling a single entry point, or a whole module through CompileModule. */
 struct CompileResult
 {
-    /** Compiled entry-point code: SPIR-V bytecode or GLSL source text, depending on the
+    /** Compiled code: SPIR-V bytecode, or GLSL or WGSL source text, depending on the
      *  ShaderOutputFormat the module was loaded with. */
     Opal::DynamicArray<u8> code;
 
-    /** Detected shader stage. */
+    /** Detected shader stage. Unknown for a whole module. */
     ShaderStage stage = ShaderStage::Unknown;
 
-    /** Reflection parameters extracted from the compiled program. */
+    /** Reflection parameters extracted from the compiled program. A whole module's are its global ones alone. */
     Opal::DynamicArray<ShaderParameter> parameters;
 
-    /** Vertex input attributes. Only populated for vertex stage entry points. */
+    /** Vertex input attributes, of the vertex stage entry point or of a whole module's one vertex entry point. */
     Opal::DynamicArray<VertexInputAttribute> vertex_inputs;
 
-    /** Compute thread group size. Only populated for compute stage entry points. */
+    /** Compute thread group size, of the compute stage entry point or of a whole module's one compute entry point. */
     NumThreads num_threads;
+
+    /** The type layouts the parameters' type_index refer to. */
+    Opal::DynamicArray<ShaderTypeLayout> types;
+
+    /**
+     * Where Slang put the buffer that holds the bare `uniform` globals, and the struct of them in types. Each global is
+     * also a parameter of its own, whose binding_index is then its byte offset in this buffer rather than a binding.
+     * -1 and -1 when the module declares no bare globals.
+     */
+    i32 global_uniform_binding_index = -1;
+    i32 global_uniform_binding_space = 0;
+    i32 global_uniform_type_index = -1;
 };
 
 /**
- * Compiles Slang shader source to SPIR-V (Forge/Vulkan) or GLSL (Canvas/OpenGL) and extracts
- * reflection data. This is the shared compilation layer used by both APIs; the desired output
+ * Compiles Slang shader source to SPIR-V (Forge/Vulkan), GLSL (Canvas/OpenGL) or WGSL (the bake tool, for Canvas on the
+ * web) and extracts reflection data. This is the shared compilation layer used by both APIs; the desired output
  * format is selected when the module is loaded.
  *
  * Nothing here throws. Every call that can fail reports a Rndr::ErrorCode and writes the detail - which Slang
@@ -219,6 +339,40 @@ public:
     [[nodiscard]] ErrorCode LoadModule(const Opal::StringUtf8& source, ShaderOutputFormat format = ShaderOutputFormat::SpirV);
 
     /**
+     * Load a Slang module from a file. Slang looks for its imports in the file's directory, so the module may `import`
+     * others beside it. What the bake tool uses. A run-time compile goes through LoadModule instead, whose source is
+     * the whole of what Slang sees, so that a shader cache keyed by the source cannot miss an imported file's change.
+     * @return ErrorCode::Success, ErrorCode::FileNotFound when the path names nothing or cannot be read,
+     *         ErrorCode::GraphicsAPIError when Slang itself could not be started, or ErrorCode::ShaderCompilationError
+     *         when the source or a module it imports did not compile - the Slang diagnostic is logged.
+     */
+    [[nodiscard]] ErrorCode LoadModuleFromFile(const Opal::StringUtf8& path, ShaderOutputFormat format = ShaderOutputFormat::SpirV);
+
+    /**
+     * The files the loaded module was built from: its own and every one it imports, as absolute paths, for a build
+     * step's depfile. A module from LoadModule lists the name Slang gave its source, which is no file.
+     * @return The paths, or ErrorCode::InvalidArgument when no module has been loaded.
+     */
+    [[nodiscard]] Opal::Expected<Opal::DynamicArray<Opal::StringUtf8>, ErrorCode> GetDependencies() const;
+
+    /**
+     * The `static const` values of a scalar type the loaded module declares at its top level, in declaration order. An
+     * integer comes back as one even when it would also read as a float.
+     * @return The constants, or ErrorCode::InvalidArgument when no module has been loaded.
+     */
+    [[nodiscard]] Opal::Expected<Opal::DynamicArray<ShaderConstant>, ErrorCode> DiscoverConstants() const;
+
+    /**
+     * Compile every entry point of the loaded module into one piece of code, with the global parameters' reflection,
+     * the vertex inputs of its one vertex entry point and the thread group size of its one compute entry point. A WGSL
+     * module holds all of them, so a browser creates one shader module from it.
+     * @return The code and its reflection, ErrorCode::InvalidArgument when no module has been loaded or it was loaded as
+     *         GLSL, which holds a single entry point, or ErrorCode::ShaderCompilationError when the module declares no
+     *         entry point or Slang refused to compile it.
+     */
+    [[nodiscard]] Opal::Expected<CompileResult, ErrorCode> CompileModule() const;
+
+    /**
      * Discover all annotated entry points in the loaded module. An entry point Slang refuses to lay out is
      * skipped rather than reported, so an empty array means the source declares none.
      * @return The entry points, or ErrorCode::InvalidArgument when no module has been loaded.
@@ -242,7 +396,8 @@ public:
 
     /**
      * Merge parameters from two shader stages, resolving duplicates and checking for conflicts.
-     * Skips VaryingOutput from stage_a and VaryingInput from stage_b (inter-stage varyings).
+     * Skips VaryingOutput from stage_a and VaryingInput from stage_b (inter-stage varyings). The merged parameters
+     * have a type_index of -1, since each stage's indices point into that stage's own types.
      * @return The merged parameters, or ErrorCode::ShaderCompilationError when the two stages disagree about
      *         what a name means or share a binding slot between different kinds of resource.
      */
