@@ -383,7 +383,8 @@ Decided in this plan, open to change before step 2:
 - **Bare globals become a struct named `Globals`.** Slang already treats them as one buffer, and the built-in shaders
   keep their `uniform` declarations unchanged.
 - **The tool refuses what the CPU cannot mirror without guessing.**
-  - A struct laid out differently in a uniform and a storage buffer. The author splits it.
+  - A struct whose size or field offsets differ between a uniform and a storage buffer. The author splits it.
+    Alignment alone does not count, since the struct that contains it gets explicit offsets and padding anyway.
   - `bool` in a buffer.
   - `float3x3` in a buffer, whose columns WGSL pads to 16 bytes. The author uses `float4x4`.
   - A uniform array whose stride is not the element's size. An example is `float[4]`, whose elements WGSL spaces 16
@@ -404,6 +405,42 @@ Steps:
      fragment shader only without it.
 
    The findings go into this section. Nothing from the probe is committed.
+
+   **Done, 2026-11-08.** A scratch program on Slang 2026.10.2's API, with the WGSL target, a row-major default and the
+   source's directory as the search path, ran a test shader and the five built-in shaders. Headless Edge then checked
+   the WGSL on an NVIDIA GPU through `createShaderModule` and a pipeline with `layout: 'auto'`. Findings:
+   - **Layouts are the target's.** Reflection gives each field's offset, size and alignment under WGSL rules, and
+     Slang writes `@align` on every member, so the WGSL holds the offsets reflection reports. `InstanceData` reflects
+     as 192 bytes with `material_flags` at 188, matching the struct written by hand in `pbr-renderer.hpp`. A `float3`
+     followed by a `uint` packs at 12, and a `float` before a `float4` leaves 12 bytes of padding.
+   - **A struct differs between the two buffer kinds.** The same `{float2 a; float b;}` aligns to 16 in a `cbuffer` and
+     to 8 in a `StructuredBuffer`. Its size and field offsets are the same in both, so one C++ struct serves both, and
+     the refusal is narrowed to size and offsets.
+   - **`float[4]` in a `cbuffer`** has a stride of 16. Slang wraps it as an array of `vec4<f32>` and uses `.x`. The
+     refusal stands, since the CPU side would need a padded element of its own.
+   - **Bare globals** become one `uniform` buffer named `globalParams`, at `@group(0) @binding(0)`, and every other
+     resource moves up a binding. Reflection lists each global on its own with the `Uniform` category. Its binding index
+     is then its byte offset, not a binding, so the buffer's binding comes from `getGlobalParamsVarLayout`.
+   - **A `Sampler2D` or `SamplerCube` is one parameter at binding n,** with one binding range. The WGSL has
+     `<name>_texture` at n and `<name>_sampler` at n + 1. Everything lands in `@group(0)`, in declaration order.
+   - **`static const` values are reachable** through `getModuleReflection`. They are the variables with the `Static`
+     modifier, and they carry their value through `getDefaultValueInt` or `getDefaultValueFloat`. An integer that has a
+     value reads through both, so the tool tries the integer first.
+   - **Dependencies.** `getDependencyFileCount` lists the module's own file and every file it imports, as absolute paths.
+     `loadModule` maps `_` in a name to `-` in a file name, so `import probe_shared` finds `probe-shared.slang`, and
+     `canvas-pbr` loads by either spelling.
+   - **One WGSL module per `.slang`.** Every entry point composed and linked together gives one module through
+     `getTargetCode`, 18.8 KB for the PBR shader, and one `createShaderModule` takes it. The generated source holds one
+     string per shader, not one per stage.
+   - **Vertex inputs** take `@location`s in declaration order, and `SV_VulkanInstanceID` becomes
+     `@builtin(instance_index)`.
+   - **Four of five pass the browser.** `bitmap-text-render`, `cubemap`, `grid` and `shape` compile and build a render
+     pipeline, and so does the test shader, with a `StructuredBuffer` read in its vertex stage and a compute entry point.
+     The `canvas-pbr` fragment shader compiles to WGSL with the row-major layout but fails in the browser. WGSL requires
+     `textureSample` in uniform control flow, and it samples six textures inside `if`s on the per-instance
+     `material_flags`. GLSL had no such rule. The renderers' half of step 5 changes the shader: it samples
+     unconditionally and selects, or uses `SampleLevel`. The bake does not have to wait for that, since Slang emits the
+     WGSL either way.
 2. **`ShaderCompiler` for the bake.**
    - `ShaderOutputFormat::Wgsl`.
    - `LoadModuleFromFile`, with the source's directory as a search path. It reports every file the module read, for the
