@@ -10,9 +10,15 @@
 #include "rndr/canvas/brush.hpp"
 #include "rndr/canvas/check.hpp"
 #include "rndr/canvas/format.hpp"
+#include "rndr/canvas/texture.hpp"
 #include "rndr/canvas/web.hpp"
 #include "rndr/error-codes.hpp"
 #include "rndr/types.hpp"
+
+namespace Rndr::Canvas
+{
+class Shader;
+}
 
 namespace Rndr::Canvas::Web
 {
@@ -111,5 +117,34 @@ void AddPipeline(const PipelineKey& key, WebRenderPipeline pipeline);
 
 /** Drop every pipeline made from @p module, which is about to be released. */
 void ForgetPipelines(WGPUShaderModule module);
+
+/** The compute pipeline of a shader with a compute entry point, made on first use and cached as render pipelines are. */
+[[nodiscard]] WGPUComputePipeline GetComputePipeline(const Shader& shader);
+
+/** Where a blit samples, in texture coordinates with v = 0 on the first row, and where it draws, in pixels from the top left. */
+struct BlitRegion
+{
+    f32 u0 = 0.0f;
+    f32 v0 = 0.0f;
+    f32 u1 = 1.0f;
+    f32 v1 = 1.0f;
+    u32 x = 0;
+    u32 y = 0;
+    u32 width = 0;
+    u32 height = 0;
+};
+
+/**
+ * Record a render pass into @p destination, of @p destination_format, that draws the region of @p source over the
+ * region of the destination with @p filter, keeping what is outside it. Both views are single 2D levels.
+ */
+void RecordBlit(WGPUCommandEncoder encoder, WGPUTextureView source, WGPUTextureView destination, WGPUTextureFormat destination_format,
+                TextureFilter filter, const BlitRegion& region);
+
+/**
+ * Make every level of every layer from the level above it, a linear sample between four texels being their average, and
+ * submit it. What glGenerateMipmap does, which WebGPU has no command for.
+ */
+void GenerateMips(WGPUTexture texture, WGPUTextureFormat format, u32 width, u32 height, u32 layer_count, u32 level_count);
 
 }  // namespace Rndr::Canvas::Web

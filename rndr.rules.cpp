@@ -147,12 +147,15 @@ BUILDER_MODULE(Rndr, m, t)
     else if (t.platform.Is(Platform::Web))
     {
         m.sources.Add("src/platform", {"web-application.cpp", "web-window.cpp"});
-        // The built-in shaders, baked for the web Canvas, which has no shader compiler. Nothing reads them yet.
+        // The built-in shaders, baked for the web Canvas, which has no shader compiler. The renderers' four are not read
+        // yet.
         BakeShader(m, "assets/shaders/bitmap-text-render.slang", "Rndr::Canvas::Baked::BitmapTextRender");
         BakeShader(m, "assets/shaders/canvas-pbr.slang", "Rndr::Canvas::Baked::CanvasPbr");
         BakeShader(m, "assets/shaders/canvas-grid.slang", "Rndr::Canvas::Baked::CanvasGrid");
         BakeShader(m, "assets/shaders/canvas-shape.slang", "Rndr::Canvas::Baked::CanvasShape");
         BakeShader(m, "assets/shaders/canvas-cubemap.slang", "Rndr::Canvas::Baked::CanvasCubemap");
+        // The web Canvas's own, for blits and mip levels, which WebGPU has no command for.
+        BakeShader(m, "assets/shaders/canvas-blit.slang", "Rndr::Canvas::Baked::CanvasBlit");
     }
     else if (t.platform.Is(Platform::Android))
     {
@@ -401,6 +404,7 @@ BUILDER_MODULE(WebCanvasTest, m, t)
     m.sources.Add("test/web/web-canvas-test.cpp");
     m.private_deps = {"Rndr"};
     BakeShader(m, "test/shaders/web-canvas-test.slang", "Rndr::Test::Baked::WebCanvasTest");
+    BakeShader(m, "test/shaders/web-canvas-compute.slang", "Rndr::Test::Baked::WebCanvasCompute");
 }
 
 BUILDER_MODULE(WebPlatformTest, m, t)

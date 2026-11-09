@@ -68,6 +68,7 @@ using WebBindGroupLayout = WebHandle<WGPUBindGroupLayout, &wgpuBindGroupLayoutRe
 using WebPipelineLayout = WebHandle<WGPUPipelineLayout, &wgpuPipelineLayoutRelease>;
 using WebBindGroup = WebHandle<WGPUBindGroup, &wgpuBindGroupRelease>;
 using WebRenderPipeline = WebHandle<WGPURenderPipeline, &wgpuRenderPipelineRelease>;
+using WebComputePipeline = WebHandle<WGPUComputePipeline, &wgpuComputePipelineRelease>;
 
 /** What an asynchronous read delivers: the bytes, tightly packed, or what went wrong on the GPU's side. */
 using ReadResult = Opal::Expected<Opal::DynamicArray<u8>, ErrorCode>;

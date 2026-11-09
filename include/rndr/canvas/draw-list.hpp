@@ -92,6 +92,30 @@ struct ClearCommand
     bool clear_stencil = true;
 };
 
+#if RNDR_WEB
+/**
+ * A blit on the web, from a texture or a render target's first color attachment into a render target's first color
+ * attachment or the canvas. Regions are from the lower-left corner, as on the desktop.
+ */
+struct BlitCommand : Opal::ClonableBase<BlitCommand>
+{
+    Opal::Ref<const Texture> source;
+    Opal::Ref<const RenderTarget> source_target;
+    Opal::Ref<const RenderTarget> destination_target;
+    Opal::Ref<const Context> destination_context;
+    i32 src_x = 0;
+    i32 src_y = 0;
+    i32 src_width = 0;
+    i32 src_height = 0;
+    i32 dst_x = 0;
+    i32 dst_y = 0;
+    i32 dst_width = 0;
+    i32 dst_height = 0;
+    TextureFilter filter = TextureFilter::Linear;
+    OPAL_CLONE_FIELDS(source, source_target, destination_target, destination_context, src_x, src_y, src_width, src_height, dst_x,
+                      dst_y, dst_width, dst_height, filter);
+};
+#else
 struct BlitCommand : Opal::ClonableBase<BlitCommand>
 {
     Opal::Ref<const Texture> source;
@@ -108,6 +132,7 @@ struct BlitCommand : Opal::ClonableBase<BlitCommand>
     OPAL_CLONE_FIELDS(source, destination_handle, src_x, src_y, src_width, src_height, dst_x, dst_y, dst_width, dst_height,
                       filter);
 };
+#endif
 
 struct BlitTargetCommand : Opal::ClonableBase<BlitTargetCommand>
 {
@@ -214,7 +239,8 @@ public:
 
     /**
      * Record a compute dispatch. The brush must hold a compute shader and remain valid until
-     * Execute() is called. Issues a glMemoryBarrier(GL_ALL_BARRIER_BITS) after the dispatch.
+     * Execute() is called. Issues a glMemoryBarrier(GL_ALL_BARRIER_BITS) after the dispatch. On the web the dispatch
+     * is a compute pass of its own between render passes, which WebGPU orders without a barrier.
      */
     void Dispatch(Brush& brush, u32 group_count_x, u32 group_count_y = 1, u32 group_count_z = 1);
 

@@ -169,6 +169,10 @@ public:
     /** The view a render pass draws into: the attachment's mip level, and its layer or all of them. */
     [[nodiscard]] WGPUTextureView GetColorAttachmentView(i32 index) const;
     [[nodiscard]] WGPUTextureView GetDepthStencilAttachmentView() const;
+
+    /** The mip level and layer the color attachment renders into; layer 0 for a texture without layers. */
+    [[nodiscard]] i32 GetColorAttachmentMipLevel(i32 index) const;
+    [[nodiscard]] i32 GetColorAttachmentLayer(i32 index) const;
 #else
     [[nodiscard]] u32 GetNativeHandle() const;
 #endif

@@ -995,6 +995,60 @@ Steps:
    - `Blit` in all its overloads, with both filters, the canvas as destination included;
    - mip generation, compared level by level with a box filter on the CPU;
    - `Dispatch` and `ComputeList`, read back from a storage buffer.
+
+   **Done, 2026-11-09.**
+   - **The blitter.** `assets/shaders/canvas-blit.slang` is baked into `Rndr` on the web. One triangle covers the
+     viewport, which is the destination region, and samples the source region at level 0.
+     - `device.cpp` keeps its shader, a pipeline per destination format and a nearest and a linear sampler. All of
+       them are released with the device.
+     - `RecordBlit` records the pass, with a small uniform buffer and a bind group made for each blit.
+   - **`Blit`.**
+     - On the web, `Impl::BlitCommand` holds what each overload was given instead of a framebuffer handle:
+       - a texture or a render target as the source;
+       - a render target or the context as the destination.
+     - Regions are from the lower-left corner, as on the desktop, and become rows from the top.
+     - Regions of one size, with the source's format equal to the format of the destination's view, are a
+       `copyTextureToTexture`. Anything else draws.
+     - For an `SRGBA8` context the canvas is drawn through its sRGB view, as a draw is, and copied into raw.
+     - `RenderTarget` gained `GetColorAttachmentMipLevel` and `GetColorAttachmentLayer` on the web, for the copy.
+     - **Refused and logged:**
+       - a region with no size, or outside its texture, which `glBlitFramebuffer` would clip;
+       - a blit within one level of one layer;
+       - a drawn blit from a 32-bit float source, which WebGPU filters only with an optional feature.
+   - **Mip levels.** `Texture::Create` with `use_mips` and initial data makes every level of every layer from the one
+     above, through the blitter with Linear. That is the average of four, as `glGenerateMipmap` gives.
+     - 32-bit float formats are warned about and keep their levels unwritten.
+     - Levels are made only from initial data, as on the desktop, where the upload is what is filtered.
+   - **`Dispatch`** is a compute pass of its own.
+     - It ends any open render pass and needs no barrier.
+     - It takes its pipeline from a compute cache beside the render one, keyed by module.
+     - A dispatch with a graphics brush, and a draw with a compute brush, are skipped and logged.
+   - **`ComputeList` is left out:** it is declared and implemented on neither backend, and dispatches a shader with no
+     way to bind anything. Compute goes through `DrawList::Dispatch` on both.
+   - **`web_canvas_test` grew to 180 checks** and passes in Debug at 1x and 2x and in Release.
+     - **Blits:**
+       - a copy;
+       - 4x4 to 8x8 with Nearest;
+       - 8x8 to 4x4 with Linear against the average;
+       - a region copied from the lower left to the upper right, and one stretched along the bottom, after a clear
+         in the same list;
+       - a render target as the source, copied and shrunk;
+       - a texture stretched over the canvas and read back sRGB-encoded;
+       - two refused regions.
+     - **Mips:** each level of an RGBA8 and an SRGBA8 8x8 against a box filter worked out on the CPU, in linear
+       light for sRGB, within 1, and layer 1 of an array.
+     - **Compute:** `test/shaders/web-canvas-compute.slang` writes `input * 5 + index` for 128 threads between two
+       draws, and the target shows the clear and both draws.
+   - **Six mutations fail it:**
+     - the source region counted from the top;
+     - the copy landing at the lower-left y;
+     - a drawn blit sampled upside down;
+     - mips made with Nearest;
+     - every layer's mips made from layer 0;
+     - a dispatch opening its compute pass inside the open render pass.
+
+     The last first passed, since its dispatch followed a clear with no pass open. The case now draws before the
+     dispatch.
 6. **Shape and grid renderers.** The two built-in renderers without textures, on the WebGPU projection. Cases draw a
    rectangle, a line, a circle and the grid's axis lines, and read back pixels inside, outside and on edges, with the
    expected values from the matching `[canvas]` cases.

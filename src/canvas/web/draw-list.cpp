@@ -279,29 +279,12 @@ public:
     {
         EndPass();
         m_target = Target{};
-        if (!context.IsValid())
+        WGPUTextureFormat color_format = WGPUTextureFormat_Undefined;
+        WGPUTextureView color_view = CanvasView(context, color_format);
+        if (color_view == nullptr)
         {
-            RNDR_LOG_ERROR("Canvas: The draw list's context is not valid, so draws into it are skipped");
             return;
         }
-        if (m_surface_texture == nullptr)
-        {
-            WGPUSurfaceTexture surface_texture = WGPU_SURFACE_TEXTURE_INIT;
-            wgpuSurfaceGetCurrentTexture(context.GetNativeSurface(), &surface_texture);
-            if (surface_texture.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal &&
-                surface_texture.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal)
-            {
-                RNDR_LOG_ERROR("Canvas: The canvas gave no texture to draw into, status {}", static_cast<int>(surface_texture.status));
-                return;
-            }
-            m_surface_texture = surface_texture.texture;
-        }
-        // An SRGBA8 context draws through an sRGB view of the rgba8unorm canvas.
-        const WGPUTextureFormat color_format =
-            context.GetColorFormat() == Canvas::Format::SRGBA8 ? WGPUTextureFormat_RGBA8UnormSrgb : WGPUTextureFormat_RGBA8Unorm;
-        WGPUTextureViewDescriptor color_desc = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
-        color_desc.format = color_format;
-        m_owned_views.PushBack(wgpuTextureCreateView(m_surface_texture, &color_desc));
         const Canvas::Texture& depth = context.GetDepthStencilTexture();
         m_owned_views.PushBack(wgpuTextureCreateView(depth.GetNativeHandle(), nullptr));
 
@@ -309,7 +292,7 @@ public:
         m_target.width = static_cast<i32>(wgpuTextureGetWidth(m_surface_texture));
         m_target.height = static_cast<i32>(wgpuTextureGetHeight(m_surface_texture));
         m_target.color_count = 1;
-        m_target.color_views[0] = m_owned_views[m_owned_views.GetSize() - 2];
+        m_target.color_views[0] = color_view;
         m_target.color_formats[0] = color_format;
         m_target.depth_view = m_owned_views.Back();
         m_target.depth_format = ToWebFormat(depth.GetDesc().format);
@@ -321,6 +304,36 @@ public:
             return;
         }
         ResetViewport();
+    }
+
+    /**
+     * A view of the canvas's texture for this frame, which is acquired once per list: an sRGB one for an SRGBA8 context.
+     * @return The view, owned by the list, with its format in @p out_format, or null with the reason logged.
+     */
+    WGPUTextureView CanvasView(const Canvas::Context& context, WGPUTextureFormat& out_format)
+    {
+        if (!context.IsValid())
+        {
+            RNDR_LOG_ERROR("Canvas: The draw list's context is not valid, so what goes to the canvas is skipped");
+            return nullptr;
+        }
+        if (m_surface_texture == nullptr)
+        {
+            WGPUSurfaceTexture surface_texture = WGPU_SURFACE_TEXTURE_INIT;
+            wgpuSurfaceGetCurrentTexture(context.GetNativeSurface(), &surface_texture);
+            if (surface_texture.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal &&
+                surface_texture.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal)
+            {
+                RNDR_LOG_ERROR("Canvas: The canvas gave no texture to draw into, status {}", static_cast<int>(surface_texture.status));
+                return nullptr;
+            }
+            m_surface_texture = surface_texture.texture;
+        }
+        out_format = context.GetColorFormat() == Canvas::Format::SRGBA8 ? WGPUTextureFormat_RGBA8UnormSrgb : WGPUTextureFormat_RGBA8Unorm;
+        WGPUTextureViewDescriptor desc = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
+        desc.format = out_format;
+        m_owned_views.PushBack(wgpuTextureCreateView(m_surface_texture, &desc));
+        return m_owned_views.Back();
     }
 
     /** A viewport as OpenGL takes it, from the lower-left corner, which WebGPU takes from the upper left. */
@@ -364,9 +377,10 @@ public:
 
     void Draw(Canvas::Mesh& mesh, Canvas::Brush& brush, u32 instance_count)
     {
-        if (!brush.IsValid() || !brush.GetShader()->IsValid() || brush.GetShader()->GetBaked() == nullptr)
+        if (!brush.IsValid() || !brush.GetShader()->IsValid() || brush.GetShader()->GetBaked() == nullptr ||
+            Rndr::FindBakedEntryPoint(*brush.GetShader()->GetBaked(), Rndr::BakedStage::Vertex) == nullptr)
         {
-            RNDR_LOG_ERROR("Canvas: Brush '{}' has no valid shader, so its draw is skipped", *brush.GetDebugName());
+            RNDR_LOG_ERROR("Canvas: Brush '{}' has no valid graphics shader, so its draw is skipped", *brush.GetDebugName());
             return;
         }
         if (brush.GetDesc().fill_mode == Canvas::FillMode::Wireframe || !mesh.IsValid() || instance_count == 0)
@@ -422,6 +436,162 @@ public:
     {
         EndPass();
         wgpuCommandEncoderPopDebugGroup(m_encoder);
+    }
+
+    /** A compute pass of its own between render passes; WebGPU orders the passes, so no barrier is needed. */
+    void Dispatch(Canvas::Brush& brush, u32 group_count_x, u32 group_count_y, u32 group_count_z)
+    {
+        if (!brush.IsValid() || brush.GetShader()->GetBaked() == nullptr ||
+            Rndr::FindBakedEntryPoint(*brush.GetShader()->GetBaked(), Rndr::BakedStage::Compute) == nullptr)
+        {
+            RNDR_LOG_ERROR("Canvas: Brush '{}' has no compute shader, so its dispatch is skipped", *brush.GetDebugName());
+            return;
+        }
+        if (brush.PrepareBindGroups() != Rndr::ErrorCode::Success)
+        {
+            return;
+        }
+        EndPass();
+        WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(m_encoder, nullptr);
+        wgpuComputePassEncoderSetPipeline(pass, Web::GetComputePipeline(*brush.GetShader()));
+        for (u32 group = 0; group < brush.GetShader()->GetBindGroupCount(); ++group)
+        {
+            wgpuComputePassEncoderSetBindGroup(pass, group, brush.GetNativeBindGroup(group), 0, nullptr);
+        }
+        wgpuComputePassEncoderDispatchWorkgroups(pass, group_count_x, group_count_y, group_count_z);
+        wgpuComputePassEncoderEnd(pass);
+        wgpuComputePassEncoderRelease(pass);
+    }
+
+    /**
+     * A blit, in regions from the lower-left corner as glBlitFramebuffer takes them. Between regions of one size and one
+     * format it is a copy; otherwise it draws the source region over the destination one with the filter.
+     */
+    void Blit(const Canvas::Impl::BlitCommand& c)
+    {
+        EndPass();
+        struct End
+        {
+            WGPUTexture texture = nullptr;
+            WGPUTextureView view = nullptr;
+            WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+            i32 width = 0;
+            i32 height = 0;
+            u32 mip_level = 0;
+            u32 layer = 0;
+        };
+        End source;
+        if (c.source.IsValid())
+        {
+            const Canvas::Texture& texture = c.source.Get();
+            const Canvas::TextureDesc& desc = texture.GetDesc();
+            if (!texture.IsValid() || desc.type != Canvas::TextureType::Texture2D || desc.sample_count > 1)
+            {
+                RNDR_LOG_ERROR("Canvas: A blit takes a valid single-sample Texture2D, and '{}' is not one", *texture.GetName());
+                return;
+            }
+            WGPUTextureViewDescriptor view_desc = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
+            view_desc.dimension = WGPUTextureViewDimension_2D;
+            view_desc.mipLevelCount = 1;
+            m_owned_views.PushBack(wgpuTextureCreateView(texture.GetNativeHandle(), &view_desc));
+            source = {texture.GetNativeHandle(), m_owned_views.Back(), ToWebFormat(desc.format), desc.width, desc.height, 0, 0};
+        }
+        else
+        {
+            const Canvas::RenderTarget& target = c.source_target.Get();
+            if (!target.IsValid() || target.GetColorAttachmentCount() == 0 || target.GetColorAttachment(0).GetDesc().sample_count > 1)
+            {
+                RNDR_LOG_ERROR("Canvas: A blit takes a render target with a single-sample color attachment");
+                return;
+            }
+            const Canvas::Texture& texture = target.GetColorAttachment(0);
+            source = {texture.GetNativeHandle(),
+                      target.GetColorAttachmentView(0),
+                      ToWebFormat(texture.GetDesc().format),
+                      target.GetWidth(),
+                      target.GetHeight(),
+                      static_cast<u32>(target.GetColorAttachmentMipLevel(0)),
+                      static_cast<u32>(target.GetColorAttachmentLayer(0))};
+        }
+
+        End destination;
+        if (c.destination_target.IsValid())
+        {
+            const Canvas::RenderTarget& target = c.destination_target.Get();
+            if (!target.IsValid() || target.GetColorAttachmentCount() == 0)
+            {
+                RNDR_LOG_ERROR("Canvas: A blit needs a render target with a color attachment to copy into");
+                return;
+            }
+            const Canvas::Texture& texture = target.GetColorAttachment(0);
+            destination = {texture.GetNativeHandle(),
+                           target.GetColorAttachmentView(0),
+                           ToWebFormat(texture.GetDesc().format),
+                           target.GetWidth(),
+                           target.GetHeight(),
+                           static_cast<u32>(target.GetColorAttachmentMipLevel(0)),
+                           static_cast<u32>(target.GetColorAttachmentLayer(0))};
+        }
+        else
+        {
+            const Canvas::Context& context = c.destination_context.Get();
+            WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+            WGPUTextureView view = CanvasView(context, format);
+            if (view == nullptr)
+            {
+                return;
+            }
+            destination = {m_surface_texture, view, format, static_cast<i32>(wgpuTextureGetWidth(m_surface_texture)),
+                           static_cast<i32>(wgpuTextureGetHeight(m_surface_texture)), 0, 0};
+        }
+
+        if (c.src_width <= 0 || c.src_height <= 0 || c.dst_width <= 0 || c.dst_height <= 0 || c.src_x < 0 || c.src_y < 0 ||
+            c.dst_x < 0 || c.dst_y < 0 || c.src_x + c.src_width > source.width || c.src_y + c.src_height > source.height ||
+            c.dst_x + c.dst_width > destination.width || c.dst_y + c.dst_height > destination.height)
+        {
+            RNDR_LOG_ERROR("Canvas: On the web a blit's regions must have a size and lie inside their textures, {}x{} and {}x{}",
+                           source.width, source.height, destination.width, destination.height);
+            return;
+        }
+        if (source.texture == destination.texture && source.mip_level == destination.mip_level && source.layer == destination.layer)
+        {
+            RNDR_LOG_ERROR("Canvas: WebGPU does not blit within one mip level of one layer");
+            return;
+        }
+
+        // Rows from the top, as WebGPU counts them, of regions given from the bottom.
+        const i32 source_top = source.height - c.src_y - c.src_height;
+        const i32 destination_top = destination.height - c.dst_y - c.dst_height;
+        if (c.src_width == c.dst_width && c.src_height == c.dst_height && source.format == destination.format)
+        {
+            WGPUTexelCopyTextureInfo from = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+            from.texture = source.texture;
+            from.mipLevel = source.mip_level;
+            from.origin = WGPUOrigin3D{static_cast<u32>(c.src_x), static_cast<u32>(source_top), source.layer};
+            WGPUTexelCopyTextureInfo to = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+            to.texture = destination.texture;
+            to.mipLevel = destination.mip_level;
+            to.origin = WGPUOrigin3D{static_cast<u32>(c.dst_x), static_cast<u32>(destination_top), destination.layer};
+            const WGPUExtent3D extent{static_cast<u32>(c.src_width), static_cast<u32>(c.src_height), 1};
+            wgpuCommandEncoderCopyTextureToTexture(m_encoder, &from, &to, &extent);
+            return;
+        }
+        if (source.format == WGPUTextureFormat_R32Float || source.format == WGPUTextureFormat_RG32Float ||
+            source.format == WGPUTextureFormat_RGBA32Float)
+        {
+            RNDR_LOG_ERROR("Canvas: WebGPU does not filter 32-bit floats, so they blit only between regions of one size and format");
+            return;
+        }
+        Web::BlitRegion region;
+        region.u0 = static_cast<float>(c.src_x) / static_cast<float>(source.width);
+        region.v0 = static_cast<float>(source_top) / static_cast<float>(source.height);
+        region.u1 = static_cast<float>(c.src_x + c.src_width) / static_cast<float>(source.width);
+        region.v1 = static_cast<float>(source_top + c.src_height) / static_cast<float>(source.height);
+        region.x = static_cast<u32>(c.dst_x);
+        region.y = static_cast<u32>(destination_top);
+        region.width = static_cast<u32>(c.dst_width);
+        region.height = static_cast<u32>(c.dst_height);
+        Web::RecordBlit(m_encoder, source.view, destination.view, destination.format, c.filter, region);
     }
 
 private:
@@ -585,51 +755,83 @@ private:
     bool m_viewport_valid = false;
 };
 
-void RefuseOnTheWeb(const char* what)
+Canvas::Impl::BlitCommand MakeBlit(i32 src_x, i32 src_y, i32 src_width, i32 src_height, i32 dst_x, i32 dst_y, i32 dst_width,
+                                   i32 dst_height, Canvas::TextureFilter filter)
 {
-    RNDR_LOG_ERROR("Canvas: {} does not exist on the web yet, and is skipped", what);
+    Canvas::Impl::BlitCommand cmd;
+    cmd.src_x = src_x;
+    cmd.src_y = src_y;
+    cmd.src_width = src_width;
+    cmd.src_height = src_height;
+    cmd.dst_x = dst_x;
+    cmd.dst_y = dst_y;
+    cmd.dst_width = dst_width;
+    cmd.dst_height = dst_height;
+    cmd.filter = filter;
+    return cmd;
 }
 
 }  // namespace
 
-void Rndr::Canvas::DrawList::Blit(const Texture&, const RenderTarget&, TextureFilter)
+void Rndr::Canvas::DrawList::Blit(const Texture& source, const RenderTarget& destination, TextureFilter filter)
 {
-    RefuseOnTheWeb("Blit");
+    Blit(source, 0, 0, source.GetDesc().width, source.GetDesc().height, destination, 0, 0, destination.GetWidth(),
+         destination.GetHeight(), filter);
 }
 
-void Rndr::Canvas::DrawList::Blit(const Texture&, i32, i32, i32, i32, const RenderTarget&, i32, i32, i32, i32, TextureFilter)
+void Rndr::Canvas::DrawList::Blit(const Texture& source, i32 src_x, i32 src_y, i32 src_width, i32 src_height, const RenderTarget& destination,
+                                  i32 dst_x, i32 dst_y, i32 dst_width, i32 dst_height, TextureFilter filter)
 {
-    RefuseOnTheWeb("Blit");
+    Impl::BlitCommand cmd = MakeBlit(src_x, src_y, src_width, src_height, dst_x, dst_y, dst_width, dst_height, filter);
+    cmd.source = &source;
+    cmd.destination_target = &destination;
+    m_commands.PushBack(std::move(cmd));
 }
 
-void Rndr::Canvas::DrawList::Blit(const RenderTarget&, const RenderTarget&, TextureFilter)
+void Rndr::Canvas::DrawList::Blit(const RenderTarget& source, const RenderTarget& destination, TextureFilter filter)
 {
-    RefuseOnTheWeb("Blit");
+    Blit(source, 0, 0, source.GetWidth(), source.GetHeight(), destination, 0, 0, destination.GetWidth(), destination.GetHeight(),
+         filter);
 }
 
-void Rndr::Canvas::DrawList::Blit(const RenderTarget&, i32, i32, i32, i32, const RenderTarget&, i32, i32, i32, i32, TextureFilter)
+void Rndr::Canvas::DrawList::Blit(const RenderTarget& source, i32 src_x, i32 src_y, i32 src_width, i32 src_height,
+                                  const RenderTarget& destination, i32 dst_x, i32 dst_y, i32 dst_width, i32 dst_height,
+                                  TextureFilter filter)
 {
-    RefuseOnTheWeb("Blit");
+    Impl::BlitCommand cmd = MakeBlit(src_x, src_y, src_width, src_height, dst_x, dst_y, dst_width, dst_height, filter);
+    cmd.source_target = &source;
+    cmd.destination_target = &destination;
+    m_commands.PushBack(std::move(cmd));
 }
 
-void Rndr::Canvas::DrawList::Blit(const Texture&, const Context&, TextureFilter)
+void Rndr::Canvas::DrawList::Blit(const Texture& source, const Context& destination, TextureFilter filter)
 {
-    RefuseOnTheWeb("Blit");
+    Blit(source, 0, 0, source.GetDesc().width, source.GetDesc().height, destination, 0, 0, destination.GetWidth(),
+         destination.GetHeight(), filter);
 }
 
-void Rndr::Canvas::DrawList::Blit(const Texture&, i32, i32, i32, i32, const Context&, i32, i32, i32, i32, TextureFilter)
+void Rndr::Canvas::DrawList::Blit(const Texture& source, i32 src_x, i32 src_y, i32 src_width, i32 src_height, const Context& destination,
+                                  i32 dst_x, i32 dst_y, i32 dst_width, i32 dst_height, TextureFilter filter)
 {
-    RefuseOnTheWeb("Blit");
+    Impl::BlitCommand cmd = MakeBlit(src_x, src_y, src_width, src_height, dst_x, dst_y, dst_width, dst_height, filter);
+    cmd.source = &source;
+    cmd.destination_context = &destination;
+    m_commands.PushBack(std::move(cmd));
 }
 
-void Rndr::Canvas::DrawList::Blit(const RenderTarget&, const Context&, TextureFilter)
+void Rndr::Canvas::DrawList::Blit(const RenderTarget& source, const Context& destination, TextureFilter filter)
 {
-    RefuseOnTheWeb("Blit");
+    Blit(source, 0, 0, source.GetWidth(), source.GetHeight(), destination, 0, 0, destination.GetWidth(), destination.GetHeight(),
+         filter);
 }
 
-void Rndr::Canvas::DrawList::Blit(const RenderTarget&, i32, i32, i32, i32, const Context&, i32, i32, i32, i32, TextureFilter)
+void Rndr::Canvas::DrawList::Blit(const RenderTarget& source, i32 src_x, i32 src_y, i32 src_width, i32 src_height, const Context& destination,
+                                  i32 dst_x, i32 dst_y, i32 dst_width, i32 dst_height, TextureFilter filter)
 {
-    RefuseOnTheWeb("Blit");
+    Impl::BlitCommand cmd = MakeBlit(src_x, src_y, src_width, src_height, dst_x, dst_y, dst_width, dst_height, filter);
+    cmd.source_target = &source;
+    cmd.destination_context = &destination;
+    m_commands.PushBack(std::move(cmd));
 }
 
 void Rndr::Canvas::DrawList::WriteTimestamp(TimestampQuery&)
@@ -655,9 +857,10 @@ void Rndr::Canvas::DrawList::Execute()
                 [&executor](const Impl::SetContextCommand& c) { executor.SetTarget(c.context.Get()); },
                 [&executor](const Impl::DrawMeshCommand& c) { executor.Draw(c.mesh.Get(), c.brush.Get(), 1); },
                 [&executor](const Impl::DrawMeshInstancedCommand& c) { executor.Draw(c.mesh.Get(), c.brush.Get(), c.instance_count); },
-                [](const Impl::DispatchCommand&) { RefuseOnTheWeb("Dispatch"); },
+                [&executor](const Impl::DispatchCommand& c)
+                { executor.Dispatch(*c.brush, c.group_count_x, c.group_count_y, c.group_count_z); },
                 [&executor](const Impl::ClearCommand& c) { executor.Clear(c); },
-                [](const Impl::BlitCommand&) {},
+                [&executor](const Impl::BlitCommand& c) { executor.Blit(c); },
                 [](const Impl::BlitTargetCommand&) {},
                 [](const Impl::WriteTimestampCommand&) {},
                 [&executor](const Impl::BeginEventCommand& c) { executor.PushGroup(c.event_name); },

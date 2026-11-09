@@ -28,6 +28,7 @@
 #include "rndr/canvas/vertex-layout.hpp"
 #include "rndr/generic-window.hpp"
 
+#include "web-canvas-compute.baked.hpp"
 #include "web-canvas-test.baked.hpp"
 
 namespace
@@ -782,11 +783,15 @@ u8 ToUnorm8(float value)
 }
 
 /** What an sRGB view stores for a linear value. */
-u8 ToSrgb8(u8 linear_byte)
+u8 EncodeSrgb8(float linear)
 {
-    const float linear = linear_byte / 255.0f;
     const float encoded = linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
     return ToUnorm8(encoded);
+}
+
+u8 ToSrgb8(u8 linear_byte)
+{
+    return EncodeSrgb8(linear_byte / 255.0f);
 }
 
 struct Image
@@ -1327,6 +1332,285 @@ void DrawCases()
     PopScope(device, "the draw cases");
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Blits, mip levels and compute. Blit regions are from the lower-left corner, so on the web the region (x, y, w, h) of a
+// texture H high is rows H - y - h to H - y - 1 counted from the first.
+
+/** The pixel at @p x, @p row of an image @p width wide, as a color. */
+Rgba8 PixelAt(const Bytes& bytes, i32 width, i32 x, i32 row)
+{
+    const u8* pixel = bytes.GetData() + (static_cast<u64>(row) * width + x) * 4;
+    return Rgba8{pixel[0], pixel[1], pixel[2], pixel[3]};
+}
+
+Canvas::Texture* NewPatternTexture(i32 width, i32 height, Canvas::Format format, u32 seed, Bytes& out_pixels, bool use_mips = false,
+                                   i32 layers = 1)
+{
+    out_pixels = Pattern(static_cast<u64>(width) * height * 4 * layers, seed);
+    Canvas::TextureDesc desc = MakeTextureDesc(width, height, format);
+    desc.use_mips = use_mips;
+    if (layers > 1)
+    {
+        desc.type = Canvas::TextureType::Texture2DArray;
+        desc.array_size = layers;
+    }
+    return new Canvas::Texture(std::move(Canvas::Texture::Create(desc, View(out_pixels), "pattern").GetValue()));
+}
+
+/** The next level of an RGBA8 or SRGBA8 image: each pixel the average of four, in linear light for sRGB. */
+Bytes BoxDown(const Bytes& level, i32 width, i32 height, bool srgb)
+{
+    const auto decode = [srgb](u8 value)
+    {
+        const float v = value / 255.0f;
+        if (!srgb)
+        {
+            return v;
+        }
+        return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+    };
+    const i32 next_width = width / 2;
+    const i32 next_height = height / 2;
+    Bytes next;
+    next.Resize(static_cast<u64>(next_width) * next_height * 4);
+    for (i32 row = 0; row < next_height; ++row)
+    {
+        for (i32 x = 0; x < next_width; ++x)
+        {
+            for (i32 c = 0; c < 4; ++c)
+            {
+                float sum = 0.0f;
+                for (i32 dy = 0; dy < 2; ++dy)
+                {
+                    for (i32 dx = 0; dx < 2; ++dx)
+                    {
+                        const u8 value = level[(static_cast<u64>(row * 2 + dy) * width + (x * 2 + dx)) * 4 + c];
+                        sum += c == 3 ? value / 255.0f : decode(value);
+                    }
+                }
+                const float average = sum / 4.0f;
+                next[(static_cast<u64>(row) * next_width + x) * 4 + c] = srgb && c != 3 ? EncodeSrgb8(average) : ToUnorm8(average);
+            }
+        }
+    }
+    return next;
+}
+
+void BlitCases()
+{
+    const WGPUDevice device = Device(*g_context);
+    PushScope(device);
+    Canvas::DrawList list;
+
+    Bytes pixels8;
+    Bytes pixels4;
+    Canvas::Texture* texture8 = NewPatternTexture(8, 8, Canvas::Format::RGBA8, 70, pixels8);
+    Canvas::Texture* texture4 = NewPatternTexture(4, 4, Canvas::Format::RGBA8, 71, pixels4);
+
+    // One size and one format: a copy.
+    {
+        Canvas::RenderTarget* target = NewTarget(false, "copy target");
+        list.Blit(*texture8, *target);
+        list.Execute();
+        Image expected(k_size, k_size, k_black);
+        expected.bytes = pixels8.Clone();
+        ExpectTarget("a blit of one size is a copy, byte for byte", *target, expected);
+    }
+    // Up by two with Nearest, and down by two with Linear, which averages each 2x2.
+    {
+        Canvas::RenderTarget* up = NewTarget(false, "nearest target");
+        list.Blit(*texture4, *up, Canvas::TextureFilter::Nearest);
+        list.Execute();
+        Image expected(k_size, k_size, k_black);
+        for (i32 row = 0; row < k_size; ++row)
+        {
+            for (i32 x = 0; x < k_size; ++x)
+            {
+                expected.Set(x, row, PixelAt(pixels4, 4, x / 2, row / 2));
+            }
+        }
+        ExpectTarget("4x4 to 8x8 with Nearest, each texel a 2x2 block", *up, expected);
+
+        Canvas::RenderTargetDesc down_desc;
+        down_desc.AddColor(4, 4, Canvas::Format::RGBA8);
+        auto* down = new Canvas::RenderTarget(std::move(Canvas::RenderTarget::Create(down_desc, "linear target").GetValue()));
+        list.Blit(*texture8, *down, Canvas::TextureFilter::Linear);
+        list.Execute();
+        Image averaged(4, 4, k_black);
+        averaged.bytes = BoxDown(pixels8, 8, 8, false);
+        ExpectTarget("8x8 to 4x4 with Linear, each pixel the average of four", *down, averaged, 1);
+    }
+    // Regions from the lower-left corner, one copied and one stretched, after a clear in the same list.
+    {
+        Canvas::RenderTarget* target = NewTarget(false, "region target");
+        list.SetRenderTarget(*target);
+        list.Clear(ToFloat(k_black));
+        list.Blit(*texture8, 0, 0, 4, 4, *target, 4, 4, 4, 4);
+        list.Blit(*texture8, 0, 4, 4, 4, *target, 0, 0, 8, 4, Canvas::TextureFilter::Nearest);
+        list.Execute();
+        Image expected(k_size, k_size, k_black);
+        for (i32 row = 0; row < 4; ++row)
+        {
+            for (i32 x = 0; x < 4; ++x)
+            {
+                // The source's lower-left quarter, rows 4 to 7, to the destination's upper-right one, rows 0 to 3.
+                expected.Set(4 + x, row, PixelAt(pixels8, 8, x, 4 + row));
+            }
+        }
+        for (i32 row = 4; row < 8; ++row)
+        {
+            for (i32 x = 0; x < 8; ++x)
+            {
+                // The source's upper-left quarter, stretched twice as wide over the destination's lower half.
+                expected.Set(x, row, PixelAt(pixels8, 8, x / 2, row - 4));
+            }
+        }
+        ExpectTarget("a region copied from the lower left to the upper right, and one stretched along the bottom", *target, expected);
+    }
+    // A render target's attachment as the source, copied and stretched.
+    {
+        Canvas::RenderTarget* source = NewTarget(false, "source target");
+        Canvas::RenderTarget* copied = NewTarget(false, "copied target");
+        Canvas::RenderTarget* corner = NewTarget(false, "corner target");
+        list.SetRenderTarget(*source);
+        list.Clear(ToFloat(k_yellow));
+        list.SetRenderTarget(*corner);
+        list.Clear(ToFloat(k_black));
+        list.Blit(*source, *copied);
+        list.Blit(*source, 0, 0, k_size, k_size, *corner, 0, 0, 2, 2, Canvas::TextureFilter::Linear);
+        list.Execute();
+        ExpectTarget("a render target blitted into another of its size", *copied, Image(k_size, k_size, k_yellow));
+        Image expected(k_size, k_size, k_black);
+        expected.PaintRect(-1, -1, -0.5f, -0.5f, k_yellow);
+        ExpectTarget("a render target shrunk into the lower-left 2x2", *corner, expected);
+    }
+    // Into the canvas, stretched with Nearest and written through its sRGB view.
+    {
+        list.Blit(*texture4, *g_context, Canvas::TextureFilter::Nearest);
+        list.Execute();
+        const Rndr::Vector2i size = g_window->GetSize();
+        Image expected(size.x, size.y, k_black);
+        for (i32 row = 0; row < size.y; ++row)
+        {
+            for (i32 x = 0; x < size.x; ++x)
+            {
+                const Rgba8 texel = PixelAt(pixels4, 4, x * 4 / size.x, row * 4 / size.y);
+                expected.Set(x, row, Rgba8{ToSrgb8(texel.r), ToSrgb8(texel.g), ToSrgb8(texel.b), texel.a});
+            }
+        }
+        ExpectCanvas("a 4x4 texture stretched over the canvas, sRGB-encoded", *g_context, expected, 1);
+    }
+    // Refused, and logged: nothing happens and WebGPU raises nothing.
+    {
+        Canvas::RenderTarget* target = NewTarget(false, "refused target");
+        list.SetRenderTarget(*target);
+        list.Clear(ToFloat(k_gray));
+        list.Blit(*texture8, 0, 0, 9, 8, *target, 0, 0, 8, 8);
+        list.Blit(*texture8, 0, 0, 0, 8, *target, 0, 0, 8, 8);
+        list.Execute();
+        ExpectTarget("blits of a region outside the texture or of no size are skipped", *target, Image(k_size, k_size, k_gray));
+    }
+    PopScope(device, "the blit cases");
+}
+
+void MipCases()
+{
+    const WGPUDevice device = Device(*g_context);
+    PushScope(device);
+    static const char* const k_rgba8_names[] = {"", "RGBA8 mip 1, the average of four of mip 0", "RGBA8 mip 2, of mip 1",
+                                                "RGBA8 mip 3, of mip 2"};
+    static const char* const k_srgb_names[] = {"", "SRGBA8 mip 1, averaged in linear light", "SRGBA8 mip 2", "SRGBA8 mip 3"};
+    for (const bool srgb : {false, true})
+    {
+        Bytes level;
+        Canvas::Texture* texture = NewPatternTexture(8, 8, srgb ? Canvas::Format::SRGBA8 : Canvas::Format::RGBA8, srgb ? 81 : 80, level, true);
+        i32 width = 8;
+        for (i32 mip = 1; mip < 4; ++mip)
+        {
+            level = BoxDown(level, width, width, srgb);
+            width /= 2;
+            ExpectRead((srgb ? k_srgb_names : k_rgba8_names)[mip], Bytes(level.Clone()),
+                       [texture, mip](Canvas::ReadCallback callback) { return texture->ReadAsync(mip, std::move(callback)); }, 1);
+        }
+    }
+    // Every layer of an array gets its own levels.
+    Bytes layers;
+    Canvas::Texture* array = NewPatternTexture(4, 4, Canvas::Format::RGBA8, 82, layers, true, 2);
+    const Bytes layer1_mip1 = BoxDown(Slice(layers, 64, 64), 4, 4, false);
+    ExpectRead("array layer 1, mip 1, from layer 1", Bytes(layer1_mip1.Clone()),
+               [array](Canvas::ReadCallback callback) { return array->ReadLayerAsync(1, 1, std::move(callback)); }, 1);
+    ExpectRead("array layer 1, mip 2", BoxDown(layer1_mip1, 2, 2, false),
+               [array](Canvas::ReadCallback callback) { return array->ReadLayerAsync(1, 2, std::move(callback)); }, 1);
+    PopScope(device, "the mip cases");
+}
+
+void ComputeCases()
+{
+    namespace Compute = Rndr::Test::Baked::WebCanvasCompute;
+    const WGPUDevice device = Device(*g_context);
+    PushScope(device);
+    auto shader = Canvas::Shader::FromBaked(Compute::k_shader, "compute");
+    Check(shader.HasValue() && shader.GetValue().GetNumThreads().x == 64, "a compute shader with 64 threads a group is made from its bake");
+    if (!shader.HasValue())
+    {
+        PopScope(device, "the compute cases");
+        return;
+    }
+    auto* compute_shader = new Canvas::Shader(std::move(shader.GetValue()));
+    constexpr u32 k_count = 128;
+    u32 input[k_count];
+    for (u32 i = 0; i < k_count; ++i)
+    {
+        input[i] = i * 3 + 1;
+    }
+    auto* input_buffer = new Canvas::Buffer(std::move(
+        Canvas::Buffer::Create(Canvas::BufferUsage::Storage, sizeof(input), 0,
+                               Opal::ArrayView<const u8>(reinterpret_cast<const u8*>(input), sizeof(input)), "input")
+            .GetValue()));
+    auto* output_buffer = new Canvas::Buffer(std::move(Canvas::Buffer::Create(Canvas::BufferUsage::Storage, sizeof(input), 0, {}, "output").GetValue()));
+    auto* brush = new Canvas::Brush(Canvas::BrushDesc{}, "compute");
+    Compute::ComputeConstants constants{};
+    constants.multiplier = 5;
+    const bool bound = brush->SetShader(*compute_shader) == ErrorCode::Success && brush->Set(Compute::k_constants, constants) == ErrorCode::Success &&
+                       brush->Set(Compute::k_input, *input_buffer) == ErrorCode::Success &&
+                       brush->Set(Compute::k_output, *output_buffer) == ErrorCode::Success;
+    Check(bound, "the compute brush takes its constants and both storage buffers");
+
+    // A dispatch between two draws, so that it ends the open render pass: the clear and both draws land around it.
+    Canvas::RenderTarget* target = NewTarget(false, "compute target");
+    const Vertex triangle_vertices[] = {{k_tri_a[0], k_tri_a[1], 0.5f, 0, 1}, {k_tri_b[0], k_tri_b[1], 0.5f, 1, 1}, {k_tri_c[0], k_tri_c[1], 0.5f, 0, 0}};
+    const u32 triangle_indices[] = {0, 1, 2};
+    Canvas::Mesh* triangle = NewMesh(triangle_vertices, 3, triangle_indices, 3, "compute triangle");
+    Canvas::Mesh* corner = NewQuad(0.5f, 0.5f, 1, 1, 0.5f, "top-right corner");
+    Canvas::Brush* before = NewBrush(Canvas::BrushDesc{}, "drawn before the dispatch", Constants(k_blue));
+    Canvas::Brush* graphics = NewBrush(Canvas::BrushDesc{}, "drawn after the dispatch", Constants(k_green));
+    Canvas::DrawList list;
+    list.SetRenderTarget(*target);
+    list.Clear(ToFloat(k_red));
+    list.Draw(*corner, *before);
+    list.Dispatch(*brush, k_count / 64);
+    list.Draw(*triangle, *graphics);
+    // Each skipped and logged: a draw with the compute brush, a dispatch with the graphics one.
+    list.Draw(*triangle, *brush);
+    list.Dispatch(*graphics, 1);
+    list.Execute();
+
+    Bytes expected;
+    expected.Resize(sizeof(input));
+    for (u32 i = 0; i < k_count; ++i)
+    {
+        const u32 value = input[i] * 5 + i;
+        std::memcpy(expected.GetData() + i * 4, &value, 4);
+    }
+    ExpectRead("the dispatch wrote input * 5 + index for 128 threads", std::move(expected),
+               [output_buffer](Canvas::ReadCallback callback) { return output_buffer->ReadAsync(std::move(callback)); });
+    Image image(k_size, k_size, k_red);
+    image.PaintRect(0.5f, 0.5f, 1, 1, k_blue);
+    image.PaintTriangle(k_tri_a, k_tri_b, k_tri_c, k_green);
+    ExpectTarget("the clear and the draw before the dispatch, and the draw after it", *target, image);
+    PopScope(device, "the compute cases");
+}
+
 }  // namespace
 
 int main()
@@ -1354,6 +1638,9 @@ int main()
         RenderTargetCases();
         MeshCases();
         DrawCases();
+        BlitCases();
+        MipCases();
+        ComputeCases();
     }
     else
     {

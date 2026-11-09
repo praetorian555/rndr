@@ -134,8 +134,9 @@ public:
      *         non-positive dimensions, a Texture2DArray with no layers - or the code the failing GL call
      *         maps to. The reason is logged at error level. On the web also ErrorCode::FeatureNotSupported for
      *         what WebGPU lacks: RGB8 and SRGB8, TextureWrap::Border and MirrorOnce, a sample count other than 1
-     *         or 4, a multi-sample array or cube map, and initial data for a depth format. Levels above 0 of a
-     *         texture with use_mips are not generated there yet.
+     *         or 4, a multi-sample array or cube map, and initial data for a depth format. With use_mips the levels
+     *         are generated from initial data as on the desktop, except for R32F, RG32F and RGBA32F, which WebGPU does
+     *         not filter.
      */
     [[nodiscard]] static Opal::Expected<Texture, ErrorCode> Create(const TextureDesc& desc,
                                                                    const Opal::ArrayView<const u8>& init_data = {},

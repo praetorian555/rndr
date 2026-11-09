@@ -63,6 +63,11 @@ bool IsDepthFormat(Format format)
     return format == Format::D24S8 || format == Format::D32F;
 }
 
+bool IsFloat32(Format format)
+{
+    return format == Format::R32F || format == Format::RG32F || format == Format::RGBA32F;
+}
+
 const char* WrapName(TextureWrap wrap)
 {
     return wrap == TextureWrap::Border ? "TextureWrap::Border" : "TextureWrap::MirrorOnce";
@@ -362,6 +367,21 @@ Opal::Expected<Rndr::Canvas::Texture, Rndr::ErrorCode> Rndr::Canvas::Texture::Cr
     {
         WriteTexture(texture.m_handle.Get(), init_data.GetData(), init_size, format.pixel_size, 0, 0, 0, desc.width, desc.height,
                      layer_count, 0);
+        // As glGenerateMipmap does after the upload. WebGPU filters 32-bit floats only with an optional feature, so their
+        // levels are not made.
+        if (texture.m_max_mip_levels > 1)
+        {
+            if (IsFloat32(desc.format))
+            {
+                RNDR_LOG_WARNING("Canvas: WebGPU does not filter 32-bit float textures, so the levels of '{}' are not generated",
+                                 *texture.m_name);
+            }
+            else
+            {
+                Web::GenerateMips(texture.m_handle.Get(), format.format, static_cast<u32>(desc.width), static_cast<u32>(desc.height),
+                                  static_cast<u32>(layer_count), static_cast<u32>(texture.m_max_mip_levels));
+            }
+        }
     }
     return ResultType(std::move(texture));
 }

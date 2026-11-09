@@ -520,6 +520,16 @@ WGPUTextureView Rndr::Canvas::RenderTarget::GetDepthStencilAttachmentView() cons
 {
     return m_depth_stencil_attachment.view.Get();
 }
+
+Rndr::i32 Rndr::Canvas::RenderTarget::GetColorAttachmentMipLevel(i32 index) const
+{
+    return m_color_attachments[index].mip_level;
+}
+
+Rndr::i32 Rndr::Canvas::RenderTarget::GetColorAttachmentLayer(i32 index) const
+{
+    return m_color_attachments[index].layer < 0 ? 0 : m_color_attachments[index].layer;
+}
 #else
 Rndr::u32 Rndr::Canvas::RenderTarget::GetNativeHandle() const
 {
