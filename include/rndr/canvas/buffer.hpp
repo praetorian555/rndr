@@ -4,8 +4,13 @@
 #include "opal/container/expected.h"
 #include "opal/container/string.h"
 
+#include "rndr/definitions.hpp"
 #include "rndr/error-codes.hpp"
 #include "rndr/types.hpp"
+
+#if RNDR_WEB
+#include "rndr/canvas/web.hpp"
+#endif
 
 namespace Rndr
 {
@@ -60,24 +65,44 @@ public:
 
     /**
      * Upload data to the buffer.
-     * @param data Data to upload.
-     * @return ErrorCode::Success, ErrorCode::InvalidArgument for an invalid buffer,
-     *         ErrorCode::OutOfBounds when the data does not fit, or the code the failing GL call maps to.
+     * @param data Data to upload. On the web its size must be a multiple of 4 bytes, and so must the buffer's offset.
+     * @return ErrorCode::Success, ErrorCode::InvalidArgument for an invalid buffer, or on the web for data whose
+     *         size is not a multiple of 4, ErrorCode::OutOfBounds when the data does not fit, or the code the failing
+     *         GL call maps to.
      */
     [[nodiscard]] ErrorCode Update(const Opal::ArrayView<const u8>& data) const;
+
+#if RNDR_WEB
+    /**
+     * Read the whole buffer back, GetSize() bytes. The copy is queued after everything submitted so far.
+     * @return ErrorCode::Success, after which @p callback is called once, or ErrorCode::InvalidArgument for an
+     *         invalid buffer, after which it is not.
+     */
+    [[nodiscard]] ErrorCode ReadAsync(ReadCallback callback) const;
+#endif
 
     [[nodiscard]] BufferUsage GetUsage() const;
     [[nodiscard]] u64 GetSize() const;
     [[nodiscard]] u64 GetOffset() const;
     [[nodiscard]] const Opal::StringUtf8& GetName() const;
+#if RNDR_WEB
+    [[nodiscard]] WGPUBuffer GetNativeHandle() const;
+#else
     [[nodiscard]] u32 GetNativeHandle() const;
+#endif
     [[nodiscard]] bool IsValid() const;
 
 private:
     BufferUsage m_usage = BufferUsage::Uniform;
     u64 m_size = 0;
     u64 m_offset = 0;
+#if RNDR_WEB
+    /** GetSize() rounded up to 4 bytes, which is what WebGPU allocates, copies and maps. */
+    u64 m_allocated_size = 0;
+    WebBuffer m_handle;
+#else
     u32 m_handle = 0;
+#endif
     Opal::StringUtf8 m_name;
 };
 

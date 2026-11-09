@@ -165,7 +165,13 @@ public:
 
     [[nodiscard]] i32 GetWidth() const;
     [[nodiscard]] i32 GetHeight() const;
+#if RNDR_WEB
+    /** The view a render pass draws into: the attachment's mip level, and its layer or all of them. */
+    [[nodiscard]] WGPUTextureView GetColorAttachmentView(i32 index) const;
+    [[nodiscard]] WGPUTextureView GetDepthStencilAttachmentView() const;
+#else
     [[nodiscard]] u32 GetNativeHandle() const;
+#endif
     [[nodiscard]] const Opal::StringUtf8& GetName() const;
     [[nodiscard]] bool IsValid() const;
 
@@ -182,6 +188,10 @@ private:
         i32 mip_level = 0;
         i32 layer = -1;
 
+#if RNDR_WEB
+        WebTextureView view;
+#endif
+
         [[nodiscard]] const Texture& Get() const { return external.IsValid() ? external.Get() : owned; }
         [[nodiscard]] bool IsExternal() const { return external.IsValid(); }
     };
@@ -192,7 +202,9 @@ private:
     Opal::DynamicArray<Attachment> m_color_attachments;
     Attachment m_depth_stencil_attachment;
     bool m_use_depth_stencil = false;
+#if !RNDR_WEB
     u32 m_handle = 0;
+#endif
     Opal::StringUtf8 m_name;
 };
 

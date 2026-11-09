@@ -4,9 +4,16 @@
 #include "opal/container/ref.h"
 
 #include "rndr/canvas/format.hpp"
+#include "rndr/definitions.hpp"
 #include "rndr/error-codes.hpp"
-#include "rndr/platform/windows-forward-def.hpp"
 #include "rndr/types.hpp"
+
+#if RNDR_WEB
+#include "rndr/canvas/texture.hpp"
+#include "rndr/canvas/web.hpp"
+#else
+#include "rndr/platform/windows-forward-def.hpp"
+#endif
 
 namespace Rndr
 {
@@ -107,6 +114,12 @@ public:
      *         ErrorCode::FeatureNotSupported when the WGL ARB extensions are missing, or
      *         ErrorCode::GraphicsAPIError when the OpenGL backend or context creation fails. The reason
      *         is logged at error level.
+     *
+     * On the web there is one context, on the window's canvas, and it is the only way resources reach the WebGPU
+     * device the page set up before main. The call reports ErrorCode::InvalidArgument without a window or for a
+     * desc whose formats are not a color and a depth format, and ErrorCode::FeatureNotSupported while another
+     * context exists, when the page has no WebGPU device, or for an RGB8 or SRGB8 canvas, which WebGPU has no
+     * format for.
      */
     [[nodiscard]] static Opal::Expected<Context, ErrorCode> CreateContext(Opal::Ref<GenericWindow> window = nullptr,
                                                                           const ContextDesc& desc = {});
@@ -120,7 +133,10 @@ public:
 
     void Destroy();
 
-    /** Swap front and back buffers, presenting the current frame to the screen. */
+    /**
+     * Swap front and back buffers, presenting the current frame to the screen. On the web the browser presents when
+     * the frame callback returns, and this does nothing.
+     */
     void Present();
 
     /** Enable or disable vertical sync without teardown. */
@@ -143,7 +159,8 @@ public:
 
     /**
      * Update the stored surface dimensions. Call this from your window resize callback.
-     * Does not perform any GL calls -- the DrawList uses these dimensions for glViewport.
+     * Does not perform any GL calls -- the DrawList uses these dimensions for glViewport. On the web it configures
+     * the canvas at the new size and makes a depth texture to match.
      */
     void Resize(i32 width, i32 height);
 
@@ -164,10 +181,35 @@ public:
 
     [[nodiscard]] bool IsValid() const;
 
+#if RNDR_WEB
+    [[nodiscard]] WGPUDevice GetNativeDevice() const;
+    [[nodiscard]] WGPUSurface GetNativeSurface() const;
+
+    /** The depth texture the context keeps for the canvas, which has none of its own. Sized with the canvas. */
+    [[nodiscard]] const Texture& GetDepthStencilTexture() const;
+#endif
+
 private:
     Context();
 
     static bool g_context_exists;
+
+#if RNDR_WEB
+    /** Configure the canvas at m_width by m_height and make the depth texture match it. */
+    [[nodiscard]] ErrorCode ConfigureSurface();
+
+    bool m_vsync_enabled = true;
+    Format m_color_format = Format::RGBA8;
+    Format m_depth_stencil_format = Format::D24S8;
+    Opal::Ref<GenericWindow> m_window = nullptr;
+    WebInstance m_instance;
+    WebDevice m_device;
+    WebQueue m_queue;
+    WebSurface m_surface;
+    Texture m_depth_stencil_texture;
+    i32 m_width = 0;
+    i32 m_height = 0;
+#else
 
     // Handles of the active primary context, tracked so a later CreateContext() call can build shared
     // contexts that reach them. Handle values are stable across C++ moves, so no per-move maintenance.
@@ -185,6 +227,7 @@ private:
     NativeGraphicsContextHandle m_graphics_context = k_invalid_graphics_context_handle;
     i32 m_width = 0;
     i32 m_height = 0;
+#endif
 };
 
 }  // namespace Rndr::Canvas

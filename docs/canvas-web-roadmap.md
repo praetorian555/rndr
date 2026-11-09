@@ -846,6 +846,68 @@ Steps:
    - a buffer round trip through a copy;
    - a texture upload read back, for each pixel format the web keeps, mip levels and layers included;
    - a render target cleared and read back.
+
+   **Done, 2026-11-09.**
+   - **Where the code went.**
+     - `src/canvas/web/` has `context.cpp`, `buffer.cpp` and `texture.cpp`.
+     - Its `device.cpp` holds the device the context imported, which resources reach through `Web::GetDevice`. It
+       also holds the readback that both `ReadAsync`s use.
+     - `pre.js` is the `--pre-js`.
+     - `render-target.cpp` and `mesh.cpp` stay one file each and branch on `RNDR_WEB`, against this section's plan.
+       Their GL is a few calls, and the rest, validation included, would otherwise be copied.
+     - `Texture::FromFile` and `FromEquirectangular` moved to `texture-file.cpp`, which both builds compile. The
+       `RNDR_CANVAS_CHECK` macros moved from `gl-result.hpp` to `check.hpp`, which includes no GL.
+   - **The build.**
+     - `canvas` defaults on for the web.
+     - `Rndr` passes `--use-port=emdawnwebgpu` on as a public compile flag, and links it, `pre.js` and the run
+       dependency functions.
+     - `window_sample` and `text_rendering_sample` stay off on the web.
+     - `trace.cpp`'s GPU events do nothing there yet.
+     - emsdk's clang 24 calls the `__COUNTER__` in the trace macros an extension under `-Wpedantic`, so `trace.hpp`
+       silences that warning where the compiler has it.
+     - **builder does not relink when `pre.js` changes,** since a file named in `link_flags` is no input of the link.
+       After editing it, touch a source of the program.
+   - **What the headers gained on the web.**
+     - `GetNativeHandle` returns `WGPUBuffer` and `WGPUTexture`.
+     - `Texture::GetNativeView` is the sampled view, from `base_mip_level` to `max_mip_level`, and
+       `GetNativeSampler` is the sampler made from the desc. So the texture, not the brush, owns its sampler.
+     - `RenderTarget` has a view per attachment, one mip level of one layer, instead of a framebuffer handle.
+     - `Mesh` gives its two buffers instead of a vertex array.
+     - `Context` gives its device, its surface and its depth texture.
+     - `Buffer::ReadAsync`, `Texture::ReadAsync` and `ReadLayerAsync` take an `Opal::Function` that is called once
+       with the bytes or an error. A read refused when asked returns the error and never calls it.
+   - **Refused beyond the list above.**
+     - A buffer offset or update that is not a multiple of 4 bytes reports `InvalidArgument`.
+     - `FeatureNotSupported` for:
+       - pixel data copied into a depth texture;
+       - a D24S8 texture read back;
+       - a multi-sample array or cube map;
+       - a multi-sample texture cloned;
+       - an array or cube map attached as a whole.
+     - A cube map with faces that are not square reports `InvalidArgument`.
+     - A non-zero `lod_bias` is logged and ignored, since a WebGPU sampler has none.
+   - **Not there yet.**
+     - Levels above 0 of a texture with `use_mips` stay unwritten until step 5.
+     - Canvas reports no WebGPU validation error itself, since WebGPU sends them later. `pre.js` sends each one to
+       the console with an `rndr:` prefix, and the test page fails on such lines.
+   - **`web_canvas_test`, 129 checks, passes in Debug and Release.** Each case runs under an error scope.
+     - The context: refusals, the device imported a second time after the first context is destroyed, and `Resize`
+       configuring the canvas and the depth texture. The canvas is `rgba8unorm` and clears through an sRGB view.
+     - Buffers: an update after a clone, a 6-byte buffer, an update at an offset, and the refusals.
+     - Textures: every pixel format the web keeps at 5x3, so that no row fills the 256 bytes a copy pads it to.
+       Then four mip levels, with a region written over one, then array layers, then a cube map of RGBA16F, then a
+       clone, and the refusals.
+     - Render targets: two color formats and D32F cleared by a render pass the page records on the views, then read
+       back. Also one mip level of one array layer and one cube face, with what is around them checked untouched.
+     - Meshes: both buffers, a clone, and `Append` with `Upload`.
+   - **Five mutations each fail it:**
+     - the readback keeping the row padding;
+     - an attachment view ignoring its layer;
+     - `Update` ignoring the buffer's offset;
+     - the canvas configured without the sRGB view format;
+     - a texture write ignoring its layer.
+   - `web_platform_test` and `web_bake_test` still pass with Canvas and `pre.js` in `Rndr`. The desktop suites pass
+     in builder and CMake.
 4. **Shader, Brush and DrawList.** `Shader::FromBaked`, the slot setters, the pipeline cache and `Execute` with
    viewports, scissors, clears and draws, indexed and instanced. A test shader in `test/shaders`, baked by the test
    page's module, draws into a render target. Cases:

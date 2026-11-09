@@ -3,9 +3,11 @@
 #include <cstring>
 
 #include "opal/hash.h"
+#include "rndr/definitions.hpp"
 #include "rndr/types.hpp"
 
-#if RNDR_CANVAS
+// The web Canvas has no GPU events yet: WebGPU records debug groups into an encoder, which the draw list holds.
+#if RNDR_CANVAS && !RNDR_WEB
 #include "glad/glad.h"
 #endif
 
@@ -54,7 +56,7 @@ Rndr::Trace::ScopedGpuEvent::~ScopedGpuEvent()
 
 void Rndr::Trace::BeginGpuEvent(const char* name)
 {
-#if RNDR_CANVAS
+#if RNDR_CANVAS && !RNDR_WEB
     const u64 group_id = Opal::Hash::CalcRawArray(reinterpret_cast<const u8*>(name), strlen(name));
     glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, static_cast<GLuint>(group_id), -1, name);
 #else
@@ -64,7 +66,7 @@ void Rndr::Trace::BeginGpuEvent(const char* name)
 
 void Rndr::Trace::EndGpuEvent(const char*)
 {
-#if RNDR_CANVAS
+#if RNDR_CANVAS && !RNDR_WEB
     glPopDebugGroup();
 #endif
 }

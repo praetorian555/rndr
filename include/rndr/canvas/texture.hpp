@@ -6,7 +6,12 @@
 #include "opal/container/string.h"
 
 #include "rndr/canvas/format.hpp"
+#include "rndr/definitions.hpp"
 #include "rndr/error-codes.hpp"
+
+#if RNDR_WEB
+#include "rndr/canvas/web.hpp"
+#endif
 
 namespace Rndr
 {
@@ -127,7 +132,10 @@ public:
      * @param name Debug name for GPU debugging tools.
      * @return The texture, ErrorCode::InvalidArgument for a desc that asks for what a texture cannot be -
      *         non-positive dimensions, a Texture2DArray with no layers - or the code the failing GL call
-     *         maps to. The reason is logged at error level.
+     *         maps to. The reason is logged at error level. On the web also ErrorCode::FeatureNotSupported for
+     *         what WebGPU lacks: RGB8 and SRGB8, TextureWrap::Border and MirrorOnce, a sample count other than 1
+     *         or 4, a multi-sample array or cube map, and initial data for a depth format. Levels above 0 of a
+     *         texture with use_mips are not generated there yet.
      */
     [[nodiscard]] static Opal::Expected<Texture, ErrorCode> Create(const TextureDesc& desc,
                                                                    const Opal::ArrayView<const u8>& init_data = {},
@@ -268,6 +276,21 @@ public:
      */
     [[nodiscard]] Opal::Expected<Opal::DynamicArray<u8>, ErrorCode> ReadLayer(i32 layer, i32 mip_level = 0) const;
 
+#if RNDR_WEB
+    /**
+     * Read back a whole mip level of a single-sample Texture2D, as Read does on the desktop, where Read reports
+     * ErrorCode::FeatureNotSupported. The copy is queued after everything submitted so far.
+     * @return ErrorCode::Success, after which @p callback is called once with mip_width * mip_height * pixel_size
+     *         bytes; ErrorCode::InvalidArgument when the texture is invalid, multi-sample or not a Texture2D;
+     *         ErrorCode::OutOfBounds when the mip level does not fit; ErrorCode::FeatureNotSupported for D24S8, which
+     *         WebGPU does not copy out. On an error @p callback is not called.
+     */
+    [[nodiscard]] ErrorCode ReadAsync(i32 mip_level, ReadCallback callback) const;
+
+    /** ReadLayer's asynchronous form, reporting as ReadAsync does, for a Texture2DArray or CubeMap. */
+    [[nodiscard]] ErrorCode ReadLayerAsync(i32 layer, i32 mip_level, ReadCallback callback) const;
+#endif
+
     [[nodiscard]] bool IsValid() const;
     [[nodiscard]] const TextureDesc& GetDesc() const;
 
@@ -275,11 +298,27 @@ public:
     [[nodiscard]] i32 GetMipLevelCount() const;
 
     [[nodiscard]] const Opal::StringUtf8& GetName() const;
+#if RNDR_WEB
+    [[nodiscard]] WGPUTexture GetNativeHandle() const;
+
+    /** The view a shader samples: every layer, the levels from base_mip_level to max_mip_level. */
+    [[nodiscard]] WGPUTextureView GetNativeView() const;
+
+    /** The sampler the desc describes. Null for a multi-sample texture, which is not sampled through one. */
+    [[nodiscard]] WGPUSampler GetNativeSampler() const;
+#else
     [[nodiscard]] u32 GetNativeHandle() const;
+#endif
 
 private:
     TextureDesc m_desc;
+#if RNDR_WEB
+    WebTexture m_handle;
+    WebTextureView m_view;
+    WebSampler m_sampler;
+#else
     u32 m_handle = 0;
+#endif
     i32 m_max_mip_levels = 0;
     Opal::StringUtf8 m_name;
 };

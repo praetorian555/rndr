@@ -1,11 +1,18 @@
 #include "rndr/canvas/mesh.hpp"
 
-#include "glad/glad.h"
+#include <cstring>
 
-#include "rndr/canvas/gl-result.hpp"
+#if !RNDR_WEB
+#include "glad/glad.h"
+#endif
+
+#include "rndr/canvas/check.hpp"
 #include "rndr/log.hpp"
 #include "rndr/trace.hpp"
 
+// WebGPU has no vertex array object: on the web a draw binds the two buffers itself, and the layout goes into the
+// pipeline. The rest of the mesh is the same on both.
+#if !RNDR_WEB
 namespace
 {
 
@@ -70,6 +77,7 @@ bool IsIntegerFormat(Rndr::Canvas::Format format)
 }
 
 }  // namespace
+#endif
 
 Opal::Expected<Rndr::Canvas::Mesh, Rndr::ErrorCode> Rndr::Canvas::Mesh::Create(const VertexLayout& layout,
                                                                                Opal::ArrayView<const u8> vertex_data,
@@ -129,7 +137,9 @@ Opal::Expected<Rndr::Canvas::Mesh, Rndr::ErrorCode> Rndr::Canvas::Mesh::Create(c
     mesh.m_index_data.Resize(index_data.GetSize());
     memcpy(mesh.m_index_data.GetData(), index_data.GetData(), index_data.GetSize());
 
+#if !RNDR_WEB
     RNDR_CANVAS_CHECK_EXPECTED(mesh.SetupVAO(), ResultType);
+#endif
     return ResultType(std::move(mesh));
 }
 
@@ -159,7 +169,9 @@ Opal::Expected<Rndr::Canvas::Mesh, Rndr::ErrorCode> Rndr::Canvas::Mesh::Create(c
     RNDR_CANVAS_CHECK_EXPECTED(index_buffer_result.GetErrorOr(ErrorCode::Success), ResultType);
     mesh.m_index_buffer = std::move(index_buffer_result).GetValue();
 
+#if !RNDR_WEB
     RNDR_CANVAS_CHECK_EXPECTED(mesh.SetupVAO(), ResultType);
+#endif
     return ResultType(std::move(mesh));
 }
 
@@ -170,7 +182,9 @@ Rndr::Canvas::Mesh::~Mesh()
 
 Rndr::Canvas::Mesh::Mesh(Mesh&& other) noexcept
     : m_debug_name(std::move(other.m_debug_name)),
+#if !RNDR_WEB
       m_vao(other.m_vao),
+#endif
       m_vertex_buffer(std::move(other.m_vertex_buffer)),
       m_index_buffer(std::move(other.m_index_buffer)),
       m_vertex_count(other.m_vertex_count),
@@ -182,7 +196,9 @@ Rndr::Canvas::Mesh::Mesh(Mesh&& other) noexcept
       m_index_data(std::move(other.m_index_data)),
       m_dirty(other.m_dirty)
 {
+#if !RNDR_WEB
     other.m_vao = 0;
+#endif
     other.m_vertex_count = 0;
     other.m_index_count = 0;
     other.m_max_vertex_count = 0;
@@ -195,7 +211,9 @@ Rndr::Canvas::Mesh& Rndr::Canvas::Mesh::operator=(Mesh&& other) noexcept
     {
         Destroy();
         m_debug_name = std::move(other.m_debug_name);
+#if !RNDR_WEB
         m_vao = other.m_vao;
+#endif
         m_vertex_buffer = std::move(other.m_vertex_buffer);
         m_index_buffer = std::move(other.m_index_buffer);
         m_vertex_count = other.m_vertex_count;
@@ -206,7 +224,9 @@ Rndr::Canvas::Mesh& Rndr::Canvas::Mesh::operator=(Mesh&& other) noexcept
         m_vertex_data = std::move(other.m_vertex_data);
         m_index_data = std::move(other.m_index_data);
         m_dirty = other.m_dirty;
+#if !RNDR_WEB
         other.m_vao = 0;
+#endif
         other.m_vertex_count = 0;
         other.m_index_count = 0;
         other.m_max_vertex_count = 0;
@@ -229,11 +249,13 @@ void Rndr::Canvas::Mesh::Destroy()
 {
     m_index_buffer.Destroy();
     m_vertex_buffer.Destroy();
+#if !RNDR_WEB
     if (m_vao != 0)
     {
         glDeleteVertexArrays(1, &m_vao);
         m_vao = 0;
     }
+#endif
     m_vertex_count = 0;
     m_index_count = 0;
     m_max_vertex_count = 0;
@@ -277,13 +299,29 @@ void Rndr::Canvas::Mesh::Clear()
 
 bool Rndr::Canvas::Mesh::IsValid() const
 {
+#if RNDR_WEB
+    return m_vertex_buffer.IsValid();
+#else
     return m_vao != 0;
+#endif
 }
 
+#if RNDR_WEB
+const Rndr::Canvas::Buffer& Rndr::Canvas::Mesh::GetVertexBuffer() const
+{
+    return m_vertex_buffer;
+}
+
+const Rndr::Canvas::Buffer& Rndr::Canvas::Mesh::GetIndexBuffer() const
+{
+    return m_index_buffer;
+}
+#else
 Rndr::u32 Rndr::Canvas::Mesh::GetNativeHandle() const
 {
     return m_vao;
 }
+#endif
 
 Rndr::u32 Rndr::Canvas::Mesh::GetVertexCount() const
 {
@@ -305,6 +343,7 @@ const Rndr::Canvas::VertexLayout& Rndr::Canvas::Mesh::GetVertexLayout() const
     return m_layout;
 }
 
+#if !RNDR_WEB
 Rndr::ErrorCode Rndr::Canvas::Mesh::SetupVAO()
 {
     // Create VAO.
@@ -345,3 +384,4 @@ Rndr::ErrorCode Rndr::Canvas::Mesh::SetupVAO()
     glObjectLabel(GL_VERTEX_ARRAY, m_vao, static_cast<GLsizei>(vao_debug_name.GetSize()), *vao_debug_name);
     return ErrorCode::Success;
 }
+#endif

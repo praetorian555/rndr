@@ -2,7 +2,7 @@
     "name": "rndr",
     "exclude": ["build", "samples/android"],
     "options": {
-        "canvas": {"type": "bool", "default": {"windows": true, "*": false}, "description": "Canvas, the high-level API on OpenGL 4.5 through WGL; Windows only"},
+        "canvas": {"type": "bool", "default": {"windows": true, "web": true, "*": false}, "description": "Canvas, the high-level API: OpenGL 4.5 through WGL on Windows, WebGPU on the web"},
         "forge": {"type": "bool", "default": false, "description": "Forge, the low-level API on Vulkan"},
         "forge-validation": {"type": "bool", "default": false, "description": "The Vulkan validation layer in Forge; needs the Vulkan SDK at run time"},
         "forge-vulkan-1-1": {"type": "bool", "default": false, "description": "Forge on Vulkan 1.1 and the extensions 1.2 and 1.3 promoted, for MoltenVK and older drivers"},

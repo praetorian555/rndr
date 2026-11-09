@@ -73,17 +73,27 @@ public:
     void Clear();
 
     [[nodiscard]] bool IsValid() const;
+#if RNDR_WEB
+    /** The buffers a draw binds. WebGPU has no vertex array object, so the mesh has no handle of its own there. */
+    [[nodiscard]] const Buffer& GetVertexBuffer() const;
+    [[nodiscard]] const Buffer& GetIndexBuffer() const;
+#else
     [[nodiscard]] u32 GetNativeHandle() const;
+#endif
     [[nodiscard]] u32 GetVertexCount() const;
     [[nodiscard]] u32 GetIndexCount() const;
     [[nodiscard]] bool HasIndices() const;
     [[nodiscard]] const VertexLayout& GetVertexLayout() const;
 
 private:
+#if !RNDR_WEB
     [[nodiscard]] ErrorCode SetupVAO();
+#endif
 
     Opal::StringUtf8 m_debug_name;
+#if !RNDR_WEB
     u32 m_vao = 0;
+#endif
     Buffer m_vertex_buffer;
     Buffer m_index_buffer;
     u32 m_vertex_count = 0;

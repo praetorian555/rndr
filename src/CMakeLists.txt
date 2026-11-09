@@ -55,6 +55,7 @@ if (${RNDR_CANVAS})
     list(APPEND SOURCE_LIST
             "${PROJECT_SOURCE_DIR}/include/rndr/canvas/canvas.hpp"
             "${PROJECT_SOURCE_DIR}/include/rndr/canvas/gl-result.hpp"
+            "${PROJECT_SOURCE_DIR}/include/rndr/canvas/check.hpp"
             "${PROJECT_SOURCE_DIR}/include/rndr/canvas/context.hpp"
             "${PROJECT_SOURCE_DIR}/include/rndr/canvas/shader.hpp"
             "${PROJECT_SOURCE_DIR}/include/rndr/canvas/render-target.hpp"
@@ -76,6 +77,7 @@ if (${RNDR_CANVAS})
             "${PROJECT_SOURCE_DIR}/src/canvas/context.cpp"
             "${PROJECT_SOURCE_DIR}/src/canvas/buffer.cpp"
             "${PROJECT_SOURCE_DIR}/src/canvas/texture.cpp"
+            "${PROJECT_SOURCE_DIR}/src/canvas/texture-file.cpp"
             "${PROJECT_SOURCE_DIR}/src/canvas/render-target.cpp"
             "${PROJECT_SOURCE_DIR}/src/canvas/shader.cpp"
             "${PROJECT_SOURCE_DIR}/src/canvas/vertex-layout.cpp"

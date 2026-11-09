@@ -102,6 +102,15 @@ void EndGpuEvent(Forge::CommandBuffer& command_buffer, const char* name = nullpt
 // within a single REQUIRE or assertion collides, and the inner declaration shadows the outer one.
 //
 // Two levels in each, so that __COUNTER__ is expanded to its value before it is pasted into the name.
+//
+// Newer clangs, emsdk's clang 24 among them, call __COUNTER__ a C2y extension under -Wpedantic, which every file that
+// expands these macros would then have to silence. Older clangs do not know the warning, so it is silenced only where
+// it exists.
+#if defined(__clang__) && defined(__has_warning)
+#if __has_warning("-Wcounter-extension")
+#pragma clang diagnostic ignored "-Wcounter-extension"
+#endif
+#endif
 #define __RNDR_CPU_EVENT_SCOPED_1(number, name) const Rndr::Trace::ScopedCpuEvent scoped_cpu_event_##number(name)
 #define __RNDR_CPU_EVENT_SCOPED(number, name) __RNDR_CPU_EVENT_SCOPED_1(number, name)
 #define RNDR_CPU_EVENT_SCOPED(name) __RNDR_CPU_EVENT_SCOPED(__COUNTER__, name)

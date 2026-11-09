@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{{ NAME }}}</title>
+<style>
+    html, body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 monospace; }
+    #canvas { display: block; width: 64px; height: 48px; }
+    #results { margin: 0; padding: 4px 8px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<pre id="results"></pre>
+<script>
+// web_canvas_test checks the web Canvas on a GPU: what it writes it reads back. The program prints its own PASS, FAIL
+// and DONE lines. run-web-platform-test.py --page web_canvas_test.html opens this page with ?report and collects the
+// lines from /log. Rndr's pre.js reports WebGPU errors outside the program's error scopes through printErr, and those
+// fail the run too.
+var reporting = location.search.indexOf('report') >= 0;
+var results = document.getElementById('results');
+function report(text) {
+    results.textContent += text + '\n';
+    console.log(text);
+    if (reporting) {
+        fetch('/log?' + encodeURIComponent(text));
+    }
+}
+function isResult(text) {
+    return text.startsWith('PASS ') || text.startsWith('FAIL ') || text.startsWith('DONE ');
+}
+window.addEventListener('error', function (event) { report('FAIL uncaught: ' + event.message); });
+if (!navigator.gpu) {
+    report('FAIL this browser has no WebGPU');
+    report('DONE 0 passed, 1 failed');
+}
+
+var Module = {
+    print: function (text) { report(isResult(text) ? text : 'out ' + text); },
+    printErr: function (text) { report((text.startsWith('rndr: ') ? 'FAIL ' : 'err ') + text); },
+};
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

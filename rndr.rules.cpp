@@ -52,13 +52,14 @@ BUILDER_MODULE_DEFAULTS(m, t)
 BUILDER_MODULE(Rndr, m, t)
 {
     const bool windows = t.platform.Is(Platform::Windows);
+    const bool web = t.platform.Is(Platform::Web);
     const bool canvas = t.GetBool("canvas");
     const bool forge = t.GetBool("forge");
     const bool audio = t.GetBool("audio");
     const bool shader_compiler = RndrHasShaderCompiler(t);
-    if (canvas && !windows)
+    if (canvas && !windows && !web)
     {
-        m.Error("canvas needs Windows: its context is WGL");
+        m.Error("canvas needs Windows, where its context is WGL, or the web, where it is WebGPU");
     }
 
     m.cxx_standard = 20;
@@ -88,12 +89,28 @@ BUILDER_MODULE(Rndr, m, t)
 
     if (canvas)
     {
-        m.sources.Add("src/canvas", {"context.cpp", "buffer.cpp", "texture.cpp", "render-target.cpp", "shader.cpp", "vertex-layout.cpp",
-                                     "mesh.cpp", "brush.cpp", "draw-list.cpp", "timestamp-query.cpp", "bitmap.cpp", "shape-renderer.cpp",
-                                     "bitmap-text-renderer.cpp", "cubemap-renderer.cpp", "pbr-renderer.cpp", "grid-renderer.cpp"});
+        // Shared by both: the render target and the mesh branch on RNDR_WEB, and the rest has nothing to branch on.
+        m.sources.Add("src/canvas", {"render-target.cpp", "vertex-layout.cpp", "mesh.cpp", "texture-file.cpp", "bitmap.cpp"});
+        if (web)
+        {
+            // WebGPU, so far the resources; the shaders, brushes, draw lists and renderers follow.
+            m.sources.Add("src/canvas/web", {"device.cpp", "context.cpp", "buffer.cpp", "texture.cpp"});
+            // Public: the Canvas headers include webgpu.h on the web, and every program that links Rndr needs the port.
+            m.public_compile_flags.push_back("--use-port=emdawnwebgpu");
+            // pre.js gets the device before main, holding main back with a run dependency, which the link otherwise
+            // leaves out of the runtime.
+            Append(m.link_flags, {"--use-port=emdawnwebgpu", "--pre-js", BUILDER_HERE("src/canvas/web/pre.js"),
+                                  "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$addRunDependency,$removeRunDependency"});
+        }
+        else
+        {
+            m.sources.Add("src/canvas", {"context.cpp", "buffer.cpp", "texture.cpp", "shader.cpp", "brush.cpp", "draw-list.cpp",
+                                         "timestamp-query.cpp", "shape-renderer.cpp", "bitmap-text-renderer.cpp", "cubemap-renderer.cpp",
+                                         "pbr-renderer.cpp", "grid-renderer.cpp"});
+            m.libs.push_back("opengl32.lib");
+        }
         m.public_defines.push_back("RNDR_CANVAS");
         m.public_deps.push_back("StbTruetype");
-        m.libs.push_back("opengl32.lib");
     }
 
     if (audio)
@@ -377,6 +394,13 @@ BUILDER_MODULE(WebBakeTest, m, t)
     m.link_flags = {"--use-port=emdawnwebgpu"};
 }
 
+// The web Canvas against values worked out on the CPU, on a real GPU. Rndr brings the WebGPU port.
+BUILDER_MODULE(WebCanvasTest, m, t)
+{
+    m.sources.Add("test/web/web-canvas-test.cpp");
+    m.private_deps = {"Rndr"};
+}
+
 BUILDER_MODULE(WebPlatformTest, m, t)
 {
     m.sources.Add("test/web/web-platform-test.cpp");
@@ -418,16 +442,17 @@ BUILDER_TARGET(rndr_test, t, c)
     t.enabled = c.GetBool("tests");
 }
 
+// The Canvas samples draw with the renderers and ImGui, which the web Canvas does not have yet.
 BUILDER_TARGET(window_sample, t, c)
 {
     t.modules = {"WindowSample"};
-    t.enabled = c.GetBool("samples") && c.GetBool("canvas");
+    t.enabled = c.GetBool("samples") && c.GetBool("canvas") && !c.platform.Is(Platform::Web);
 }
 
 BUILDER_TARGET(text_rendering_sample, t, c)
 {
     t.modules = {"TextRenderingSample"};
-    t.enabled = c.GetBool("samples") && c.GetBool("canvas");
+    t.enabled = c.GetBool("samples") && c.GetBool("canvas") && !c.platform.Is(Platform::Web);
 }
 
 BUILDER_TARGET(modern_vulkan, t, c)
@@ -463,6 +488,14 @@ BUILDER_TARGET(web_bake_test, t, c)
     t.modules = {"WebBakeTest"};
     t.web.page = "test/web/web-bake-test.html";
     t.enabled = c.platform.Is(Platform::Web);
+}
+
+// The web Canvas, read back from a GPU: test/web/run-web-platform-test.py --page web_canvas_test.html runs it.
+BUILDER_TARGET(web_canvas_test, t, c)
+{
+    t.modules = {"WebCanvasTest"};
+    t.web.page = "test/web/web-canvas-test.html";
+    t.enabled = c.platform.Is(Platform::Web) && c.GetBool("canvas");
 }
 
 BUILDER_TARGET(web_window_sample, t, c)

@@ -2,6 +2,7 @@
 
 #include "glad/glad.h"
 
+#include "rndr/canvas/check.hpp"
 #include "rndr/error-codes.hpp"
 #include "rndr/log.hpp"
 #include "rndr/types.hpp"
@@ -84,29 +85,4 @@ inline ErrorCode GlErrorToErrorCode(GLenum error)
             RNDR_LOG_ERROR("Canvas: {} failed: {}", function_name, Rndr::Canvas::GlErrorToString(gl_error_)); \
             return ResultType(Rndr::Canvas::GlErrorToErrorCode(gl_error_));                                 \
         }                                                                                                   \
-    } while (0)
-
-/**
- * Give up on the enclosing call when a check or a step reported something. For a function that returns
- * Rndr::ErrorCode.
- */
-#define RNDR_CANVAS_CHECK(expr)                      \
-    do                                               \
-    {                                                \
-        const Rndr::ErrorCode error_code_ = (expr);  \
-        if (error_code_ != Rndr::ErrorCode::Success) \
-        {                                            \
-            return error_code_;                      \
-        }                                            \
-    } while (0)
-
-/** The same, for a function returning the Opal::Expected named by @p ResultType. */
-#define RNDR_CANVAS_CHECK_EXPECTED(expr, ResultType) \
-    do                                               \
-    {                                                \
-        const Rndr::ErrorCode error_code_ = (expr);  \
-        if (error_code_ != Rndr::ErrorCode::Success) \
-        {                                            \
-            return ResultType(error_code_);          \
-        }                                            \
     } while (0)
