@@ -57,3 +57,20 @@ Rndr::Matrix4x4f Rndr::PerspectiveOpenGL(f32 vertical_fov, f32 aspect_ratio, f32
     mat.elements[3][3] = 0;
     return mat;
 }
+
+Rndr::Matrix4x4f Rndr::PerspectiveWebGPU(f32 vertical_fov, f32 aspect_ratio, f32 near, f32 far)
+{
+    // Vulkan's, without the flip of y.
+    Matrix4x4f mat = PerspectiveVulkan(vertical_fov, aspect_ratio, near, far);
+    mat.elements[1][1] = -mat.elements[1][1];
+    return mat;
+}
+
+Rndr::Matrix4x4f Rndr::OrthographicWebGPU(f32 left, f32 right, f32 bottom, f32 top, f32 near, f32 far)
+{
+    // Vulkan's, without the flip of y.
+    Matrix4x4f mat = OrthographicVulkan(left, right, bottom, top, near, far);
+    mat.elements[1][1] = -mat.elements[1][1];
+    mat.elements[1][3] = -mat.elements[1][3];
+    return mat;
+}

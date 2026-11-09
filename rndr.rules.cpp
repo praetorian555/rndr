@@ -90,10 +90,11 @@ BUILDER_MODULE(Rndr, m, t)
     if (canvas)
     {
         // Shared by both: the render target and the mesh branch on RNDR_WEB, and the rest has nothing to branch on.
-        m.sources.Add("src/canvas", {"render-target.cpp", "vertex-layout.cpp", "mesh.cpp", "texture-file.cpp", "bitmap.cpp", "draw-list.cpp"});
+        m.sources.Add("src/canvas", {"render-target.cpp", "vertex-layout.cpp", "mesh.cpp", "texture-file.cpp", "bitmap.cpp", "draw-list.cpp",
+                                     "shape-renderer.cpp", "grid-renderer.cpp"});
         if (web)
         {
-            // WebGPU, so far up to the draw list; blits, compute and the renderers follow.
+            // WebGPU, so far all but the text, cube map and PBR renderers.
             m.sources.Add("src/canvas/web",
                           {"device.cpp", "context.cpp", "buffer.cpp", "texture.cpp", "shader.cpp", "brush.cpp", "draw-list.cpp"});
             // Public: the Canvas headers include webgpu.h on the web, and every program that links Rndr needs the port.
@@ -105,8 +106,8 @@ BUILDER_MODULE(Rndr, m, t)
         }
         else
         {
-            m.sources.Add("src/canvas", {"context.cpp", "buffer.cpp", "texture.cpp", "shader.cpp", "brush.cpp", "timestamp-query.cpp", "shape-renderer.cpp", "bitmap-text-renderer.cpp", "cubemap-renderer.cpp",
-                                         "pbr-renderer.cpp", "grid-renderer.cpp"});
+            m.sources.Add("src/canvas", {"context.cpp", "buffer.cpp", "texture.cpp", "shader.cpp", "brush.cpp", "timestamp-query.cpp",
+                                         "bitmap-text-renderer.cpp", "cubemap-renderer.cpp", "pbr-renderer.cpp"});
             m.libs.push_back("opengl32.lib");
         }
         m.public_defines.push_back("RNDR_CANVAS");

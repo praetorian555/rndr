@@ -1,10 +1,16 @@
-#include "../../include/rndr/canvas/renderers/shape-renderer.hpp"
+#include "rndr/canvas/renderers/shape-renderer.hpp"
 
-#include "opal/paths.h"
-
+#include "rndr/canvas/check.hpp"
 #include "rndr/canvas/context.hpp"
-#include "rndr/canvas/gl-result.hpp"
 #include "rndr/projections.hpp"
+
+// The web has no shader compiler: the shader is the one rndr_bake made of the same file, and its uniform is set through
+// the bake's slot. Everything else is shared.
+#if RNDR_WEB
+#include "canvas-shape.baked.hpp"
+#else
+#include "opal/paths.h"
+#endif
 
 Opal::Expected<Rndr::Canvas::ShapeRenderer, Rndr::ErrorCode> Rndr::Canvas::ShapeRenderer::Create(Opal::Ref<Context> context)
 {
@@ -12,8 +18,12 @@ Opal::Expected<Rndr::Canvas::ShapeRenderer, Rndr::ErrorCode> Rndr::Canvas::Shape
     ShapeRenderer renderer;
     renderer.m_context = std::move(context);
 
+#if RNDR_WEB
+    auto shader_result = Shader::FromBaked(Baked::CanvasShape::k_shader, "Shape Renderer");
+#else
     const Opal::StringUtf8 shader_path = Opal::Paths::Combine(RNDR_CORE_ASSETS_DIR, "shaders", "canvas-shape.slang").GetValue();
     auto shader_result = Shader::FromSource(shader_path, "Shape Renderer");
+#endif
     RNDR_CANVAS_CHECK_EXPECTED(shader_result.GetErrorOr(ErrorCode::Success), ResultType);
     renderer.m_shader = std::move(shader_result).GetValue();
 
@@ -69,9 +79,14 @@ void Rndr::Canvas::ShapeRenderer::Render(DrawList& draw_list)
 {
     const f32 width = static_cast<f32>(m_context->GetWidth());
     const f32 height = static_cast<f32>(m_context->GetHeight());
+#if RNDR_WEB
+    const Baked::CanvasShape::Globals globals{OrthographicWebGPU(0, width, 0, height, -1.0f, 1.0f)};
+    (void)m_brush.Set(Baked::CanvasShape::k_globals, globals);
+#else
     const Matrix4x4f mvp = OrthographicOpenGL(0, width, 0, height, -1.0f, 1.0f);
 
     (void)m_brush.SetUniform("mvp", mvp);
+#endif
 
     draw_list.Draw(m_mesh, m_brush);
 }

@@ -13,6 +13,7 @@ enum class ProjectionType : u8
     Perspective
 };
 
+/** Which projection the camera builds: Basic is Canvas's, OpenGL's on the desktop and WebGPU's on the web; Advanced is Forge's, Vulkan's. */
 enum class ApiComplexity : u8
 {
     Basic,

@@ -23,10 +23,13 @@
 #include "rndr/canvas/draw-list.hpp"
 #include "rndr/canvas/mesh.hpp"
 #include "rndr/canvas/render-target.hpp"
+#include "rndr/canvas/renderers/grid-renderer.hpp"
+#include "rndr/canvas/renderers/shape-renderer.hpp"
 #include "rndr/canvas/shader.hpp"
 #include "rndr/canvas/texture.hpp"
 #include "rndr/canvas/vertex-layout.hpp"
 #include "rndr/generic-window.hpp"
+#include "rndr/projections.hpp"
 
 #include "web-canvas-compute.baked.hpp"
 #include "web-canvas-test.baked.hpp"
@@ -112,6 +115,8 @@ struct Expectation
     const char* what = nullptr;
     Bytes bytes;
     u8 tolerance = 0;
+    /** A byte per byte of bytes, 0 where the read may hold anything; empty to check every byte. */
+    Bytes care;
 };
 Opal::DynamicArray<Expectation> g_expectations;
 
@@ -132,6 +137,10 @@ void Compare(u64 index, Canvas::ReadResult& result)
     }
     for (u64 i = 0; i < actual.GetSize(); ++i)
     {
+        if (!expected.care.IsEmpty() && expected.care[i] == 0)
+        {
+            continue;
+        }
         const int difference = static_cast<int>(actual[i]) - static_cast<int>(expected.bytes[i]);
         if (difference > expected.tolerance || -difference > expected.tolerance)
         {
@@ -800,6 +809,9 @@ struct Image
     i32 height = k_size;
     Bytes bytes;
 
+    /** A byte per byte, 0 for the pixels the comparison skips; empty until DontCare is first called. */
+    Bytes care;
+
     Image(i32 w, i32 h, Rgba8 fill) : width(w), height(h)
     {
         bytes.Resize(static_cast<u64>(w) * h * 4);
@@ -816,6 +828,17 @@ struct Image
         pixel[1] = color.g;
         pixel[2] = color.b;
         pixel[3] = color.a;
+    }
+
+    /** Skip the pixel in the comparison: one whose value the rasterizer may round either way. */
+    void DontCare(i32 x, i32 row)
+    {
+        if (care.IsEmpty())
+        {
+            care.Resize(bytes.GetSize());
+            std::memset(care.GetData(), 1, care.GetSize());
+        }
+        std::memset(care.GetData() + (static_cast<u64>(row) * width + x) * 4, 0, 4);
     }
 
     float CenterX(i32 x) const { return (static_cast<float>(x) + 0.5f) * 2.0f / static_cast<float>(width) - 1.0f; }
@@ -927,8 +950,10 @@ Canvas::Brush* NewBrush(const Canvas::BrushDesc& desc, const char* name, const B
 void ExpectTarget(const char* what, const Canvas::RenderTarget& target, const Image& expected, u8 tolerance = 0)
 {
     const Canvas::RenderTarget* pointer = &target;
+    const u64 index = g_expectations.GetSize();
     ExpectRead(what, Bytes(expected.bytes.Clone()), [pointer](Canvas::ReadCallback callback)
                { return pointer->GetColorAttachment(0).ReadAsync(0, std::move(callback)); }, tolerance);
+    g_expectations[index].care = expected.care.Clone();
 }
 
 /** Read the canvas's current texture back, which the page copies itself since the canvas is no Canvas::Texture. */
@@ -953,7 +978,7 @@ void ExpectCanvas(const char* what, const Canvas::Context& context, const Image&
     buffer_desc.size = static_cast<u64>(padded_row) * height;
     buffer_desc.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
     auto* pending = new Pending{wgpuDeviceCreateBuffer(device, &buffer_desc), g_expectations.GetSize(), width, height, padded_row};
-    g_expectations.PushBack(Expectation{what, Bytes(expected.bytes.Clone()), tolerance});
+    g_expectations.PushBack(Expectation{what, Bytes(expected.bytes.Clone()), tolerance, expected.care.Clone()});
     ++g_pending;
 
     WGPUTexelCopyTextureInfo source = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
@@ -1544,6 +1569,144 @@ void MipCases()
     PopScope(device, "the mip cases");
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// The shape and grid renderers, on the WebGPU projection. ShapeRenderer projects window pixels from the lower-left
+// corner over the whole context, so its cases draw on the canvas, where the pixel in row r of a canvas H high has its
+// center at y = H - r - 0.5.
+
+void RendererCases()
+{
+    const WGPUDevice device = Device(*g_context);
+    PushScope(device);
+    Canvas::DrawList list;
+    const Rndr::Vector2i size = g_window->GetSize();
+    const Rgba8 gray_srgb{ToSrgb8(k_gray.r), ToSrgb8(k_gray.g), ToSrgb8(k_gray.b), 255};
+    const auto window_y = [&size](i32 row) { return static_cast<float>(size.y - row) - 0.5f; };
+    const auto window_x = [](i32 x) { return static_cast<float>(x) + 0.5f; };
+
+    auto shape_result = Canvas::ShapeRenderer::Create(Opal::Ref<Canvas::Context>(g_context));
+    Check(shape_result.HasValue(), "ShapeRenderer is created from its baked shader");
+    if (shape_result.HasValue())
+    {
+        auto* shapes = new Canvas::ShapeRenderer(std::move(shape_result.GetValue()));
+        shapes->BeginFrame();
+        shapes->DrawRect(Rndr::Point2f(4, 4), Rndr::Vector2f(12, 8), ToFloat(k_red));
+        shapes->DrawLine(Rndr::Point2f(20, 30), Rndr::Point2f(60, 30), ToFloat(k_green), 4);
+        shapes->DrawTriangle(Rndr::Point2f(30, 4), Rndr::Point2f(50, 4), Rndr::Point2f(30, 20), ToFloat(k_blue));
+        shapes->DrawCircle(Rndr::Point2f(12, 32), 6, ToFloat(k_yellow));
+        list.SetRenderTarget(*g_context);
+        list.Clear(ToFloat(k_gray));
+        shapes->Render(list);
+        list.Execute();
+
+        Image expected(size.x, size.y, gray_srgb);
+        for (i32 row = 0; row < size.y; ++row)
+        {
+            for (i32 x = 0; x < size.x; ++x)
+            {
+                const float px = window_x(x);
+                const float py = window_y(row);
+                if (px > 4 && px < 16 && py > 4 && py < 12)
+                {
+                    expected.Set(x, row, k_red);
+                }
+                if (px > 20 && px < 60 && py > 28 && py < 32)
+                {
+                    expected.Set(x, row, k_green);
+                }
+                // Below the hypotenuse from (50, 4) to (30, 20), and inside the two legs.
+                if (px > 30 && py > 4 && (px - 30) / 20 + (py - 4) / 16 < 1)
+                {
+                    expected.Set(x, row, k_blue);
+                }
+                // The circle is sixteen triangles: inside its inscribed radius it is filled, outside the radius it is not,
+                // and between the two the pixel depends on which side of a chord its center falls.
+                const float distance = std::sqrt((px - 12) * (px - 12) + (py - 32) * (py - 32));
+                if (distance < 5.3f)
+                {
+                    expected.Set(x, row, k_yellow);
+                }
+                else if (distance < 6.5f)
+                {
+                    expected.DontCare(x, row);
+                }
+            }
+        }
+        ExpectCanvas("a rectangle, a line, a triangle and a circle from the lower-left corner", *g_context, expected, 1);
+
+        // The next frame starts empty.
+        shapes->BeginFrame();
+        shapes->DrawRect(Rndr::Point2f(40, 36), Rndr::Vector2f(8, 8), ToFloat(k_green));
+        list.SetRenderTarget(*g_context);
+        list.Clear(ToFloat(k_gray));
+        shapes->Render(list);
+        list.Execute();
+        Image next(size.x, size.y, gray_srgb);
+        for (i32 row = 0; row < size.y; ++row)
+        {
+            for (i32 x = 0; x < size.x; ++x)
+            {
+                if (window_x(x) > 40 && window_x(x) < 48 && window_y(row) > 36 && window_y(row) < 44)
+                {
+                    next.Set(x, row, k_green);
+                }
+            }
+        }
+        ExpectCanvas("the next frame holds only what was drawn after BeginFrame", *g_context, next, 1);
+    }
+
+    // The grid from above, orthographic, 4 pixels to a unit: the Z axis down the middle in blue, the X axis across it in
+    // red. Away from the lines, at a quarter of a unit and more, the grid's alpha is 0 and the clear stays.
+    auto grid_result = Canvas::GridRenderer::Create(Opal::Ref<Canvas::Context>(g_context));
+    Check(grid_result.HasValue(), "GridRenderer is created from its baked shader");
+    if (grid_result.HasValue())
+    {
+        auto* grid = new Canvas::GridRenderer(std::move(grid_result.GetValue()));
+        constexpr i32 k_width = 64;
+        constexpr i32 k_height = 48;
+        Canvas::RenderTargetDesc desc;
+        desc.AddColor(k_width, k_height, Canvas::Format::RGBA8).SetDepthStencil(k_width, k_height, Canvas::Format::D32F);
+        auto* target = new Canvas::RenderTarget(std::move(Canvas::RenderTarget::Create(desc, "grid target").GetValue()));
+        // Looking down from y = 10: view x is world x, view y is world -z, and the ground is 10 in front.
+        Rndr::Matrix4x4f view(1.0f);
+        view.elements[1][1] = 0;
+        view.elements[1][2] = -1;
+        view.elements[2][1] = 1;
+        view.elements[2][2] = 0;
+        view.elements[2][3] = -10;
+        const Rndr::Matrix4x4f projection = Rndr::OrthographicWebGPU(-8, 8, -6, 6, 1, 100);
+        list.SetRenderTarget(*target);
+        list.Clear(ToFloat(k_black), 1.0f);
+        grid->Render(list, view, projection);
+        list.Execute();
+
+        Image expected(k_width, k_height, k_black);
+        for (i32 row = 0; row < k_height; ++row)
+        {
+            for (i32 x = 0; x < k_width; ++x)
+            {
+                const bool z_axis = x == 31 || x == 32;
+                const bool x_axis = row == 23 || row == 24;
+                const bool between_lines = (x % 4 == 1 || x % 4 == 2) && (row % 4 == 1 || row % 4 == 2);
+                if (z_axis)
+                {
+                    expected.Set(x, row, k_blue);
+                }
+                else if (x_axis)
+                {
+                    expected.Set(x, row, k_red);
+                }
+                else if (!between_lines)
+                {
+                    expected.DontCare(x, row);
+                }
+            }
+        }
+        ExpectTarget("the grid from above: its axes, and the clear between its lines", *target, expected);
+    }
+    PopScope(device, "the renderer cases");
+}
+
 void ComputeCases()
 {
     namespace Compute = Rndr::Test::Baked::WebCanvasCompute;
@@ -1641,6 +1804,7 @@ int main()
         BlitCases();
         MipCases();
         ComputeCases();
+        RendererCases();
     }
     else
     {

@@ -2,6 +2,8 @@
 
 #include <cstring>
 
+#include <emscripten/em_js.h>
+
 #include "canvas/web/device.hpp"
 #include "rndr/canvas/brush.hpp"
 #include "rndr/canvas/context.hpp"
@@ -17,6 +19,13 @@
 
 namespace
 {
+
+// emdawnwebgpu's wgpuCommandEncoderPushDebugGroup throws on wasm64: makeStringFromStringView reads the label's length
+// as a BigInt and adds it to the pointer, a Number, which JavaScript refuses with "Cannot mix BigInt and other types".
+// Labels on descriptors go through the optional form, which does not. So the group is pushed from here.
+EM_JS(void, RndrPushDebugGroup, (WGPUCommandEncoder encoder, const char* name), {
+    WebGPU.getJsObject(Number(encoder)).pushDebugGroup(UTF8ToString(Number(name)));
+});
 
 using Rndr::i32;
 using Rndr::u32;
@@ -429,7 +438,7 @@ public:
     {
         // A debug group on the encoder may not span a pass's end, so the pass ends here and the next draw opens one.
         EndPass();
-        wgpuCommandEncoderPushDebugGroup(m_encoder, Web::ToStringView(name));
+        RndrPushDebugGroup(m_encoder, name);
     }
 
     void PopGroup()

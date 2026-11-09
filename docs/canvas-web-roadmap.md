@@ -1052,6 +1052,39 @@ Steps:
 6. **Shape and grid renderers.** The two built-in renderers without textures, on the WebGPU projection. Cases draw a
    rectangle, a line, a circle and the grid's axis lines, and read back pixels inside, outside and on edges, with the
    expected values from the matching `[canvas]` cases.
+
+   **Done, 2026-11-09.**
+   - **The projection pair.** `PerspectiveWebGPU` and `OrthographicWebGPU` are in `projections.hpp`, on every
+     platform. They are Vulkan's with y flipped back, so y points up and depth runs from 0 to 1.
+     - A new desktop case, "The WebGPU projections keep y up and map depth to 0 to 1", checks where corners and planes
+       land, and that only row 1 differs from Vulkan's.
+     - `ProjectionCamera` with `ApiComplexity::Basic` builds this pair on the web, since Basic is Canvas.
+   - **The renderers.** `shape-renderer.cpp` and `grid-renderer.cpp` are shared. They branch only where the shader is
+     made, from `CanvasShape` and `CanvasGrid`, and where their uniforms are set, through the bake's slots.
+     - The shape renderer projects with `OrthographicWebGPU` there.
+     - The grid takes its view and projection from the caller, who passes the WebGPU pair.
+   - **`[canvas]` had no values to borrow,** against this step's plan: its renderer case only creates each renderer.
+     The expected images are worked out from pixel centers, as in step 4. Where a circle's chords or the grid's
+     anti-aliased lines make a pixel depend on rounding, the comparison skips it, with a new `Image::DontCare`.
+   - **Found: emdawnwebgpu's `wgpuCommandEncoderPushDebugGroup` throws on wasm64.**
+     - The grid is the first draw in a debug group, and `Execute` died with "Cannot mix BigInt and other types".
+     - Its `makeStringFromStringView` reads the length as a BigInt and adds it to the pointer, a Number.
+     - Labels on descriptors go through the optional form, which does not, so nothing before tripped it.
+     - The draw list now pushes the group from an `EM_JS`. Any other call that takes a plain `WGPUStringView` will need
+       the same.
+   - **The exception ended `main` silently:** emscripten reports it as a rejected promise, not as an error event.
+     `web-canvas-test.html` now fails on an unhandled rejection too. `web-platform-test.html` and `web-bake-test.html`
+     still do not.
+   - **`web_canvas_test` grew to 186 checks** and passes in Debug at 1x and 2x and in Release.
+     - The shapes go on the canvas, which `ShapeRenderer` projects over: a rectangle, a thick line, a triangle and a
+       16-sided circle. Then the next frame after `BeginFrame` holds only its own rectangle.
+     - The grid is seen from above with `OrthographicWebGPU`, 4 pixels to a unit. The test checks its blue Z and red
+       X axes, and the clear between its lines, where the grid's alpha is 0.
+   - **Four mutations fail it:**
+     - the orthographic pair keeping Vulkan's flip, which also fails the desktop case;
+     - the grid's view and projection swapped;
+     - `BeginFrame` keeping the last frame;
+     - the debug group pushed through emdawnwebgpu again.
 7. **Bitmap text and cube map renderers.** The font reaches the page through `--preload-file`, under the virtual
    `RNDR_CORE_ASSETS_DIR` of hard part 8. Cases render a known string and compare its coverage with the atlas, and
    sample each cube face by looking along each axis.

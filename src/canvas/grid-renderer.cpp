@@ -1,10 +1,16 @@
 #include "rndr/canvas/renderers/grid-renderer.hpp"
 
-#include "opal/paths.h"
-
+#include "rndr/canvas/check.hpp"
 #include "rndr/canvas/context.hpp"
-#include "rndr/canvas/gl-result.hpp"
 #include "rndr/trace.hpp"
+
+// The web has no shader compiler: the shader is the one rndr_bake made of the same file, and its uniforms are set through
+// the bake's slot. The caller's projection has to be WebGPU's there.
+#if RNDR_WEB
+#include "canvas-grid.baked.hpp"
+#else
+#include "opal/paths.h"
+#endif
 
 Opal::Expected<Rndr::Canvas::GridRenderer, Rndr::ErrorCode> Rndr::Canvas::GridRenderer::Create(Opal::Ref<Context> context)
 {
@@ -12,8 +18,12 @@ Opal::Expected<Rndr::Canvas::GridRenderer, Rndr::ErrorCode> Rndr::Canvas::GridRe
     GridRenderer renderer;
     renderer.m_context = std::move(context);
 
+#if RNDR_WEB
+    auto shader_result = Shader::FromBaked(Baked::CanvasGrid::k_shader, "Grid Renderer Shader");
+#else
     const Opal::StringUtf8 shader_path = Opal::Paths::Combine(RNDR_CORE_ASSETS_DIR, "shaders", "canvas-grid.slang").GetValue();
     auto shader_result = Shader::FromSource(shader_path, "Grid Renderer Shader");
+#endif
     RNDR_CANVAS_CHECK_EXPECTED(shader_result.GetErrorOr(ErrorCode::Success), ResultType);
     renderer.m_shader = std::move(shader_result).GetValue();
 
@@ -78,8 +88,13 @@ void Rndr::Canvas::GridRenderer::Destroy()
 void Rndr::Canvas::GridRenderer::Render(DrawList& draw_list, const Matrix4x4f& view, const Matrix4x4f& projection)
 {
     draw_list.BeginEvent("GridRenderer::Render");
+#if RNDR_WEB
+    const Baked::CanvasGrid::FrameConstants constants{view, projection};
+    (void)m_brush.Set(Baked::CanvasGrid::k_frame_constants, constants);
+#else
     (void)m_brush.SetUniform("view", view);
     (void)m_brush.SetUniform("projection", projection);
+#endif
     draw_list.Draw(m_mesh, m_brush);
     draw_list.EndEvent("GridRenderer::Render");
 }

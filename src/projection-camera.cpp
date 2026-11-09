@@ -97,14 +97,22 @@ Rndr::Matrix4x4f Rndr::ProjectionCamera::GetProjectionTransform() const
         const float height = width / aspect_ratio;
         if (m_desc.complexity == ApiComplexity::Basic)
         {
+#if RNDR_WEB
+            return OrthographicWebGPU(-width / 2, width / 2, -height / 2, height / 2, m_desc.near, m_desc.far);
+#else
             return OrthographicOpenGL(-width / 2, width / 2, -height / 2, height / 2, m_desc.near, m_desc.far);
+#endif
         }
         return OrthographicVulkan(-width / 2, width / 2, -height / 2, height / 2, m_desc.near, m_desc.far);
     }
 
     if (m_desc.complexity == ApiComplexity::Basic)
     {
+#if RNDR_WEB
+        return PerspectiveWebGPU(m_desc.vertical_fov, aspect_ratio, m_desc.near, m_desc.far);
+#else
         return PerspectiveOpenGL(m_desc.vertical_fov, aspect_ratio, m_desc.near, m_desc.far);
+#endif
     }
     return PerspectiveVulkan(m_desc.vertical_fov, aspect_ratio, m_desc.near, m_desc.far);
 }

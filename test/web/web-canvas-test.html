@@ -30,6 +30,11 @@ function isResult(text) {
     return text.startsWith('PASS ') || text.startsWith('FAIL ') || text.startsWith('DONE ');
 }
 window.addEventListener('error', function (event) { report('FAIL uncaught: ' + event.message); });
+// A JavaScript exception thrown into main from a WebGPU call ends main, and emscripten reports it as a rejection of the
+// promise main runs in, not as an error event.
+window.addEventListener('unhandledrejection', function (event) {
+    report('FAIL unhandled: ' + (event.reason && event.reason.stack ? event.reason.stack : event.reason));
+});
 if (!navigator.gpu) {
     report('FAIL this browser has no WebGPU');
     report('DONE 0 passed, 1 failed');
