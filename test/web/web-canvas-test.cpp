@@ -14,14 +14,21 @@
 #include "opal/container/dynamic-array.h"
 #include "opal/container/scope-ptr.h"
 
+#include <cmath>
+
 #include "rndr/application.hpp"
+#include "rndr/canvas/brush.hpp"
 #include "rndr/canvas/buffer.hpp"
 #include "rndr/canvas/context.hpp"
+#include "rndr/canvas/draw-list.hpp"
 #include "rndr/canvas/mesh.hpp"
 #include "rndr/canvas/render-target.hpp"
+#include "rndr/canvas/shader.hpp"
 #include "rndr/canvas/texture.hpp"
 #include "rndr/canvas/vertex-layout.hpp"
 #include "rndr/generic-window.hpp"
+
+#include "web-canvas-test.baked.hpp"
 
 namespace
 {
@@ -97,11 +104,13 @@ void PopScope(WGPUDevice device, const char* name)
     wgpuDevicePopErrorScope(device, info);
 }
 
-// What a read must deliver, kept here so that the callback captures only an index.
+// What a read must deliver, kept here so that the callback captures only an index. A blend or an sRGB conversion
+// rounds on the GPU, so those reads allow a byte to differ by a tolerance.
 struct Expectation
 {
     const char* what = nullptr;
     Bytes bytes;
+    u8 tolerance = 0;
 };
 Opal::DynamicArray<Expectation> g_expectations;
 
@@ -122,7 +131,8 @@ void Compare(u64 index, Canvas::ReadResult& result)
     }
     for (u64 i = 0; i < actual.GetSize(); ++i)
     {
-        if (actual[i] != expected.bytes[i])
+        const int difference = static_cast<int>(actual[i]) - static_cast<int>(expected.bytes[i]);
+        if (difference > expected.tolerance || -difference > expected.tolerance)
         {
             Check(false, "%s: byte %llu is %u, expected %u", expected.what, static_cast<unsigned long long>(i), actual[i],
                   expected.bytes[i]);
@@ -132,12 +142,15 @@ void Compare(u64 index, Canvas::ReadResult& result)
     Check(true, "%s: %llu bytes read back as written", expected.what, static_cast<unsigned long long>(actual.GetSize()));
 }
 
-/** Start a read through @p start, which takes the callback, and compare what arrives with @p expected. */
+/**
+ * Start a read through @p start, which takes the callback, and compare what arrives with @p expected, each byte within
+ * @p tolerance.
+ */
 template <typename Start>
-void ExpectRead(const char* what, Bytes expected, const Start& start)
+void ExpectRead(const char* what, Bytes expected, const Start& start, u8 tolerance = 0)
 {
     const u64 index = g_expectations.GetSize();
-    g_expectations.PushBack(Expectation{what, std::move(expected)});
+    g_expectations.PushBack(Expectation{what, std::move(expected), tolerance});
     ++g_pending;
     const ErrorCode code = start(Canvas::ReadCallback(
         [index](Canvas::ReadResult result)
@@ -733,6 +746,587 @@ void MeshCases()
     PopScope(device, "the mesh cases");
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Drawing. Every expected image is worked out on the CPU from where pixel centers fall: WebGPU's clip space has y up
+// and puts NDC y = +1 on row 0, so row r of a target H high has its center at y = 1 - (r + 0.5) * 2 / H. No shape's
+// edge passes through a center, so no case depends on the rasterizer's tie rule.
+
+namespace Baked = Rndr::Test::Baked::WebCanvasTest;
+
+constexpr i32 k_size = 8;
+
+struct Rgba8
+{
+    u8 r = 0;
+    u8 g = 0;
+    u8 b = 0;
+    u8 a = 255;
+};
+
+constexpr Rgba8 k_black{0, 0, 0, 255};
+constexpr Rgba8 k_red{255, 0, 0, 255};
+constexpr Rgba8 k_green{0, 255, 0, 255};
+constexpr Rgba8 k_blue{0, 0, 255, 255};
+constexpr Rgba8 k_yellow{255, 255, 0, 255};
+constexpr Rgba8 k_gray{51, 102, 153, 255};
+
+Rndr::Vector4f ToFloat(Rgba8 color)
+{
+    return Rndr::Vector4f(color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, color.a / 255.0f);
+}
+
+u8 ToUnorm8(float value)
+{
+    value = value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
+    return static_cast<u8>(std::lround(value * 255.0f));
+}
+
+/** What an sRGB view stores for a linear value. */
+u8 ToSrgb8(u8 linear_byte)
+{
+    const float linear = linear_byte / 255.0f;
+    const float encoded = linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
+    return ToUnorm8(encoded);
+}
+
+struct Image
+{
+    i32 width = k_size;
+    i32 height = k_size;
+    Bytes bytes;
+
+    Image(i32 w, i32 h, Rgba8 fill) : width(w), height(h)
+    {
+        bytes.Resize(static_cast<u64>(w) * h * 4);
+        for (i32 i = 0; i < w * h; ++i)
+        {
+            Set(i % w, i / w, fill);
+        }
+    }
+
+    void Set(i32 x, i32 row, Rgba8 color)
+    {
+        u8* pixel = bytes.GetData() + (static_cast<u64>(row) * width + x) * 4;
+        pixel[0] = color.r;
+        pixel[1] = color.g;
+        pixel[2] = color.b;
+        pixel[3] = color.a;
+    }
+
+    float CenterX(i32 x) const { return (static_cast<float>(x) + 0.5f) * 2.0f / static_cast<float>(width) - 1.0f; }
+    float CenterY(i32 row) const { return 1.0f - (static_cast<float>(row) + 0.5f) * 2.0f / static_cast<float>(height); }
+
+    /** Paint where a pixel center is inside the rectangle, in NDC. */
+    void PaintRect(float x0, float y0, float x1, float y1, Rgba8 color)
+    {
+        for (i32 row = 0; row < height; ++row)
+        {
+            for (i32 x = 0; x < width; ++x)
+            {
+                if (CenterX(x) > x0 && CenterX(x) < x1 && CenterY(row) > y0 && CenterY(row) < y1)
+                {
+                    Set(x, row, color);
+                }
+            }
+        }
+    }
+
+    /** Paint where a pixel center is inside the triangle, in NDC, whichever way it winds. */
+    void PaintTriangle(const float (&a)[2], const float (&b)[2], const float (&c)[2], Rgba8 color)
+    {
+        const auto edge = [](const float (&p)[2], const float (&q)[2], float x, float y)
+        { return (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]); };
+        for (i32 row = 0; row < height; ++row)
+        {
+            for (i32 x = 0; x < width; ++x)
+            {
+                const float e0 = edge(a, b, CenterX(x), CenterY(row));
+                const float e1 = edge(b, c, CenterX(x), CenterY(row));
+                const float e2 = edge(c, a, CenterX(x), CenterY(row));
+                if ((e0 > 0 && e1 > 0 && e2 > 0) || (e0 < 0 && e1 < 0 && e2 < 0))
+                {
+                    Set(x, row, color);
+                }
+            }
+        }
+    }
+};
+
+struct Vertex
+{
+    float x, y, z, u, v;
+};
+
+Canvas::VertexLayout MakeLayout()
+{
+    Canvas::VertexLayout layout;
+    layout.Add(Canvas::Attrib::Position, Canvas::Format::Float3);
+    layout.Add(Canvas::Attrib::UV, Canvas::Format::Float2);
+    return layout;
+}
+
+Canvas::Mesh* NewMesh(const Vertex* vertices, u64 vertex_count, const u32* indices, u64 index_count, const char* name)
+{
+    auto mesh = Canvas::Mesh::Create(MakeLayout(), Opal::ArrayView<const u8>(reinterpret_cast<const u8*>(vertices), vertex_count * sizeof(Vertex)),
+                                     Opal::ArrayView<const u8>(reinterpret_cast<const u8*>(indices), index_count * sizeof(u32)), name);
+    return new Canvas::Mesh(std::move(mesh.GetValue()));
+}
+
+/** A rectangle in NDC at depth z, wound counter-clockwise, with uv (0, 0) at its top left. */
+Canvas::Mesh* NewQuad(float x0, float y0, float x1, float y1, float z, const char* name)
+{
+    const Vertex vertices[] = {{x0, y0, z, 0, 1}, {x1, y0, z, 1, 1}, {x1, y1, z, 1, 0}, {x0, y1, z, 0, 0}};
+    const u32 indices[] = {0, 1, 2, 0, 2, 3};
+    return NewMesh(vertices, 4, indices, 6, name);
+}
+
+Canvas::RenderTarget* NewTarget(bool with_depth, const char* name)
+{
+    Canvas::RenderTargetDesc desc;
+    desc.AddColor(k_size, k_size, Canvas::Format::RGBA8);
+    if (with_depth)
+    {
+        desc.SetDepthStencil(k_size, k_size, Canvas::Format::D32F);
+    }
+    return new Canvas::RenderTarget(std::move(Canvas::RenderTarget::Create(desc, name).GetValue()));
+}
+
+Canvas::Shader* g_shader = nullptr;
+Canvas::Buffer* g_instance_colors = nullptr;
+Canvas::Texture* g_texture_a = nullptr;
+Canvas::Texture* g_texture_b = nullptr;
+
+Baked::DrawConstants Constants(Rgba8 color, u32 mode = 0, float instance_offset_x = 0.0f)
+{
+    Baked::DrawConstants constants{};
+    constants.color = ToFloat(color);
+    constants.instance_offset = Rndr::Vector4f(instance_offset_x, 0, 0, 0);
+    constants.mode = mode;
+    return constants;
+}
+
+/** A brush on the test shader with every binding set, so that only what a case changes differs. */
+Canvas::Brush* NewBrush(const Canvas::BrushDesc& desc, const char* name, const Baked::DrawConstants& constants)
+{
+    auto* brush = new Canvas::Brush(desc, name);
+    const bool ok = brush->SetShader(*g_shader) == ErrorCode::Success && brush->Set(Baked::k_constants, constants) == ErrorCode::Success &&
+                    brush->Set(Baked::k_instance_colors, *g_instance_colors) == ErrorCode::Success &&
+                    brush->Set(Baked::k_albedo, *g_texture_a) == ErrorCode::Success;
+    if (!ok)
+    {
+        Check(false, "brush '%s' takes the shader and its bindings", name);
+    }
+    return brush;
+}
+
+void ExpectTarget(const char* what, const Canvas::RenderTarget& target, const Image& expected, u8 tolerance = 0)
+{
+    const Canvas::RenderTarget* pointer = &target;
+    ExpectRead(what, Bytes(expected.bytes.Clone()), [pointer](Canvas::ReadCallback callback)
+               { return pointer->GetColorAttachment(0).ReadAsync(0, std::move(callback)); }, tolerance);
+}
+
+/** Read the canvas's current texture back, which the page copies itself since the canvas is no Canvas::Texture. */
+void ExpectCanvas(const char* what, const Canvas::Context& context, const Image& expected, u8 tolerance)
+{
+    WGPUSurfaceTexture surface_texture = WGPU_SURFACE_TEXTURE_INIT;
+    wgpuSurfaceGetCurrentTexture(context.GetNativeSurface(), &surface_texture);
+    const u32 width = wgpuTextureGetWidth(surface_texture.texture);
+    const u32 height = wgpuTextureGetHeight(surface_texture.texture);
+    const u32 padded_row = (width * 4 + 255) / 256 * 256;
+    const WGPUDevice device = context.GetNativeDevice();
+
+    struct Pending
+    {
+        WGPUBuffer buffer;
+        u64 index;
+        u32 width;
+        u32 height;
+        u32 padded_row;
+    };
+    WGPUBufferDescriptor buffer_desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+    buffer_desc.size = static_cast<u64>(padded_row) * height;
+    buffer_desc.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
+    auto* pending = new Pending{wgpuDeviceCreateBuffer(device, &buffer_desc), g_expectations.GetSize(), width, height, padded_row};
+    g_expectations.PushBack(Expectation{what, Bytes(expected.bytes.Clone()), tolerance});
+    ++g_pending;
+
+    WGPUTexelCopyTextureInfo source = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    source.texture = surface_texture.texture;
+    WGPUTexelCopyBufferInfo destination = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+    destination.buffer = pending->buffer;
+    destination.layout.bytesPerRow = padded_row;
+    destination.layout.rowsPerImage = height;
+    const WGPUExtent3D extent{width, height, 1};
+    WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device, nullptr);
+    wgpuCommandEncoderCopyTextureToBuffer(encoder, &source, &destination, &extent);
+    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
+    wgpuQueueSubmit(wgpuDeviceGetQueue(device), 1, &commands);
+    wgpuCommandBufferRelease(commands);
+    wgpuCommandEncoderRelease(encoder);
+    wgpuTextureRelease(surface_texture.texture);
+
+    WGPUBufferMapCallbackInfo callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+    callback.mode = WGPUCallbackMode_AllowSpontaneous;
+    callback.userdata1 = pending;
+    callback.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void* userdata, void*)
+    {
+        auto* read = static_cast<Pending*>(userdata);
+        Canvas::ReadResult result(ErrorCode::GraphicsAPIError);
+        if (status == WGPUMapAsyncStatus_Success)
+        {
+            const auto* mapped = static_cast<const u8*>(wgpuBufferGetConstMappedRange(read->buffer, 0, static_cast<u64>(read->padded_row) * read->height));
+            Bytes bytes;
+            bytes.Resize(static_cast<u64>(read->width) * read->height * 4);
+            for (u32 row = 0; row < read->height; ++row)
+            {
+                std::memcpy(bytes.GetData() + row * read->width * 4, mapped + row * read->padded_row, read->width * 4);
+            }
+            result = Canvas::ReadResult(std::move(bytes));
+        }
+        Compare(read->index, result);
+        wgpuBufferRelease(read->buffer);
+        delete read;
+        --g_pending;
+        Finish();
+    };
+    wgpuBufferMapAsync(pending->buffer, WGPUMapMode_Read, 0, buffer_desc.size, callback);
+}
+
+constexpr float k_tri_a[2] = {-1.0f, -1.0f};
+constexpr float k_tri_b[2] = {1.1f, -1.0f};
+constexpr float k_tri_c[2] = {-1.0f, 1.1f};
+
+void DrawCases()
+{
+    const WGPUDevice device = Device(*g_context);
+    PushScope(device);
+
+    // What every case draws with.
+    auto shader = Canvas::Shader::FromBaked(Baked::k_shader, "web canvas test");
+    Check(shader.HasValue(), "Shader::FromBaked makes the test shader");
+    if (!shader.HasValue())
+    {
+        PopScope(device, "the draw cases");
+        return;
+    }
+    g_shader = new Canvas::Shader(std::move(shader.GetValue()));
+    Check(g_shader->GetVertexLayout().GetAttributeCount() == 2 && g_shader->GetVertexLayout().GetStride() == 20 &&
+              g_shader->GetBindGroupCount() == 1,
+          "its vertex layout is position and uv, 20 bytes, and its bindings one group");
+    const Rndr::BakedShader no_code{};
+    CheckFails(Canvas::Shader::FromBaked(no_code), ErrorCode::InvalidArgument, "a baked shader with no code");
+
+    const Rgba8 instance_rgba[] = {{200, 40, 10, 255}, {30, 220, 60, 255}, {90, 10, 230, 255}};
+    Rndr::Vector4f instance_colors[3];
+    for (u32 i = 0; i < 3; ++i)
+    {
+        instance_colors[i] = ToFloat(instance_rgba[i]);
+    }
+    g_instance_colors = new Canvas::Buffer(std::move(
+        Canvas::Buffer::Create(Canvas::BufferUsage::Storage, sizeof(instance_colors), 0,
+                               Opal::ArrayView<const u8>(reinterpret_cast<const u8*>(instance_colors), sizeof(instance_colors)), "instance colors")
+            .GetValue()));
+    const Rgba8 texels_a[] = {{250, 0, 0, 255}, {0, 250, 0, 255}, {0, 0, 250, 255}, {250, 250, 0, 255}};
+    const Rgba8 texels_b[] = {{10, 20, 30, 255}, {40, 50, 60, 255}, {70, 80, 90, 255}, {100, 110, 120, 255}};
+    Canvas::TextureDesc texture_desc = MakeTextureDesc(2, 2, Canvas::Format::RGBA8);
+    texture_desc.min_filter = Canvas::TextureFilter::Nearest;
+    texture_desc.mag_filter = Canvas::TextureFilter::Nearest;
+    g_texture_a = new Canvas::Texture(std::move(
+        Canvas::Texture::Create(texture_desc, Opal::ArrayView<const u8>(reinterpret_cast<const u8*>(texels_a), sizeof(texels_a)), "a")
+            .GetValue()));
+    g_texture_b = new Canvas::Texture(std::move(
+        Canvas::Texture::Create(texture_desc, Opal::ArrayView<const u8>(reinterpret_cast<const u8*>(texels_b), sizeof(texels_b)), "b")
+            .GetValue()));
+
+    const Vertex triangle_vertices[] = {{k_tri_a[0], k_tri_a[1], 0.5f, 0, 1}, {k_tri_b[0], k_tri_b[1], 0.5f, 1, 1}, {k_tri_c[0], k_tri_c[1], 0.5f, 0, 0}};
+    const u32 triangle_indices[] = {0, 1, 2};
+    Canvas::Mesh* triangle = NewMesh(triangle_vertices, 3, triangle_indices, 3, "triangle");
+    Canvas::Mesh* fullscreen = NewQuad(-1, -1, 1, 1, 0.5f, "fullscreen");
+    Canvas::Mesh* column = NewQuad(-1, -1, -0.5f, 1, 0.5f, "column");
+    const Canvas::BrushDesc plain;
+    Canvas::DrawList list;
+
+    // An indexed triangle in a uniform color.
+    {
+        Canvas::RenderTarget* target = NewTarget(false, "triangle target");
+        Canvas::Brush* brush = NewBrush(plain, "uniform color", Constants(k_gray));
+        list.SetRenderTarget(*target);
+        list.Clear(ToFloat(k_black));
+        list.Draw(*triangle, *brush);
+        list.Execute();
+        Image expected(k_size, k_size, k_black);
+        expected.PaintTriangle(k_tri_a, k_tri_b, k_tri_c, k_gray);
+        ExpectTarget("an indexed triangle's coverage, in the uniform color", *target, expected);
+    }
+
+    // Three instances side by side, each colored from the storage buffer by its instance index.
+    {
+        Canvas::RenderTarget* target = NewTarget(false, "instance target");
+        Canvas::Brush* brush = NewBrush(plain, "per instance", Constants(k_gray, 1, 0.75f));
+        list.SetRenderTarget(*target);
+        list.Clear(ToFloat(k_black));
+        list.DrawInstanced(*column, *brush, 3);
+        list.Execute();
+        Image expected(k_size, k_size, k_black);
+        for (u32 i = 0; i < 3; ++i)
+        {
+            expected.PaintRect(-1.0f + 0.75f * static_cast<float>(i), -1, -0.5f + 0.75f * static_cast<float>(i), 1, instance_rgba[i]);
+        }
+        ExpectTarget("three instances, each in its color from the storage buffer", *target, expected);
+    }
+
+    // A sampled texture, then another set on the same brush: its bind group has to be made again.
+    {
+        Canvas::RenderTarget* target = NewTarget(false, "texture target");
+        Canvas::Brush* brush = NewBrush(plain, "textured", Constants(k_gray, 2));
+        const auto quadrants = [](const Rgba8 (&texels)[4])
+        {
+            Image image(k_size, k_size, k_black);
+            for (i32 row = 0; row < k_size; ++row)
+            {
+                for (i32 x = 0; x < k_size; ++x)
+                {
+                    image.Set(x, row, texels[(row / 4) * 2 + x / 4]);
+                }
+            }
+            return image;
+        };
+        list.SetRenderTarget(*target);
+        list.Draw(*fullscreen, *brush);
+        list.Execute();
+        ExpectTarget("a 2x2 texture sampled over the target, texel row 0 on top", *target, quadrants(texels_a));
+        CheckCode(brush->Set(Baked::k_albedo, *g_texture_b), ErrorCode::Success, "setting another texture on the brush");
+        list.SetRenderTarget(*target);
+        list.Draw(*fullscreen, *brush);
+        list.Execute();
+        ExpectTarget("the texture set after the first draw", *target, quadrants(texels_b));
+    }
+
+    // Each blend mode in a column of its own, cut out by the brush's scissor, over a known destination.
+    {
+        Canvas::RenderTarget* target = NewTarget(false, "blend target");
+        const Rgba8 source{153, 51, 102, 128};
+        const Rgba8 destination{102, 153, 51, 204};
+        const Canvas::BlendMode modes[] = {Canvas::BlendMode::None, Canvas::BlendMode::Alpha, Canvas::BlendMode::Additive,
+                                           Canvas::BlendMode::Multiply};
+        list.SetRenderTarget(*target);
+        list.Clear(ToFloat(destination));
+        Image expected(k_size, k_size, destination);
+        const Rndr::Vector4f s = ToFloat(source);
+        const Rndr::Vector4f d = ToFloat(destination);
+        for (i32 i = 0; i < 4; ++i)
+        {
+            Canvas::BrushDesc desc;
+            desc.blend_mode = modes[i];
+            desc.scissor_test = true;
+            desc.scissor_x = i * 2;
+            desc.scissor_y = 0;
+            desc.scissor_width = 2;
+            desc.scissor_height = k_size;
+            list.Draw(*fullscreen, *NewBrush(desc, "blend", Constants(source)));
+            const float sv[4] = {s.x, s.y, s.z, s.w};
+            const float dv[4] = {d.x, d.y, d.z, d.w};
+            u8 out[4];
+            for (i32 c = 0; c < 4; ++c)
+            {
+                switch (modes[i])
+                {
+                    case Canvas::BlendMode::Alpha:
+                        out[c] = ToUnorm8(sv[c] * s.w + dv[c] * (1.0f - s.w));
+                        break;
+                    case Canvas::BlendMode::Additive:
+                        out[c] = ToUnorm8(sv[c] + dv[c]);
+                        break;
+                    case Canvas::BlendMode::Multiply:
+                        out[c] = ToUnorm8(sv[c] * dv[c]);
+                        break;
+                    default:
+                        out[c] = ToUnorm8(sv[c]);
+                        break;
+                }
+            }
+            for (i32 row = 0; row < k_size; ++row)
+            {
+                expected.Set(i * 2, row, Rgba8{out[0], out[1], out[2], out[3]});
+                expected.Set(i * 2 + 1, row, Rgba8{out[0], out[1], out[2], out[3]});
+            }
+        }
+        list.Execute();
+        ExpectTarget("None, Alpha, Additive and Multiply, a column each", *target, expected, 1);
+    }
+
+    // Depth: a test that passes and fails by half, a draw that tests and does not write, and the depth read back.
+    {
+        Canvas::RenderTarget* target = NewTarget(true, "depth target");
+        Canvas::BrushDesc test_and_write;
+        test_and_write.depth_test = true;
+        test_and_write.depth_write = true;
+        test_and_write.depth_compare = Canvas::CompareFunc::Less;
+        Canvas::BrushDesc test_only = test_and_write;
+        test_only.depth_write = false;
+        Canvas::Mesh* left_near = NewQuad(-1, -1, 0, 1, 0.25f, "left at 0.25");
+        Canvas::Mesh* full_04 = NewQuad(-1, -1, 1, 1, 0.4f, "full at 0.4");
+        Canvas::Mesh* full_01 = NewQuad(-1, -1, 1, 1, 0.1f, "full at 0.1");
+        Canvas::Mesh* full_0375 = NewQuad(-1, -1, 1, 1, 0.375f, "full at 0.375");
+        list.SetRenderTarget(*target);
+        list.Clear(ToFloat(k_black), 0.5f);
+        list.Draw(*left_near, *NewBrush(test_and_write, "red at 0.25", Constants(k_red)));
+        list.Draw(*full_04, *NewBrush(test_and_write, "green at 0.4", Constants(k_green)));
+        list.Draw(*full_01, *NewBrush(test_only, "blue at 0.1, unwritten", Constants(k_blue)));
+        list.Draw(*full_0375, *NewBrush(test_and_write, "yellow at 0.375", Constants(k_yellow)));
+        list.Execute();
+        Image expected(k_size, k_size, k_blue);
+        expected.PaintRect(0, -1, 1, 1, k_yellow);
+        ExpectTarget("depth: blue where 0.375 lost to 0.25, yellow where it beat 0.4", *target, expected);
+        Bytes depth;
+        depth.Resize(k_size * k_size * 4);
+        for (i32 row = 0; row < k_size; ++row)
+        {
+            for (i32 x = 0; x < k_size; ++x)
+            {
+                const float value = x < k_size / 2 ? 0.25f : 0.375f;
+                std::memcpy(depth.GetData() + (row * k_size + x) * 4, &value, 4);
+            }
+        }
+        const Canvas::RenderTarget* pointer = target;
+        ExpectRead("the depth written: 0.25 on the left, 0.375 on the right, none by the unwritten draw", std::move(depth),
+                   [pointer](Canvas::ReadCallback callback) { return pointer->GetDepthStencilAttachment().ReadAsync(0, std::move(callback)); });
+    }
+
+    // Culling: a counter-clockwise triangle on the left and a clockwise one on the right, in NDC.
+    {
+        const float left_a[2] = {-1, -1};
+        const float left_b[2] = {0, -1};
+        const float left_c[2] = {-1, 1};
+        const float right_a[2] = {0, -1};
+        const float right_b[2] = {1, 1};
+        const float right_c[2] = {1, -1};
+        const Vertex vertices[] = {{left_a[0], left_a[1], 0.5f, 0, 0},   {left_b[0], left_b[1], 0.5f, 0, 0},   {left_c[0], left_c[1], 0.5f, 0, 0},
+                                   {right_a[0], right_a[1], 0.5f, 0, 0}, {right_b[0], right_b[1], 0.5f, 0, 0}, {right_c[0], right_c[1], 0.5f, 0, 0}};
+        const u32 indices[] = {0, 1, 2, 3, 4, 5};
+        Canvas::Mesh* pair = NewMesh(vertices, 6, indices, 6, "a triangle of each winding");
+        struct CullCase
+        {
+            Canvas::CullMode cull;
+            Canvas::WindingOrder winding;
+            bool left;
+            bool right;
+            const char* name;
+        };
+        static const CullCase k_cases[] = {
+            {Canvas::CullMode::Back, Canvas::WindingOrder::CCW, true, false, "Back culling with CCW in front keeps the CCW triangle"},
+            {Canvas::CullMode::Back, Canvas::WindingOrder::CW, false, true, "Back culling with CW in front keeps the CW triangle"},
+            {Canvas::CullMode::Front, Canvas::WindingOrder::CCW, false, true, "Front culling with CCW in front keeps the CW triangle"},
+            {Canvas::CullMode::None, Canvas::WindingOrder::CCW, true, true, "no culling keeps both"},
+        };
+        for (const CullCase& cull_case : k_cases)
+        {
+            Canvas::RenderTarget* target = NewTarget(false, "cull target");
+            Canvas::BrushDesc desc;
+            desc.cull_mode = cull_case.cull;
+            desc.winding_order = cull_case.winding;
+            list.SetRenderTarget(*target);
+            list.Clear(ToFloat(k_black));
+            list.Draw(*pair, *NewBrush(desc, "culling", Constants(k_green)));
+            list.Execute();
+            Image expected(k_size, k_size, k_black);
+            if (cull_case.left)
+            {
+                expected.PaintTriangle(left_a, left_b, left_c, k_green);
+            }
+            if (cull_case.right)
+            {
+                expected.PaintTriangle(right_a, right_b, right_c, k_green);
+            }
+            ExpectTarget(cull_case.name, *target, expected);
+        }
+    }
+
+    // A viewport and a scissor, both from the lower-left corner as on the desktop.
+    {
+        Canvas::RenderTarget* target = NewTarget(false, "viewport target");
+        Canvas::BrushDesc scissored;
+        scissored.scissor_test = true;
+        scissored.scissor_x = 4;
+        scissored.scissor_y = 0;
+        scissored.scissor_width = 4;
+        scissored.scissor_height = 2;
+        list.SetRenderTarget(*target);
+        list.Clear(ToFloat(k_black));
+        list.SetViewport(0, 0, 4, 4);
+        list.Draw(*fullscreen, *NewBrush(plain, "into the viewport", Constants(k_red)));
+        list.SetViewport(0, 0, k_size, k_size);
+        list.Draw(*fullscreen, *NewBrush(scissored, "into the scissor", Constants(k_green)));
+        list.Execute();
+        Image expected(k_size, k_size, k_black);
+        expected.PaintRect(-1, -1, 0, 0, k_red);
+        expected.PaintRect(0, -1, 1, -0.5f, k_green);
+        ExpectTarget("the viewport (0, 0, 4, 4) is the lower-left quarter, the scissor (4, 0, 4, 2) the bottom right rows", *target,
+                     expected);
+    }
+
+    // A clear after a draw ends the pass and clears in the next one.
+    {
+        Canvas::RenderTarget* target = NewTarget(false, "clear target");
+        Canvas::Mesh* corner = NewQuad(-1, 0.5f, -0.5f, 1, 0.5f, "top-left corner");
+        list.SetRenderTarget(*target);
+        list.Clear(ToFloat(k_red));
+        list.Draw(*triangle, *NewBrush(plain, "drawn then cleared", Constants(k_green)));
+        list.ClearColor(ToFloat(k_blue));
+        list.Draw(*corner, *NewBrush(plain, "after the clear", Constants(k_yellow)));
+        list.Execute();
+        Image expected(k_size, k_size, k_blue);
+        expected.PaintRect(-1, 0.5f, -0.5f, 1, k_yellow);
+        ExpectTarget("a clear after a draw covers it, and the draw after the clear stays", *target, expected);
+    }
+
+    // A brush that leaves a binding unset, and a wireframe brush: both draws are skipped, and the clear stays.
+    {
+        Canvas::RenderTarget* target = NewTarget(false, "skipped target");
+        auto* unset = new Canvas::Brush(plain, "texture and storage unset");
+        CheckCode(unset->SetShader(*g_shader), ErrorCode::Success, "SetShader on a brush");
+        CheckCode(unset->Set(Baked::k_constants, Constants(k_red)), ErrorCode::Success, "setting the constants alone");
+        Canvas::Brush* wireframe = NewBrush(plain, "wireframe", Constants(k_green));
+        wireframe->SetFillMode(Canvas::FillMode::Wireframe);
+        list.SetRenderTarget(*target);
+        list.Clear(ToFloat(k_gray));
+        list.Draw(*fullscreen, *unset);
+        list.Draw(*fullscreen, *wireframe);
+        list.Execute();
+        ExpectTarget("draws with an unset binding or in wireframe are skipped", *target, Image(k_size, k_size, k_gray));
+
+        CheckCode(unset->Set(Rndr::UniformSlot<Baked::DrawConstants>{0, 1}, Constants(k_red)), ErrorCode::InvalidArgument,
+                  "a uniform slot on the storage buffer's binding");
+        CheckCode(unset->Set(Rndr::UniformSlot<Baked::DrawConstants>{0, 9}, Constants(k_red)), ErrorCode::InvalidArgument,
+                  "a uniform slot on a binding the shader does not have");
+        CheckCode(unset->Set(Baked::k_instance_colors, *g_instance_colors), ErrorCode::Success, "the storage buffer on its slot");
+        auto uniform_buffer = Canvas::Buffer::Create(Canvas::BufferUsage::Uniform, 48);
+        CheckCode(unset->Set(Baked::k_instance_colors, uniform_buffer.GetValue()), ErrorCode::InvalidArgument,
+                  "a uniform buffer on the storage slot");
+        Canvas::TextureDesc cube_desc = MakeTextureDesc(2, 2, Canvas::Format::RGBA8);
+        cube_desc.type = Canvas::TextureType::CubeMap;
+        auto cube = Canvas::Texture::Create(cube_desc);
+        CheckCode(unset->Set(Baked::k_albedo, cube.GetValue()), ErrorCode::InvalidArgument, "a cube map on a Sampler2D");
+        Canvas::Brush no_shader;
+        CheckCode(no_shader.Set(Baked::k_constants, Constants(k_red)), ErrorCode::InvalidArgument, "setting a slot on a brush with no shader");
+    }
+
+    // The canvas: an sRGB context stores what it is given sRGB-encoded.
+    {
+        list.SetRenderTarget(*g_context);
+        list.Clear(ToFloat(k_gray));
+        list.Draw(*triangle, *NewBrush(plain, "on the canvas", Constants(k_red)));
+        list.Execute();
+        const Rndr::Vector2i size = g_window->GetSize();
+        const Rgba8 gray_srgb{ToSrgb8(k_gray.r), ToSrgb8(k_gray.g), ToSrgb8(k_gray.b), 255};
+        Image expected(size.x, size.y, gray_srgb);
+        expected.PaintTriangle(k_tri_a, k_tri_b, k_tri_c, k_red);
+        ExpectCanvas("the canvas, through its sRGB view, at the window's size", *g_context, expected, 1);
+    }
+    PopScope(device, "the draw cases");
+}
+
 }  // namespace
 
 int main()
@@ -759,6 +1353,7 @@ int main()
         TextureCases();
         RenderTargetCases();
         MeshCases();
+        DrawCases();
     }
     else
     {

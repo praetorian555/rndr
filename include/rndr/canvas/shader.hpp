@@ -8,6 +8,10 @@
 #include "rndr/canvas/vertex-layout.hpp"
 #include "rndr/core/shader-compiler.hpp"
 
+#if RNDR_WEB
+#include "rndr/core/baked-shader.hpp"
+#endif
+
 namespace Rndr
 {
 namespace Canvas
@@ -29,10 +33,24 @@ using ShaderParameter = Rndr::ShaderParameter;
  * [shader("compute")] annotations. Single-source factory methods auto-detect whether the source
  * is a graphics shader (exactly one vertex + one fragment entry point) or a compute shader
  * (exactly one compute entry point). Two-source factory methods are graphics-only.
+ *
+ * On the web there is no shader compiler: a shader is a BakedShader that rndr_bake generated at build time, made with
+ * FromBaked, and its parameters are reached through the slots the bake generated rather than by name.
  */
 class Shader
 {
 public:
+#if RNDR_WEB
+    /**
+     * Create a shader from a baked one: its WGSL module, a bind group layout per group from the binding table, and the
+     * pipeline layout over them, so that bind groups exist before any pipeline does. The baked shader is referenced,
+     * not copied, and must outlive the shader; the generated k_shader constants do.
+     * @return The shader, ErrorCode::InvalidArgument for a baked shader with no code or with neither a vertex and a
+     *         fragment entry point nor a compute one, ErrorCode::NoGraphicsDevice without a Canvas context, or
+     *         ErrorCode::ShaderCompilationError for vertex inputs that map to no Attrib. The reason is logged.
+     */
+    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromBaked(const BakedShader& baked, Opal::StringUtf8 debug_name = "");
+#else
     /**
      * Create a shader program from a single source file containing both vertex and fragment entry
      * points.
@@ -81,6 +99,7 @@ public:
     [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromSourcesInMemory(const Opal::StringUtf8& vertex_source,
                                                                                const Opal::StringUtf8& fragment_source,
                                                                                Opal::StringUtf8 debug_name = "");
+#endif
 
     Shader() = default;
     ~Shader();
@@ -103,6 +122,17 @@ public:
     /** @return True if this shader holds a valid GL program. */
     [[nodiscard]] bool IsValid() const;
 
+#if RNDR_WEB
+    /** @return The baked shader this one was made from, or nullptr for an invalid shader. */
+    [[nodiscard]] const BakedShader* GetBaked() const;
+
+    [[nodiscard]] WGPUShaderModule GetNativeModule() const;
+    [[nodiscard]] WGPUPipelineLayout GetNativePipelineLayout() const;
+
+    /** Bind groups 0 to GetBindGroupCount() - 1 each have a layout, empty for a group no binding uses. */
+    [[nodiscard]] u32 GetBindGroupCount() const;
+    [[nodiscard]] WGPUBindGroupLayout GetNativeBindGroupLayout(u32 group) const;
+#else
     /** @return The underlying OpenGL program handle. */
     [[nodiscard]] u32 GetNativeHandle() const;
 
@@ -119,6 +149,7 @@ public:
      * @return Pointer to the parameter, or nullptr if not found.
      */
     [[nodiscard]] const ShaderParameter* FindParameter(const Opal::StringUtf8& name) const;
+#endif
 
     /** @return Vertex layout inferred from shader reflection. Empty for compute shaders. */
     [[nodiscard]] const VertexLayout& GetVertexLayout() const;
@@ -127,6 +158,13 @@ public:
     [[nodiscard]] const NumThreads& GetNumThreads() const;
 
 private:
+#if RNDR_WEB
+    const BakedShader* m_baked = nullptr;
+    WebShaderModule m_module;
+    Opal::DynamicArray<WebBindGroupLayout> m_bind_group_layouts;
+    WebPipelineLayout m_pipeline_layout;
+    Opal::StringUtf8 m_debug_name;
+#else
     /** OpenGL program handle. 0 means invalid. */
     u32 m_program = 0;
 
@@ -143,6 +181,7 @@ private:
 
     /** Merged reflection data from all stages. See ShaderParameter for layout conventions. */
     Opal::DynamicArray<ShaderParameter> m_parameters;
+#endif
 
     /** Vertex input layout inferred from reflection. Empty for compute shaders. */
     VertexLayout m_vertex_layout;

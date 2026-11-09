@@ -1,6 +1,10 @@
 #include "rndr/canvas/draw-list.hpp"
 
+// Recording is the same on both backends. Executing, blits and timestamps are OpenGL's here, and the web's in
+// web/draw-list.cpp.
+#if !RNDR_WEB
 #include "glad/glad.h"
+#endif
 
 #include "rndr/canvas/brush.hpp"
 #include "rndr/canvas/context.hpp"
@@ -111,6 +115,7 @@ void Rndr::Canvas::DrawList::Dispatch(Brush& brush, u32 group_count_x, u32 group
     m_commands.EmplaceBack(cmd);
 }
 
+#if !RNDR_WEB
 void Rndr::Canvas::DrawList::Blit(const Texture& source, const RenderTarget& destination, TextureFilter filter)
 {
     BlitTexture(source, 0, 0, source.GetDesc().width, source.GetDesc().height, destination.GetNativeHandle(), 0, 0,
@@ -211,6 +216,7 @@ void Rndr::Canvas::DrawList::WriteTimestamp(TimestampQuery& query)
     cmd.query = &query;
     m_commands.PushBack(std::move(cmd));
 }
+#endif
 
 void Rndr::Canvas::DrawList::BeginEvent(const char* event_name)
 {
@@ -222,6 +228,7 @@ void Rndr::Canvas::DrawList::EndEvent(const char* event_name)
     m_commands.EmplaceBack<Impl::EndEventCommand>({event_name});
 }
 
+#if !RNDR_WEB
 void Rndr::Canvas::DrawList::Execute()
 {
     RNDR_CPU_EVENT_SCOPED("Canvas::DrawList::Execute");
@@ -347,3 +354,4 @@ void Rndr::Canvas::DrawList::Execute()
 
     m_commands.Clear();
 }
+#endif

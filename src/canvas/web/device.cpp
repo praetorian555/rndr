@@ -10,6 +10,15 @@ namespace
 WGPUDevice g_device = nullptr;
 WGPUQueue g_queue = nullptr;
 
+struct CachedPipeline
+{
+    Rndr::Canvas::Web::PipelineKey key;
+    Rndr::Canvas::WebRenderPipeline pipeline;
+};
+
+// The context's pipeline cache. There is one context, so it lives with the device it was made on.
+Opal::DynamicArray<CachedPipeline> g_pipelines;
+
 constexpr Rndr::u64 k_copy_row_alignment = 256;
 
 /** A copy on its way back: the buffer it lands in and how to unpack it. Lives until the map callback has run. */
@@ -74,8 +83,45 @@ void Submit(Readback* readback, const RecordCopy& record)
 
 void Rndr::Canvas::Web::SetDevice(WGPUDevice device, WGPUQueue queue)
 {
+    if (device == nullptr)
+    {
+        g_pipelines.Clear();
+    }
     g_device = device;
     g_queue = queue;
+}
+
+WGPURenderPipeline Rndr::Canvas::Web::FindPipeline(const PipelineKey& key)
+{
+    for (const CachedPipeline& cached : g_pipelines)
+    {
+        if (std::memcmp(&cached.key, &key, sizeof(PipelineKey)) == 0)
+        {
+            return cached.pipeline.Get();
+        }
+    }
+    return nullptr;
+}
+
+void Rndr::Canvas::Web::AddPipeline(const PipelineKey& key, WebRenderPipeline pipeline)
+{
+    CachedPipeline cached;
+    std::memcpy(&cached.key, &key, sizeof(PipelineKey));
+    cached.pipeline = std::move(pipeline);
+    g_pipelines.PushBack(std::move(cached));
+}
+
+void Rndr::Canvas::Web::ForgetPipelines(WGPUShaderModule module)
+{
+    Opal::DynamicArray<CachedPipeline> kept;
+    for (CachedPipeline& cached : g_pipelines)
+    {
+        if (cached.key.module != module)
+        {
+            kept.PushBack(std::move(cached));
+        }
+    }
+    g_pipelines = std::move(kept);
 }
 
 WGPUDevice Rndr::Canvas::Web::GetDevice()

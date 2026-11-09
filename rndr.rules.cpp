@@ -90,11 +90,12 @@ BUILDER_MODULE(Rndr, m, t)
     if (canvas)
     {
         // Shared by both: the render target and the mesh branch on RNDR_WEB, and the rest has nothing to branch on.
-        m.sources.Add("src/canvas", {"render-target.cpp", "vertex-layout.cpp", "mesh.cpp", "texture-file.cpp", "bitmap.cpp"});
+        m.sources.Add("src/canvas", {"render-target.cpp", "vertex-layout.cpp", "mesh.cpp", "texture-file.cpp", "bitmap.cpp", "draw-list.cpp"});
         if (web)
         {
-            // WebGPU, so far the resources; the shaders, brushes, draw lists and renderers follow.
-            m.sources.Add("src/canvas/web", {"device.cpp", "context.cpp", "buffer.cpp", "texture.cpp"});
+            // WebGPU, so far up to the draw list; blits, compute and the renderers follow.
+            m.sources.Add("src/canvas/web",
+                          {"device.cpp", "context.cpp", "buffer.cpp", "texture.cpp", "shader.cpp", "brush.cpp", "draw-list.cpp"});
             // Public: the Canvas headers include webgpu.h on the web, and every program that links Rndr needs the port.
             m.public_compile_flags.push_back("--use-port=emdawnwebgpu");
             // pre.js gets the device before main, holding main back with a run dependency, which the link otherwise
@@ -104,8 +105,7 @@ BUILDER_MODULE(Rndr, m, t)
         }
         else
         {
-            m.sources.Add("src/canvas", {"context.cpp", "buffer.cpp", "texture.cpp", "shader.cpp", "brush.cpp", "draw-list.cpp",
-                                         "timestamp-query.cpp", "shape-renderer.cpp", "bitmap-text-renderer.cpp", "cubemap-renderer.cpp",
+            m.sources.Add("src/canvas", {"context.cpp", "buffer.cpp", "texture.cpp", "shader.cpp", "brush.cpp", "timestamp-query.cpp", "shape-renderer.cpp", "bitmap-text-renderer.cpp", "cubemap-renderer.cpp",
                                          "pbr-renderer.cpp", "grid-renderer.cpp"});
             m.libs.push_back("opengl32.lib");
         }
@@ -394,11 +394,13 @@ BUILDER_MODULE(WebBakeTest, m, t)
     m.link_flags = {"--use-port=emdawnwebgpu"};
 }
 
-// The web Canvas against values worked out on the CPU, on a real GPU. Rndr brings the WebGPU port.
+// The web Canvas against values worked out on the CPU, on a real GPU. Rndr brings the WebGPU port, and the cases draw
+// with a shader of their own, baked as the built-in ones are.
 BUILDER_MODULE(WebCanvasTest, m, t)
 {
     m.sources.Add("test/web/web-canvas-test.cpp");
     m.private_deps = {"Rndr"};
+    BakeShader(m, "test/shaders/web-canvas-test.slang", "Rndr::Test::Baked::WebCanvasTest");
 }
 
 BUILDER_MODULE(WebPlatformTest, m, t)

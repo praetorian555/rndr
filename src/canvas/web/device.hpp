@@ -7,7 +7,9 @@
 
 #include "opal/container/string.h"
 
+#include "rndr/canvas/brush.hpp"
 #include "rndr/canvas/check.hpp"
+#include "rndr/canvas/format.hpp"
 #include "rndr/canvas/web.hpp"
 #include "rndr/error-codes.hpp"
 #include "rndr/types.hpp"
@@ -73,5 +75,41 @@ struct TextureRegion
  * a copy into a buffer to 256 bytes, so the padding is stripped on the way out.
  */
 void ReadTextureAsync(const TextureRegion& region, ReadCallback callback);
+
+constexpr u32 k_max_vertex_attributes = 8;
+constexpr u32 k_max_color_targets = 4;
+
+/**
+ * Everything a render pipeline is made from: the shader, the fields of BrushDesc a pipeline holds, the mesh's vertex
+ * layout, and the target's formats and sample count. Compared byte for byte, so it is zeroed before it is filled.
+ */
+struct PipelineKey
+{
+    WGPUShaderModule module = nullptr;
+    BlendMode blend_mode = BlendMode::None;
+    bool depth_test = false;
+    bool depth_write = false;
+    CompareFunc depth_compare = CompareFunc::Less;
+    CullMode cull_mode = CullMode::None;
+    WindingOrder winding_order = WindingOrder::CCW;
+    f32 depth_bias_factor = 0.0f;
+    f32 depth_bias_units = 0.0f;
+    u32 vertex_stride = 0;
+    u32 attribute_count = 0;
+    Format attributes[k_max_vertex_attributes] = {};
+    u32 color_count = 0;
+    WGPUTextureFormat color_formats[k_max_color_targets] = {};
+    WGPUTextureFormat depth_format = WGPUTextureFormat_Undefined;
+    u32 sample_count = 1;
+};
+
+/** The pipeline the live context's cache holds for @p key, or null. */
+[[nodiscard]] WGPURenderPipeline FindPipeline(const PipelineKey& key);
+
+/** Keep @p pipeline for @p key until the context is destroyed or the shader is. */
+void AddPipeline(const PipelineKey& key, WebRenderPipeline pipeline);
+
+/** Drop every pipeline made from @p module, which is about to be released. */
+void ForgetPipelines(WGPUShaderModule module);
 
 }  // namespace Rndr::Canvas::Web

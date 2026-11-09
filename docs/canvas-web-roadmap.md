@@ -918,6 +918,79 @@ Steps:
 
    A mutation that leaves the uniform buffer unwritten, and one that leaves the bind group stale after a texture
    changes, must each fail a case.
+
+   **Done, 2026-11-09.**
+   - **Shader.** `src/canvas/web/shader.cpp`. `FromBaked` makes:
+     - the WGSL module;
+     - a bind group layout per group, entry for entry from the binding table, with the stages of step 2 as
+       visibility;
+     - the pipeline layout over them.
+
+     The vertex layout comes from `vertex_inputs`, mapped by name to an `Attrib` as the desktop maps reflection. The
+     baked shader is referenced and must outlive the shader, which the generated constants do. `FromSource`,
+     `GetParameters` and `FindParameter` do not exist on the web. A shader that is destroyed drops its pipelines from
+     the cache, so that a later module at the same address cannot find them.
+   - **Brush.** `src/canvas/web/brush.cpp`. `Set` takes a uniform, storage, texture or sampler slot, and checks that
+     the slot's binding has that kind in the shader:
+     - a uniform must be the size of the binding's struct;
+     - a storage buffer must have `BufferUsage::Storage` and hold at least one element;
+     - a texture must fit the binding's shape.
+
+     A sampler is the texture's own, made from its desc in step 3, so the brush makes none.
+     - Uniform buffers start zeroed, as unset uniforms read on the desktop. They are written at `Execute` when they
+       changed.
+     - A bind group is made again when any buffer, view or sampler it was made from is another one. Comparing
+       handles also catches a texture that was replaced without a new `Set`.
+     - The string setters, `Apply`, `UploadUniforms` and the uniform slot structs are desktop only.
+     - `PrepareBindGroups` and `GetNativeBindGroup` are public on the web, for the draw list.
+   - **The pipeline cache** lives with the device in `device.cpp` rather than as a `Context` member. Its key is
+     compared byte for byte.
+   - **`draw-list.cpp`** is shared for recording. `Execute`, `Blit` and `WriteTimestamp` are in
+     `src/canvas/web/draw-list.cpp` on the web. There, until step 5, `Blit` and `Dispatch` log that they do not exist
+     yet, and `WriteTimestamp` is refused.
+   - **`Execute`** records one encoder and submits it once.
+     - `SetRenderTarget` ends the pass and resets the viewport to the whole target. The desktop keeps the last
+       viewport for a render target.
+     - A clear ends any open pass and becomes the next pass's load operation. A clear with no draw after it gets a
+       pass of its own.
+     - `BeginEvent` and `EndEvent` end the pass and push and pop a debug group on the encoder.
+     - The viewport and the brush's scissor are taken from the lower-left corner, as on the desktop, and turned
+       into WebGPU's top-left ones.
+     - A viewport outside the target is logged, and draws are skipped until the next one, since WebGPU refuses it.
+       The scissor is cut to the target.
+     - Depth with the test off neither tests nor writes, as in OpenGL.
+     - The canvas is drawn through an sRGB view for `SRGBA8`, with the context's depth texture. The canvas is now
+       also configured with `CopySrc`, so that a page can read it back.
+   - **Skipped and logged:**
+     - a draw with an unset storage, texture or sampler binding;
+     - a draw in `FillMode::Wireframe`, which `SetFillMode` already logs.
+   - **`web_canvas_test` grew to 157 checks** and passes in Debug at 1x and 2x and in Release. The cases draw with
+     `test/shaders/web-canvas-test.slang`, which `WebCanvasTest` bakes. Each expected image is worked out from where
+     pixel centers fall, and no edge passes through a center. The cases:
+     - an indexed triangle in a uniform color;
+     - three instances, each colored from a storage buffer;
+     - a 2x2 texture sampled over the target, then another texture set on the same brush;
+     - the four blend modes, a column each under a scissor, within 1;
+     - depth that passes on one half and fails on the other, and a draw that tests without writing, with the depth
+       read back;
+     - the four cull and winding combinations;
+     - a viewport and a scissor from the lower left;
+     - a clear after a draw;
+     - an unset binding and a wireframe brush, both skipped;
+     - the `SRGBA8` canvas read back, within 1 of the sRGB encoding;
+     - the slot refusals.
+
+     WebGPU's front face agrees with OpenGL's, counter-clockwise in NDC with y up.
+   - **Six mutations fail it:**
+     - the uniform buffer never written;
+     - the bind group kept after the texture changes;
+     - the viewport taken from the top;
+     - a clear joining the open pass;
+     - depth written by a test-only brush;
+     - the winding turned round.
+
+     The first two are the two this step asked for.
+   - `web_platform_test` and `web_bake_test` still pass, and so do the desktop suites in builder and CMake.
 5. **Blits, mips and compute.**
    - `Blit` in all its overloads, with both filters, the canvas as destination included;
    - mip generation, compared level by level with a box filter on the CPU;

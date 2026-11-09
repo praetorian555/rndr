@@ -4,9 +4,16 @@
 #include "opal/container/string.h"
 
 #include "rndr/canvas/buffer.hpp"
+#include "rndr/definitions.hpp"
 #include "rndr/types.hpp"
 
+#if RNDR_WEB
+#include "rndr/canvas/web.hpp"
+#include "rndr/core/baked-shader.hpp"
+#endif
+
 #include <cstring>
+#include <type_traits>
 
 namespace Rndr
 {
@@ -114,6 +121,7 @@ struct BrushDesc
     i32 scissor_height = 0;
 };
 
+#if !RNDR_WEB
 /** A named uniform value stored as raw bytes. */
 struct UniformBinding
 {
@@ -160,6 +168,7 @@ struct UniformBufferSlot
     /** True if cpu_data has been modified since the last UploadUniforms() call. */
     bool dirty = false;
 };
+#endif
 
 /**
  * Collects all rendering state: shader, blend mode, depth test, etc. Named after the Canvas
@@ -182,6 +191,16 @@ struct UniformBufferSlot
  *
  * Textures and storage buffers are bound by name and stored as non-owning pointers — the user is
  * responsible for keeping those resources alive.
+ *
+ * ## On the web
+ *
+ * The shader comes from Shader::FromBaked, and the brush binds through the slots the bake generated instead of by
+ * name: Set(UniformSlot<T>, const T&) writes a whole uniform struct, Set(StorageSlot<T>, const Buffer&) binds a
+ * storage buffer, and Set(TextureSlot, const Texture&) binds a texture and, for a Sampler2D or SamplerCube, the
+ * texture's own sampler. The brush owns a uniform buffer for each uniform binding, zeroed until set, and a bind group
+ * for each group. Values are still read when the draw list executes, not when the draw is recorded. A draw whose brush
+ * leaves a storage buffer, texture or sampler binding unset is skipped and logged, since WebGPU would refuse the whole
+ * render pass. FillMode::Wireframe has no WebGPU equivalent: a draw with it is skipped and logged.
  */
 class Brush
 {
@@ -275,6 +294,51 @@ public:
     /** @return Current pipeline state descriptor. */
     [[nodiscard]] const BrushDesc& GetDesc() const;
 
+#if RNDR_WEB
+    /**
+     * Write the whole uniform struct at @p slot, to be uploaded when a draw list executes.
+     * @return ErrorCode::Success, or ErrorCode::InvalidArgument when no shader is set or the slot is not a uniform
+     *         buffer of the shader's of T's size.
+     */
+    template <typename T>
+    [[nodiscard]] ErrorCode Set(UniformSlot<T> slot, const T& value)
+    {
+        static_assert(std::is_trivially_copyable_v<T>, "Uniform value must be trivially copyable!");
+        return SetUniformBytes(slot.group, slot.binding, &value, sizeof(T));
+    }
+
+    /**
+     * Bind a storage buffer, which must outlive the brush's draws.
+     * @return ErrorCode::Success, or ErrorCode::InvalidArgument when no shader is set, the slot is not a storage
+     *         buffer of the shader's, or the buffer is invalid, not a storage buffer, or smaller than one element.
+     */
+    template <typename T>
+    [[nodiscard]] ErrorCode Set(StorageSlot<T> slot, const Buffer& buffer)
+    {
+        return SetStorageBuffer(slot.group, slot.binding, buffer, sizeof(T));
+    }
+
+    /**
+     * Bind a texture, and for a Sampler2D or SamplerCube the sampler its desc describes. It must outlive the brush's
+     * draws.
+     * @return ErrorCode::Success, or ErrorCode::InvalidArgument when no shader is set, the slot is not a texture of
+     *         the shader's, or the texture is invalid, multi-sample, or of another shape than the slot.
+     */
+    [[nodiscard]] ErrorCode Set(TextureSlot slot, const Texture& texture);
+
+    /** Bind the sampler @p texture's desc describes to a sampler the shader declares alone. Reports as Set(TextureSlot). */
+    [[nodiscard]] ErrorCode Set(SamplerSlot slot, const Texture& texture);
+
+    /**
+     * What the draw list calls before a draw: upload the uniforms that changed, and make again each bind group whose
+     * buffers, views or samplers changed.
+     * @return ErrorCode::Success, or ErrorCode::InvalidArgument with the unset binding logged.
+     */
+    [[nodiscard]] ErrorCode PrepareBindGroups();
+
+    /** The bind group PrepareBindGroups made for @p group, or null. */
+    [[nodiscard]] WGPUBindGroup GetNativeBindGroup(u32 group) const;
+#else
     /**
      * Bind a texture by name. The name must match a texture parameter declared in the shader.
      * @param name Binding name as declared in the shader.
@@ -348,6 +412,7 @@ public:
 
     /** @return All uniform buffer slots created from shader reflection. */
     [[nodiscard]] const Opal::DynamicArray<UniformBufferSlot>& GetUniformBufferSlots() const;
+#endif
 
     /** @return Debug name of this brush. */
     [[nodiscard]] const Opal::StringUtf8& GetDebugName() const;
@@ -356,6 +421,41 @@ public:
     [[nodiscard]] bool IsValid() const;
 
 private:
+#if RNDR_WEB
+    /** What is bound at one entry of the shader's binding table, kept at the same index. */
+    struct WebBinding
+    {
+        /** A storage buffer the caller owns. */
+        const Buffer* buffer = nullptr;
+
+        /** A texture the caller owns, or the texture whose sampler a sampler binding takes. */
+        const Texture* texture = nullptr;
+
+        /** The brush's own buffer of a uniform binding, and what is written into it next. */
+        Buffer uniform;
+        Opal::DynamicArray<u8> staging;
+        bool dirty = false;
+    };
+
+    /** A bind group, and the WebGPU objects it was made from, which decide when it is made again. */
+    struct WebGroup
+    {
+        WebBindGroup bind_group;
+        Opal::DynamicArray<const void*> made_from;
+    };
+
+    /** The index in the shader's binding table of @p group and @p binding, or -1 with the error logged. */
+    [[nodiscard]] i64 FindBinding(u32 group, u32 binding, const char* what) const;
+    [[nodiscard]] ErrorCode SetUniformBytes(u32 group, u32 binding, const void* data, u64 size);
+    [[nodiscard]] ErrorCode SetStorageBuffer(u32 group, u32 binding, const Buffer& buffer, u64 element_size);
+    [[nodiscard]] ErrorCode SetTextureBinding(u32 group, u32 binding, const Texture& texture, bool as_sampler);
+
+    Opal::StringUtf8 m_debug_name;
+    const Shader* m_shader = nullptr;
+    BrushDesc m_desc;
+    Opal::DynamicArray<WebBinding> m_web_bindings;
+    Opal::DynamicArray<WebGroup> m_web_groups;
+#else
     /** Non-template core of SetUniform. Routes data to the matching UBO slot or fallback list. */
     [[nodiscard]] ErrorCode SetUniformRaw(const char* name, const void* data, u64 size);
 
@@ -374,8 +474,10 @@ private:
     Opal::DynamicArray<TextureBinding> m_textures;
     Opal::DynamicArray<BufferBinding> m_buffers;
     Opal::DynamicArray<UniformBufferSlot> m_uniform_buffer_slots;
+#endif
 };
 
+#if !RNDR_WEB
 template<typename T>
 Rndr::ErrorCode Brush::SetUniform(const char* name, const T& value)
 {
@@ -389,6 +491,7 @@ Rndr::ErrorCode Brush::SetUniform(const char* name, i32 index, const T& value)
     static_assert(std::is_trivially_copyable_v<T>, "Uniform value must be trivially copyable!");
     return SetUniformRaw(name, index, &value, sizeof(T));
 }
+#endif
 
 }  // namespace Canvas
 }  // namespace Rndr

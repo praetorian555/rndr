@@ -190,7 +190,8 @@ Rndr::ErrorCode Rndr::Canvas::Context::ConfigureSurface()
     WGPUSurfaceConfiguration config = WGPU_SURFACE_CONFIGURATION_INIT;
     config.device = m_device.Get();
     config.format = WGPUTextureFormat_RGBA8Unorm;
-    config.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopyDst;
+    // Copied to for a blit into the canvas, and copied from to read what was drawn.
+    config.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopyDst | WGPUTextureUsage_CopySrc;
     config.width = static_cast<u32>(m_width);
     config.height = static_cast<u32>(m_height);
     config.alphaMode = WGPUCompositeAlphaMode_Opaque;
