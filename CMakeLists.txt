@@ -136,7 +136,8 @@ if (${RNDR_BUILD_TESTS})
                 test/canvas/mesh-test.cpp
                 test/canvas/brush-test.cpp
                 test/canvas/bitmap-test.cpp
-                test/canvas/timestamp-query-test.cpp)
+                test/canvas/timestamp-query-test.cpp
+                test/canvas/renderer-test.cpp)
     endif ()
     if ((${RNDR_CANVAS} OR ${RNDR_FORGE}) AND RNDR_SHADER_COMPILER)
         list(APPEND RNDR_TEST_FILES test/shader-compiler-test.cpp test/shader-bake-test.cpp)

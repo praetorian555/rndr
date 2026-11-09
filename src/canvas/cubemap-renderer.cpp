@@ -1,40 +1,9 @@
 #include "../../include/rndr/canvas/renderers/cubemap-renderer.hpp"
 
+#include "opal/paths.h"
+
 #include "rndr/canvas/context.hpp"
 #include "rndr/canvas/gl-result.hpp"
-
-static const Opal::StringUtf8 k_shader_source = R"(
-struct VertexInput
-{
-    float2 position : POSITION;
-};
-
-struct VertexOutput
-{
-    float4 position : SV_POSITION;
-    float3 direction : TEXCOORD;
-};
-
-uniform float4x4 inverse_vp;
-
-[shader("vertex")]
-VertexOutput VertexMain(VertexInput in)
-{
-    VertexOutput out;
-    out.position = float4(in.position, 0.999, 1);
-    float4 world_pos = mul(inverse_vp, float4(in.position, 1, 1));
-    out.direction = world_pos.xyz / world_pos.w;
-    return out;
-}
-
-uniform SamplerCube cubemap;
-
-[shader("fragment")]
-float4 FragmentMain(VertexOutput in)
-{
-    return cubemap.Sample(normalize(in.direction));
-}
-)";
 
 Opal::Expected<Rndr::Canvas::CubemapRenderer, Rndr::ErrorCode> Rndr::Canvas::CubemapRenderer::Create(Opal::Ref<Context> context)
 {
@@ -42,7 +11,8 @@ Opal::Expected<Rndr::Canvas::CubemapRenderer, Rndr::ErrorCode> Rndr::Canvas::Cub
     CubemapRenderer renderer;
     renderer.m_context = std::move(context);
 
-    auto shader_result = Shader::FromSourceInMemory(k_shader_source, "Cube Map Renderer");
+    const Opal::StringUtf8 shader_path = Opal::Paths::Combine(RNDR_CORE_ASSETS_DIR, "shaders", "canvas-cubemap.slang").GetValue();
+    auto shader_result = Shader::FromSource(shader_path, "Cube Map Renderer");
     RNDR_CANVAS_CHECK_EXPECTED(shader_result.GetErrorOr(ErrorCode::Success), ResultType);
     renderer.m_shader = std::move(shader_result).GetValue();
 

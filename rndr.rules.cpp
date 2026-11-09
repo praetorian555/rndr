@@ -130,6 +130,12 @@ BUILDER_MODULE(Rndr, m, t)
     else if (t.platform.Is(Platform::Web))
     {
         m.sources.Add("src/platform", {"web-application.cpp", "web-window.cpp"});
+        // The built-in shaders, baked for the web Canvas, which has no shader compiler. Nothing reads them yet.
+        BakeShader(m, "assets/shaders/bitmap-text-render.slang", "Rndr::Canvas::Baked::BitmapTextRender");
+        BakeShader(m, "assets/shaders/canvas-pbr.slang", "Rndr::Canvas::Baked::CanvasPbr");
+        BakeShader(m, "assets/shaders/canvas-grid.slang", "Rndr::Canvas::Baked::CanvasGrid");
+        BakeShader(m, "assets/shaders/canvas-shape.slang", "Rndr::Canvas::Baked::CanvasShape");
+        BakeShader(m, "assets/shaders/canvas-cubemap.slang", "Rndr::Canvas::Baked::CanvasCubemap");
     }
     else if (t.platform.Is(Platform::Android))
     {
@@ -191,7 +197,7 @@ BUILDER_MODULE(Rndr, m, t)
     {
         m.test_sources.Add("test/canvas", {"context-test.cpp", "buffer-test.cpp", "texture-test.cpp", "render-target-test.cpp",
                                            "shader-test.cpp", "mesh-test.cpp", "brush-test.cpp", "bitmap-test.cpp",
-                                           "timestamp-query-test.cpp"});
+                                           "timestamp-query-test.cpp", "renderer-test.cpp"});
     }
     if ((canvas || forge) && shader_compiler)
     {

@@ -593,6 +593,20 @@ Steps:
    - Nothing reads the result yet. The web Canvas does, in the second half of step 5.
    - Checked by a web build that compiles all five generated headers, and by `[canvas]` on the desktop with the moved
      shaders.
+
+   **Done, 2026-11-09.**
+   - **The moved shaders.** `canvas-grid.slang`, `canvas-shape.slang` and `canvas-cubemap.slang` hold the text that was
+     inline, unchanged apart from a comment line at the top.
+   - **The bakes.** `Rndr` bakes the five shaders on the web into `Rndr::Canvas::Baked::BitmapTextRender`,
+     `CanvasPbr`, `CanvasGrid`, `CanvasShape` and `CanvasCubemap`. The bake refused nothing, so none of them changed.
+     The PBR shader's `InstanceData` comes out at 192 bytes with `material_flags` at 188, matching the struct
+     `pbr-renderer.hpp` declares by hand.
+   - **The web build** runs the five steps and compiles every generated source, and with it its header and
+     `static_assert`s.
+   - **A new test.** No case created the grid, shape or cube map renderer before, only the samples did. A new
+     `[canvas]` case creates those three and the PBR renderer, and fails if any of their shader files is missing. Each
+     of the four was taken away in turn to prove it.
+   - **Suites.** The full suites pass under builder and CMake.
 6. **Layouts on a GPU.**
    - A `web_bake_test` page fills `bake-test.slang`'s uniform and storage buffers from the generated structs, and
      fills its texture slot with a 1x1 texture of a known color.

@@ -1,39 +1,10 @@
 #include "../../include/rndr/canvas/renderers/shape-renderer.hpp"
 
+#include "opal/paths.h"
+
 #include "rndr/canvas/context.hpp"
 #include "rndr/canvas/gl-result.hpp"
 #include "rndr/projections.hpp"
-
-static const Opal::StringUtf8 k_shader_source = R"(
-struct VertexInput
-{
-    float2 position : POSITION;
-    float4 color : COLOR;
-};
-
-struct VertexOutput
-{
-    float4 position : SV_POSITION;
-    float4 color : COLOR;
-};
-
-uniform float4x4 mvp;
-
-[shader("vertex")]
-VertexOutput VertexMain(VertexInput in)
-{
-    VertexOutput out;
-    out.position = mul(mvp, float4(in.position, 0, 1));
-    out.color = in.color;
-    return out;
-}
-
-[shader("fragment")]
-float4 FragmentMain(VertexOutput in)
-{
-    return in.color;
-}
-)";
 
 Opal::Expected<Rndr::Canvas::ShapeRenderer, Rndr::ErrorCode> Rndr::Canvas::ShapeRenderer::Create(Opal::Ref<Context> context)
 {
@@ -41,7 +12,8 @@ Opal::Expected<Rndr::Canvas::ShapeRenderer, Rndr::ErrorCode> Rndr::Canvas::Shape
     ShapeRenderer renderer;
     renderer.m_context = std::move(context);
 
-    auto shader_result = Shader::FromSourceInMemory(k_shader_source, "Shape Renderer");
+    const Opal::StringUtf8 shader_path = Opal::Paths::Combine(RNDR_CORE_ASSETS_DIR, "shaders", "canvas-shape.slang").GetValue();
+    auto shader_result = Shader::FromSource(shader_path, "Shape Renderer");
     RNDR_CANVAS_CHECK_EXPECTED(shader_result.GetErrorOr(ErrorCode::Success), ResultType);
     renderer.m_shader = std::move(shader_result).GetValue();
 
