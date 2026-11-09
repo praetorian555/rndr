@@ -243,7 +243,8 @@ assets can be converted on the host.
    proposed: no Asyncify, no JSPI, and `main` returned at once. Not covered: Firefox, a software adapter, and rndr's
    pinned Slang, since this ran on the Vulkan SDK's `slangc`.
 4. `Application`, window and input on the web. See the section below.
-5. The bake tool, then the renderers on top of it with the `Brush` rework. See [Bake tool](#bake-tool) below.
+5. The bake tool, then the renderers on top of it with the `Brush` rework. See [Bake tool](#bake-tool) and
+   [Web Canvas](#web-canvas) below.
 6. Tests in a headless browser.
 7. Delete OpenGL, WGL and `glad`, and flip the build defaults.
 
@@ -347,7 +348,7 @@ Steps:
 
 First half of step 5 of the order, planned against `canvas-web` at `38adb81e` on 2026-11-08. Hard part 1 says what it
 generates and why. This section says how it is built, in what order and how each step is checked. The renderers and the
-`Brush` rework, the second half of step 5, come after it and get a section of their own.
+`Brush` rework, the second half of step 5, come after it in [Web Canvas](#web-canvas).
 
 **Done when** `builder build --platform=web` bakes the five built-in shaders into a header and a source each, with
 every struct layout checked by `static_assert`. An edit to a `.slang` file, or to a file it imports, reruns only that
@@ -651,6 +652,172 @@ Steps:
 
 Not covered: a macOS host, since `builder.json` pins no Slang archive for it, and SPIR-V for Forge, which the format
 enum leaves room for.
+
+---
+
+## Web Canvas
+
+Second half of step 5 of the order, planned against `canvas-web` at `08b728e4` on 2026-11-09. The bake tool above
+gives every built-in shader a `BakedShader` and typed slots. This section puts Canvas on WebGPU on top of them: the
+resource classes, `Brush`, `DrawList` and the five renderers.
+
+**Done when** the web build of `Rndr` includes Canvas, and the shape, grid, bitmap text, cube map and PBR renderers each
+draw in a browser on a real GPU. A readback compared with values worked out on the CPU checks each one. The Canvas
+API differs from the desktop's only where this section lists it. The desktop is unchanged, and `[canvas]` still passes
+there.
+
+What is there to build on:
+
+- **`web_bake_test` already does the hard part once, by hand.** It builds a bind group layout entry by entry from
+  `k_shader.bindings`, binds through the slots, takes entry points from `FindBakedEntryPoint` and reads a storage buffer
+  back. Its device setup is `web_window_sample`'s: adapter and device in callbacks after `main` returned, with
+  `AllowSpontaneous`.
+- **The web build bakes the five shaders and reads none of them.** The rules refuse `canvas` off Windows, so no Canvas
+  source compiles for the web, and only the sample and the test pages turn on `--use-port=emdawnwebgpu`.
+- **Canvas is about 9.2k lines over OpenGL.**
+  - **No resource takes a device.** `Buffer::Create`, `Texture::Create` and the rest reach whichever GL context is
+    current, and `Context` allows one at a time through `g_context_exists`.
+  - **`Brush` binds by name.** `SetUniform("mvp", value)` writes one field, packed into uniform buffers by the
+    reflection `Shader` keeps. `SetTexture` and `SetBuffer` also take names.
+  - **`DrawList` records and replays.** It holds commands that refer to meshes and brushes, and `Execute` replays
+    them. A brush's values are therefore read at `Execute`, not when the draw is recorded.
+- **The renderers.**
+  - Shape, grid and cube map are small. Each has one brush and sets one or two uniforms.
+  - Bitmap text reads a font file and keeps a glyph atlas texture.
+  - PBR batches instances into a storage buffer per material, binds six textures with a dummy for each one missing,
+    and loads models through assimp, which the web build leaves out.
+- **`[canvas]` has 27 cases on the desktop.** They are a ready source of expected values, since they already work out
+  on the CPU what a draw should produce.
+
+Decided in this plan, open to change before step 2:
+
+- **Same headers, a second implementation.**
+  - WebGPU versions of the resource classes, `Brush` and `DrawList` live in `src/canvas/web/`, and the rules pick them
+    on the web where they pick the OpenGL files on Windows.
+  - Private members branch on `RNDR_WEB`. So do the few public differences listed below, which nothing on the desktop
+    gains.
+  - The renderers keep one source each, branching only where the shader is created, uniforms are set and the
+    projection is built. Their geometry and batching are shared.
+  - Step 7 of the order deletes the OpenGL side and the branches with it.
+- **The page hands over the device, so `Context::CreateContext` stays synchronous.** A `--pre-js` that `Rndr` links on
+  the web works as follows:
+  - it takes a run dependency in `preRun`;
+  - it requests the adapter and the device;
+  - it releases the dependency;
+  - so `main` starts with the device ready, on any page, builder's default included.
+
+  The device reaches C++ through `Module.preinitializedWebGPUDevice` and emdawnwebgpu's
+  `emscripten_webgpu_get_device`, which its header marks for removal, or through `WebGPU.importJsDevice` from an
+  `EM_JS`, which it uses for that. Without WebGPU the page says so and `CreateContext` reports `FeatureNotSupported`.
+  Step 1 checks it. If it fails, `CreateContext` takes a callback instead, and every sample waits for it as
+  `web_window_sample` does.
+- **One context, as on the desktop.** It owns the device, the queue and the surface on the window's canvas. Resources
+  reach the device through it the way they reach the current GL context today, so no `Create` gains a parameter.
+- **The canvas is configured as `rgba8unorm`**, which every browser accepts as a canvas format, rather than the
+  preferred format, which is often `bgra8unorm` and has no `Format`. `SRGBA8` configures the same with an sRGB view
+  format. The canvas has no depth, so the context keeps a depth texture of its own, sized with it.
+- **`Shader::FromBaked(const BakedShader&, debug_name)`.** It builds the shader module, an explicit bind group layout
+  per group and a pipeline layout, so bind groups exist before any pipeline does. The vertex layout comes from
+  `vertex_inputs`. On the web it is the only way to create a shader: `FromSource` and the reflection by name do not
+  exist there.
+- **`Brush` sets through slots.**
+  - `Set(UniformSlot<T>, const T&)` writes a whole struct, `Set(StorageSlot<T>, const Buffer&)` binds a buffer, and
+    `Set(TextureSlot, const Texture&)` binds the view, with a sampler made from the texture's desc for the second half.
+  - The brush owns one uniform buffer per uniform slot, written with `wgpuQueueWriteBuffer` at `Execute` when it
+    changed, and one bind group per group, rebuilt when something bound in it changed.
+  - Values are still read at `Execute`, as on the desktop.
+  - A draw with a binding never set is skipped and logged, since WebGPU would refuse the whole pass.
+  - The string setters do not exist on the web.
+- **Pipelines are cached in the context.** The key is the shader, the fields of `BrushDesc` a pipeline holds, the
+  mesh's vertex layout, and the target's formats and sample count. Viewport and scissor stay dynamic.
+- **`DrawList::Execute` records one command encoder and submits it once.**
+  - `SetRenderTarget` ends any open pass. The next draw or clear opens one, and a `Clear` before the first draw
+    becomes its load operation.
+  - A `Clear` after a draw ends the pass and starts a new one with that clear.
+  - `Dispatch` runs in a compute pass between render passes. `BeginEvent` and `EndEvent` become debug groups.
+- **Blits are render passes.** A baked fullscreen-triangle shader samples the source with the requested filter. A blit
+  between same-sized textures of one format is `copyTextureToTexture`. Mip generation for `use_mips` uses the same
+  shader, a level at a time, since WebGPU has no `generateMipmap`.
+- **Readback is asynchronous.** `Texture::ReadAsync(mip_level, callback)` copies into a buffer, padding each row to
+  256 bytes, maps it and strips the padding. `Read` reports `FeatureNotSupported` on the web.
+- **The renderers project with y up and depth 0 to 1,** which is WebGPU's clip space. The OpenGL pair maps depth to
+  -1 to 1, and the Vulkan pair turns the view upside down, so neither fits. Step 1 confirms it, and
+  `projections.hpp` gains a WebGPU pair if so.
+- **The PBR shader samples every texture unconditionally and selects by flag.** This is the WGSL uniformity fix from
+  probe step 1 of the bake. The shader file is shared, so the desktop gets the change too, and `[canvas]` covers it.
+  Missing textures are bound to the dummy already, so the extra samples cost nothing new.
+- **Refused on the web with `FeatureNotSupported`**, each logged with what to use instead:
+  - `FillMode::Wireframe`, since WebGPU has no polygon mode;
+  - `TextureWrap::Border` and `MirrorOnce`, which have no address mode;
+  - `RGB8` and `SRGB8`, which have no format;
+  - a sample count other than 1 or 4;
+  - `TimestampQuery`;
+  - a second context.
+- **One test page, grown step by step.** `web_canvas_test`, from `test/web`, is run by `run-web-platform-test.py` with
+  `--page` as `web_bake_test` is. It holds one case per behaviour: draw into a `RenderTarget`, read it back, compare
+  with the CPU. It also exits 1 when the page found no WebGPU adapter, so a run without a GPU never passes.
+  `[canvas]` itself moves into a browser in step 6 of the order, not here.
+
+Steps:
+
+1. **Probe by hand.** In a scratch page and program, settle what the later steps assume:
+   - whether a `preRun` run dependency holds `main` back until the device arrives, and which of
+     `emscripten_webgpu_get_device` and `WebGPU.importJsDevice` hands it over under wasm64;
+   - whether the canvas takes `rgba8unorm` in Chromium on this machine, with an `rgba8unorm-srgb` view;
+   - where a point drawn at NDC y = 1 lands in a texture read back, and whether `PerspectiveVulkan` renders the right
+     way up;
+   - whether the PBR fragment shader, sampled unconditionally, passes the browser's uniformity check and builds its
+     pipeline;
+   - which bindings need per-stage visibility. A writable storage buffer may not be visible to the vertex stage, so a
+     table that marks everything visible everywhere breaks any shader that writes one.
+
+   The findings go into this section, and nothing from the probe is committed.
+2. **Stages in the binding table.** `BakedBinding` gains the stages that use it, from Slang's per-entry-point
+   parameter usage, which closes the item the bake left open. Checked by `[shader-bake]` cases with a binding used by
+   one stage, by two and by none. `web_bake_test` builds its layout from the new field, with a writable storage buffer
+   seen only by the compute stage.
+3. **Context and resources.**
+   - `canvas` is allowed on the web, and `Rndr` takes the WebGPU port's flags and the `--pre-js` publicly.
+   - On WebGPU: `Context`, `Buffer`, `Texture` with `ReadAsync`, `RenderTarget`, and `Mesh` without its VAO.
+
+   Checked by the first cases of `web_canvas_test`:
+   - a buffer round trip through a copy;
+   - a texture upload read back, for each pixel format the web keeps, mip levels and layers included;
+   - a render target cleared and read back.
+4. **Shader, Brush and DrawList.** `Shader::FromBaked`, the slot setters, the pipeline cache and `Execute` with
+   viewports, scissors, clears and draws, indexed and instanced. A test shader in `test/shaders`, baked by the test
+   page's module, draws into a render target. Cases:
+   - a triangle's coverage;
+   - a uniform color, a storage buffer read per instance and a sampled texture, each at known pixels;
+   - each blend mode, depth test and write, and cull mode against a CPU result;
+   - a draw with a missing binding, which is skipped and logged.
+
+   A mutation that leaves the uniform buffer unwritten, and one that leaves the bind group stale after a texture
+   changes, must each fail a case.
+5. **Blits, mips and compute.**
+   - `Blit` in all its overloads, with both filters, the canvas as destination included;
+   - mip generation, compared level by level with a box filter on the CPU;
+   - `Dispatch` and `ComputeList`, read back from a storage buffer.
+6. **Shape and grid renderers.** The two built-in renderers without textures, on the WebGPU projection. Cases draw a
+   rectangle, a line, a circle and the grid's axis lines, and read back pixels inside, outside and on edges, with the
+   expected values from the matching `[canvas]` cases.
+7. **Bitmap text and cube map renderers.** The font reaches the page through `--preload-file`, under the virtual
+   `RNDR_CORE_ASSETS_DIR` of hard part 8. Cases render a known string and compare its coverage with the atlas, and
+   sample each cube face by looking along each axis.
+8. **PBR renderer.** The uniformity fix, the renderer without its assimp loader, and a mesh built in code.
+   - A cube under one directional light is compared at chosen pixels with the shading worked out on the CPU, unlit and
+     lit.
+   - Each texture flag is checked with a texture whose texel is known.
+   - The desktop's `[canvas]` renderer case runs on the changed shader.
+9. **Sample.** `web_canvas_sample`, from `samples/web-canvas`, draws all five renderers on one page and moves the
+   camera with the input of step 4 of the order. Run by hand in a visible browser, as `web_window_sample` was.
+
+Not covered:
+
+- Firefox and Safari, a software adapter, and recovery from a lost device, which is logged and leaves the context
+  invalid.
+- ImGui, timestamps and wireframe, which wait for an application that needs them.
+- Loading models on the web, which waits for assimp or a host-side conversion.
 
 ---
 
