@@ -66,9 +66,73 @@ float4 FragmentMain(VertexOutput input) : SV_Target
            before + right_after;
 }
 
+// Every field of every buffer, and what each texture holds, copied as bits into out_values in the order web_bake_test
+// expects them. A field the CPU wrote at another offset than this reads it from comes back as another field's value.
+void CopyLight(Light value, inout uint at)
+{
+    for (int i = 0; i < 4; ++i)
+    {
+        out_values[at++] = asuint(value.color[i]);
+    }
+    out_values[at++] = asuint(value.intensity);
+}
+
+void CopyFloat4(float4 value, inout uint at)
+{
+    for (int i = 0; i < 4; ++i)
+    {
+        out_values[at++] = asuint(value[i]);
+    }
+}
+
 [shader("compute")]
 [numthreads(8, 4, 1)]
 void ComputeMain(uint3 id : SV_DispatchThreadID)
 {
-    out_values[id.x] = k_flag_shadow + uint(cell.x + k_offset) + mask.y + asuint(tail);
+    if (id.x != 0 || id.y != 0)
+    {
+        return;
+    }
+    uint at = 0;
+
+    // Globals, the matrix element by element: row r, column c.
+    for (int r = 0; r < 4; ++r)
+    {
+        for (int c = 0; c < 4; ++c)
+        {
+            out_values[at++] = asuint(view_projection[r][c]);
+        }
+    }
+    out_values[at++] = asuint(exposure);
+
+    // FrameConstants.
+    out_values[at++] = asuint(before);
+    CopyFloat4(after_gap, at);
+    for (int i = 0; i < 3; ++i)
+    {
+        out_values[at++] = asuint(position[i]);
+    }
+    out_values[at++] = asuint(right_after);
+    out_values[at++] = asuint(cell.x);
+    out_values[at++] = asuint(cell.y);
+    for (int i = 0; i < 4; ++i)
+    {
+        out_values[at++] = mask[i];
+    }
+    CopyLight(light, at);
+    CopyLight(lights[0], at);
+    CopyLight(lights[1], at);
+    out_values[at++] = asuint(tail);
+
+    // The storage buffer's two elements.
+    CopyLight(light_list[0], at);
+    CopyLight(light_list[1], at);
+
+    // Each texture's one texel, through its sampler.
+    CopyFloat4(albedo.SampleLevel(float2(0.5, 0.5), 0.0), at);
+    CopyFloat4(sky.SampleLevel(float3(1.0, 0.0, 0.0), 0.0), at);
+    CopyFloat4(detail.SampleLevel(detail_sampler, float2(0.5, 0.5), 0.0), at);
+
+    // How many values were written, last, so a shorter copy cannot pass.
+    out_values[at] = at;
 }

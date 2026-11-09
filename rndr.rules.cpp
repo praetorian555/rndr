@@ -368,10 +368,13 @@ BUILDER_MODULE(AudioSample, m, t)
     m.private_deps = {"SamplesShared"};
 }
 
+// WebGPU's C API comes from emscripten's emdawnwebgpu port, as for WebWindowSample.
 BUILDER_MODULE(WebBakeTest, m, t)
 {
     m.sources.Add("test/web/web-bake-test.cpp");
     m.private_deps = {"BakeTest"};
+    m.private_compile_flags = {"--use-port=emdawnwebgpu"};
+    m.link_flags = {"--use-port=emdawnwebgpu"};
 }
 
 BUILDER_MODULE(WebPlatformTest, m, t)
@@ -454,10 +457,11 @@ BUILDER_TARGET(web_platform_test, t, c)
     t.enabled = c.platform.Is(Platform::Web);
 }
 
-// What the bake generates, compiled for the web with the host's rndr_bake.
+// What the bake generates, read back from a GPU: test/web/run-web-platform-test.py --page web_bake_test.html runs it.
 BUILDER_TARGET(web_bake_test, t, c)
 {
     t.modules = {"WebBakeTest"};
+    t.web.page = "test/web/web-bake-test.html";
     t.enabled = c.platform.Is(Platform::Web);
 }
 

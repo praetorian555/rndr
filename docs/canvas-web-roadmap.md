@@ -617,6 +617,37 @@ Steps:
    platform test. It is the first check that a struct the generator laid out reads back the same on a real GPU. A
    mutation that drops one padding field must fail it.
 
+   **Done, 2026-11-09.** `web_bake_test` passes in headless Edge on an NVIDIA GPU, with all 71 values read back as
+   written.
+   - **What the compute entry point copies,** as bits and in a fixed order:
+     - `Globals`, its matrix element by element as `view_projection[r][c]`;
+     - every field of `FrameConstants`, the imported `Light` and the array of two included;
+     - both elements of the `StructuredBuffer<Light>`;
+     - one `SampleLevel` of each texture: a `Sampler2D`, a `SamplerCube` and a `Texture2D` with its own sampler;
+     - last, how many values it wrote.
+
+     Every value written is distinct and nonzero, so a field read from the wrong offset cannot pass by chance. Texels
+     are 0 or 255 per channel, so they sample back as exactly 0 or 1.
+   - **Matrix order holds.** The CPU fills `Matrix4x4f` through `operator()(row, column)`, and the shader reads the
+     same element at `[row][column]`. Row-major in Opal and row-major in Slang's layout agree through WGSL.
+   - **The program uses the bake as the web Canvas will.** It builds the bind group layout entry by entry from
+     `k_shader.bindings`, which covers each kind, the cube view dimension and the minimum binding sizes. It binds
+     through the slots, and takes the entry point from `FindBakedEntryPoint`. The device setup is
+     `web_window_sample`'s, without a surface.
+   - **The runner** takes `--page`. Run the test with
+     `run-web-platform-test.py <bin> --page web_bake_test.html --scales 1`. `web_platform_test` still passes through
+     it, 61 checks.
+   - **Three mutations of the generator,** each also turning off its `static_assert`s, fail the page:
+     - **Dropping the gaps' padding fields.** `FrameConstants` loses its 12- and 8-byte gaps and comes out 20 bytes
+       short, below the binding's minimum size, and WebGPU refuses the bind group.
+     - **Dropping the trailing padding.** The same, for `Globals`.
+     - **Moving the first padding field to the end of the struct.** The size is right, so WebGPU accepts the buffer.
+       Exactly the 30 `FrameConstants` values after the gap read back wrong, and every other buffer passes. This one
+       shows that the readback itself, not only WebGPU's size check, catches a misplaced field.
+
+     The mutation runs built twice. builder's em++ header bug, found in step 4, would otherwise have compiled the page
+     against the old header.
+
 Not covered: a macOS host, since `builder.json` pins no Slang archive for it, and SPIR-V for Forge, which the format
 enum leaves room for.
 

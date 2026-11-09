@@ -122,6 +122,9 @@ The web backend (`src/platform/web-*.cpp`) is not in `rndr_test`: `html5.h` need
     builder build web_platform_test --platform=web --build-dir=build/builder
     python test/web/run-web-platform-test.py build/builder/web-wasm64-debug/bin
 
+`web_bake_test` runs the same way with `--page web_bake_test.html --scales 1`: it fills the buffers of
+`test/shaders/bake-test.slang` from the structs `rndr_bake` generated and reads every field back from the GPU.
+
 ## Commits
 
 `type(Scope): Sentence-case subject`, imperative, no trailing period — e.g.

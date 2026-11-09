@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{{ NAME }}}</title>
+<style>
+    html, body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 monospace; }
+    #results { margin: 0; padding: 4px 8px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<pre id="results"></pre>
+<script>
+// web_bake_test checks on a GPU that the structs rndr_bake generated read back as WGSL lays them out. The program prints
+// its own PASS, FAIL and DONE lines. run-web-platform-test.py --page web_bake_test.html opens this page with ?report and
+// collects the lines from /log.
+var reporting = location.search.indexOf('report') >= 0;
+var results = document.getElementById('results');
+function report(text) {
+    results.textContent += text + '\n';
+    console.log(text);
+    if (reporting) {
+        fetch('/log?' + encodeURIComponent(text));
+    }
+}
+function isResult(text) {
+    return text.startsWith('PASS ') || text.startsWith('FAIL ') || text.startsWith('DONE ');
+}
+window.addEventListener('error', function (event) { report('FAIL uncaught: ' + event.message); });
+if (!navigator.gpu) {
+    report('FAIL this browser has no WebGPU');
+    report('DONE 0 passed, 1 failed');
+}
+
+var Module = {
+    print: function (text) { report(isResult(text) ? text : 'out ' + text); },
+    printErr: function (text) { report('err ' + text); },
+};
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>
