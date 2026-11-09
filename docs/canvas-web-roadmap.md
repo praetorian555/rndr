@@ -585,7 +585,8 @@ Steps:
      `/showIncludes` paths come back relative and name the step's output. em++'s `-MD` depfile gives the absolute
      path, which ninja treats as a different file, unchanged when it plans. The web build then recompiled
      `web-bake-test.cpp` only on the build after the header changed. Any toolchain that writes Makefile depfiles is
-     affected, not only the bake. builder has to fix it.
+     affected, not only the bake. Fixed in builder 0.6.2, which keeps the paths of such a configuration absolute;
+     with it the change to the header recompiles `web-bake-test.cpp` in the same build.
 5. **Built-in shaders.**
    - The grid, shape and cubemap shaders move out of their `.cpp` files into `assets/shaders`, and the OpenGL renderers
      read them with `FromSource`, as the PBR renderer does. The desktop is unchanged otherwise.
