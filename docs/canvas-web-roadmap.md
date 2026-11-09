@@ -554,6 +554,38 @@ Steps:
    - An unchanged rebake recompiles nothing, which proves restat.
    - Renaming a field in Slang breaks the compile where C++ uses the old name.
    - A refused field stops the build with its message.
+
+   **Done, 2026-11-09.**
+   - **The tool.** `rndr_bake <source> --namespace <ns> --output-dir <dir> --name <stem> --depfile <path>` writes
+     `<stem>.baked.hpp` and `<stem>.baked.cpp`. It leaves a file alone when its text would not change, and its depfile
+     names the header and lists every file the module read.
+   - **New modules.** builder lets one file belong to one module only, so the shared sources moved out of `Rndr`:
+     `log.cpp` into `RndrLog`, and the shader compiler and the generator into `RndrShaderCompiler`. `Rndr` depends on
+     both publicly. `rndr_bake` links them without `Rndr`, so the host configuration of a web build compiles no
+     Canvas. `Rndr` keeps Slang as a private dependency, for the shader cache's build tag.
+   - **The step.** `BakeShader(m, source, namespace)` names the step `bake-<stem>`. The test shader imports
+     `bake-test-shared.slang`, which exercises the depfile. `BakeTest` is a second root of `rndr_test` wherever a shader
+     compiler runs. Its three `[shader-bake]` cases fill the generated structs and check the slots against the binding
+     table, the constants, the entry points and the vertex inputs.
+   - **On the web,** `web_bake_test` compiles the same generated code. For now it prints what the shader holds, and it
+     runs under Node, giving 4481 bytes of WGSL and a 192-byte `FrameConstants`, as natively. Step 6 gives it a page
+     and a GPU.
+   - **Checked by editing the shaders and rebuilding,** natively and with `--platform=web`:
+     - A comment in either file reruns the bake and nothing else.
+     - A new field recompiles what includes the header.
+     - A renamed field in either file fails the native compile where `bake-test.cpp` uses the old name. On the web,
+       `web_bake_test` uses no field.
+     - A `bool` stops both builds with `bake-test.slang:26: FrameConstants.flag: a bool has no layout in a WGSL
+       buffer; use uint`.
+
+     Two mutations of `rndr_bake` each fail a check. Writing every file, changed or not, makes a comment edit
+     recompile. A depfile without the imports leaves an edit to `bake-test-shared.slang` unbaked.
+   - **Found in builder.** Under em++, a change to a generated header reaches what includes it one build late. The
+     header is an order-only input of each compile, so ninja learns of it only from the compiler's depfile. MSVC's
+     `/showIncludes` paths come back relative and name the step's output. em++'s `-MD` depfile gives the absolute
+     path, which ninja treats as a different file, unchanged when it plans. The web build then recompiled
+     `web-bake-test.cpp` only on the build after the header changed. Any toolchain that writes Makefile depfiles is
+     affected, not only the bake. builder has to fix it.
 5. **Built-in shaders.**
    - The grid, shape and cubemap shaders move out of their `.cpp` files into `assets/shaders`, and the OpenGL renderers
      read them with `FromSource`, as the PBR renderer does. The desktop is unchanged otherwise.

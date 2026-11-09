@@ -864,7 +864,7 @@ Opal::Expected<Rndr::ShaderBakeOutput, Rndr::ErrorCode> Rndr::GenerateBakedShade
     }
     if (baker.GetRefusalCount() > 0)
     {
-        RNDR_LOG_ERROR("Baking {} refused {} declarations, as logged above", *options.source_path, baker.GetRefusalCount());
+        RNDR_LOG_ERROR("Baking {}: {} refused, as logged above", *options.source_path, baker.GetRefusalCount());
         return Result(ErrorCode::ShaderCompilationError);
     }
     ShaderBakeOutput out;

@@ -556,7 +556,7 @@ TEST_CASE("The bake refuses what C++ cannot mirror, at the file and line", "[sha
     CHECK(text.find("bake-refused.slang: directions: its elements are 12 bytes long and aligned to 16") != std::string::npos);
     CHECK(text.find("bake-refused.slang: raw: a storage buffer with no element type") != std::string::npos);
     CHECK(text.find("bake-refused.slang:24: Globals.use_fog: a bool has no layout in a WGSL buffer; use uint") != std::string::npos);
-    CHECK(text.find("refused 7 declarations") != std::string::npos);
+    CHECK(text.find("bake-refused.slang: 7 refused, as logged above") != std::string::npos);
 }
 
 TEST_CASE("The bake refuses a struct laid out two ways with the same size", "[shader-bake]")

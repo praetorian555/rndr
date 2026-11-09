@@ -76,7 +76,8 @@ given with `-D`; `RNDR_HARDENING` is `--sanitize=address`. Targets are named as 
     build/builder/windows-debug/bin/rndr_test.exe
 
 A file, option or dependency added to the CMake build goes into the rules too, until CMake is retired. The Forge
-practice samples and Android are CMake-only for now.
+practice samples and Android are CMake-only for now. The other way round, the shader bake is builder-only: `rndr_bake`,
+the `BakeTest` cases in `rndr_test`, and `web_bake_test`.
 
 ## Tests
 

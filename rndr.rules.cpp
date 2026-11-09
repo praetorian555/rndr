@@ -14,6 +14,22 @@ static bool RndrHasShaderCompiler(const Builder::Rules::ConfigurationInfo& c)
     return !c.platform.Is(Builder::Rules::Platform::Android) && !c.platform.Is(Builder::Rules::Platform::Web);
 }
 
+// The C++ mirror of a .slang file for a build with no shader compiler, written by rndr_bake: <stem>.baked.hpp on the
+// module's include path and <stem>.baked.cpp compiled with it, in the namespace given. The depfile names every file the
+// shader imports, and rndr_bake leaves an output it would not change alone, so restat rebuilds nothing after such an edit.
+static void BakeShader(Builder::Rules::ModuleRules& m, std::string_view source, std::string_view namespace_name)
+{
+    const std::string_view file = source.substr(source.find_last_of('/') + 1);
+    const std::string stem(file.substr(0, file.rfind('.')));
+    m.Run("bake-" + stem, "rndr_bake")
+        .Input(source)
+        .Output(stem + ".baked.hpp", Builder::Rules::OutputKind::Header)
+        .Output(stem + ".baked.cpp", Builder::Rules::OutputKind::Source)
+        .Args({"{input}", "--namespace", namespace_name, "--output-dir", "{output_dir}", "--name", stem, "--depfile", "{depfile}"})
+        .Depfile()
+        .Restat();
+}
+
 // Every module starts from cmake/compiler-warnings.cmake and cmake/compiler-options.cmake: strict, as
 // errors, with the few checks rndr turns back off. Vendored code opts out with Warnings::Off.
 BUILDER_MODULE_DEFAULTS(m, t)
@@ -51,13 +67,14 @@ BUILDER_MODULE(Rndr, m, t)
     m.headers.AddDir("include", Recurse::Yes);
     m.public_deps = {"opal::Opal", "imgui::Imgui", "StbImage"};
 
+    m.public_deps.push_back("RndrLog");
     m.sources.Add("src", {"time.cpp", "input-system.cpp", "projection-camera.cpp", "file.cpp", "bitmap.cpp", "fly-camera.cpp",
-                          "frames-per-second-counter.cpp", "trace.cpp", "log.cpp", "projections.cpp", "application.cpp",
+                          "frames-per-second-counter.cpp", "trace.cpp", "projections.cpp", "application.cpp",
                           "platform-application.cpp", "pixel-format.cpp"});
     if ((canvas || forge) && shader_compiler)
     {
-        m.sources.Add("src/core/shader-compiler.cpp");
-        m.sources.Add("src/core/shader-bake.cpp");
+        m.public_deps.push_back("RndrShaderCompiler");
+        // The shader cache hashes Slang's version into its keys.
         m.private_deps.push_back("slang::Slang");
     }
     if (canvas || forge)
@@ -164,7 +181,6 @@ BUILDER_MODULE(Rndr, m, t)
     m.public_defines.push_back("RNDR_VERSION_PATCH=" + version.substr(patch_at));
     m.public_defines.push_back(DefineString("RNDR_VERSION_STRING", version));
     m.public_defines.push_back(DefineString("RNDR_VERSION_FULL", version));
-    m.public_defines.push_back("RNDR_STATIC_DEFINE");
     m.public_defines.push_back(DefineString("RNDR_CORE_ASSETS_DIR", BUILDER_HERE("assets")));
 
     // rndr_test: the suites the build has, with Catch2's macros replaced for a build without exceptions.
@@ -199,6 +215,47 @@ BUILDER_MODULE(Rndr, m, t)
     {
         m.test_sources.Add("test/audio", {"audio-clip-test.cpp", "audio-mixer-test.cpp", "audio-stream-test.cpp", "audio-system-test.cpp"});
     }
+}
+
+// The log, and the shader compiler with the bake's generator, apart from Rndr so that rndr_bake links them without it:
+// the host configuration of a web build then builds none of Canvas, OpenGL or audio. Rndr has them as dependencies,
+// so for everything else they are part of it.
+BUILDER_MODULE(RndrLog, m, t)
+{
+    m.cxx_standard = 20;
+    m.public_includes = {"include", "builder/include"};
+    m.public_deps = {"opal::Opal"};
+    m.public_defines = {"RNDR_STATIC_DEFINE"};
+    m.sources.Add("src/log.cpp");
+}
+
+BUILDER_MODULE(RndrShaderCompiler, m, t)
+{
+    m.public_deps = {"RndrLog"};
+    m.private_deps = {"slang::Slang"};
+    m.sources.Add("src/core", {"shader-compiler.cpp", "shader-bake.cpp"});
+    // Public: it changes the SPIR-V the compiler emits, which its header's k_spirv_profile says.
+    if (t.GetBool("forge-vulkan-1-1"))
+    {
+        m.public_defines.push_back("RNDR_FORGE_VULKAN_1_1");
+    }
+}
+
+// rndr_bake, the host tool that bakes shaders.
+BUILDER_MODULE(RndrBake, m, t)
+{
+    m.sources.Add("tools/bake/main.cpp");
+    m.private_deps = {"RndrShaderCompiler"};
+}
+
+// test/shaders/bake-test.slang, baked; its cases use the generated structs and slots, so a layout that does not hold
+// fails their compile.
+BUILDER_MODULE(BakeTest, m, t)
+{
+    m.public_deps = {"Rndr"};
+    BakeShader(m, "test/shaders/bake-test.slang", "Rndr::Test::Baked::BakeTest");
+    m.test_deps = {"Catch2", "RndrTestSupport"};
+    m.test_sources.Add("test/bake-test.cpp");
 }
 
 BUILDER_MODULE(Glad, m, t)
@@ -305,6 +362,12 @@ BUILDER_MODULE(AudioSample, m, t)
     m.private_deps = {"SamplesShared"};
 }
 
+BUILDER_MODULE(WebBakeTest, m, t)
+{
+    m.sources.Add("test/web/web-bake-test.cpp");
+    m.private_deps = {"BakeTest"};
+}
+
 BUILDER_MODULE(WebPlatformTest, m, t)
 {
     m.sources.Add("test/web/web-platform-test.cpp");
@@ -326,10 +389,22 @@ BUILDER_TARGET(rndr, t, c)
     t.modules = {"Rndr"};
 }
 
+// Built wherever a shader compiler runs, which is where its steps run: for the host itself, or in the host
+// configuration a web build adds.
+BUILDER_TARGET(rndr_bake, t, c)
+{
+    t.modules = {"RndrBake"};
+    t.enabled = RndrHasShaderCompiler(c);
+}
+
 BUILDER_TARGET(rndr_test, t, c)
 {
     t.kind = TargetKind::Test;
     t.modules = {"Rndr"};
+    if (RndrHasShaderCompiler(c))
+    {
+        t.modules.push_back("BakeTest");
+    }
     t.test_framework = TestFramework::Catch2;
     t.enabled = c.GetBool("tests");
 }
@@ -370,6 +445,13 @@ BUILDER_TARGET(web_platform_test, t, c)
 {
     t.modules = {"WebPlatformTest"};
     t.web.page = "test/web/web-platform-test.html";
+    t.enabled = c.platform.Is(Platform::Web);
+}
+
+// What the bake generates, compiled for the web with the host's rndr_bake.
+BUILDER_TARGET(web_bake_test, t, c)
+{
+    t.modules = {"WebBakeTest"};
     t.enabled = c.platform.Is(Platform::Web);
 }
 
