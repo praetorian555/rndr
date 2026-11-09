@@ -439,6 +439,24 @@ void ComputeMain(uint3 id : SV_DispatchThreadID)
         CHECK(Field(light, "intensity").offset == 16);
         CHECK(light.size == 32);
     }
+
+    SECTION("Fields say where they are declared, in either file")
+    {
+        const CompileResult result = Unwrap(compiler.CompileModule());
+        const ShaderTypeLayout& lights = Type(result, Parameter(result, "Lights").type_index);
+        const ShaderField& light_field = Field(lights, "light");
+        const ShaderTypeLayout& light = Type(result, light_field.type_index);
+        const ShaderField& intensity = Field(light, "intensity");
+
+        Opal::DynamicArray<Opal::StringUtf8> paths;
+        paths.PushBack(light_field.source_path.Clone());
+        CHECK(DependsOn(paths, "bake-main.slang"));
+        CHECK(light_field.source_line == 6);
+        paths.Clear();
+        paths.PushBack(intensity.source_path.Clone());
+        CHECK(DependsOn(paths, "bake-shared.slang"));
+        CHECK(intensity.source_line == 7);
+    }
 }
 
 TEST_CASE("ShaderCompiler lists no import for a module from a string", "[shader-compiler]")

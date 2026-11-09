@@ -57,6 +57,7 @@ BUILDER_MODULE(Rndr, m, t)
     if ((canvas || forge) && shader_compiler)
     {
         m.sources.Add("src/core/shader-compiler.cpp");
+        m.sources.Add("src/core/shader-bake.cpp");
         m.private_deps.push_back("slang::Slang");
     }
     if (canvas || forge)
@@ -179,6 +180,7 @@ BUILDER_MODULE(Rndr, m, t)
     if ((canvas || forge) && shader_compiler)
     {
         m.test_sources.Add("test/shader-compiler-test.cpp");
+        m.test_sources.Add("test/shader-bake-test.cpp");
     }
     if (forge)
     {

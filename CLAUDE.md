@@ -85,8 +85,9 @@ Catch2, single `rndr-test` binary, run a subset by tag:
     ./build/msvc-debug/Debug/rndr-test.exe "[input]"
 
 Tags in use: `[input]` `[window]` `[canvas]` `[mesh]` `[bitmap]` `[fps]` `[init]` `[forge]` `[forge-window]` `[audio]`
-`[audio-device]` `[shader-compiler]`. `[shader-compiler]` is `ShaderCompiler` alone, headless and without a GPU, and
-writes its scratch shader files where `[forge]` writes its own.
+`[audio-device]` `[shader-compiler]` `[shader-bake]`. `[shader-compiler]` is `ShaderCompiler` alone and `[shader-bake]` the
+bake tool's generator, both headless and without a GPU. They write their scratch shader files where `[forge]` writes its
+own.
 
 Catch2 aborts a test case by throwing and this binary has no exceptions, so `test/catch-no-exceptions.hpp`
 replaces `SKIP` with one that records the same result and leaves by returning. It therefore only works in

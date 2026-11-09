@@ -497,6 +497,53 @@ Steps:
 
    Checked by `[shader]` cases on small shaders: padding before a `float4`, none between a `float3` and a `float`, a
    nested struct, an array of structs, each refusal above with its message, and a source that is the same on every run.
+
+   **Done, 2026-11-08.** `GenerateBakedShader` in `include/rndr/core/shader-bake.hpp` takes a module from
+   `CompileModule`, its entry points and its constants, and a namespace, the header's include name and the `.slang`
+   path. It returns the two files' text.
+   - **The header.**
+     - It has a struct per buffer type. A struct comes after the structs it contains, once per name, with every gap a
+       `u8 padding_N[]` and a `static_assert` on its size and on each field's offset. The bare globals' struct is
+       `Globals`, and a `cbuffer`'s is the cbuffer's name.
+     - Fields are `Rndr::f32`, `i32` and `u32`, `Vector2f` to `Vector4f`, `Opal::Vector` of `i32` or `u32`, and
+       `Matrix4x4f`. Everything is qualified, so an application's namespace outside `Rndr` works too.
+     - Each binding gets a slot named `k_` and its name in snake case. `UniformSlot`, `StorageSlot`, `TextureSlot` and
+       `SamplerSlot` are in `include/rndr/core/baked-shader.hpp`. A texture declared alone has `k_baked_no_binding` for
+       its sampler.
+     - The `static const`s keep their names, and the vertex inputs become `k_vertex_inputs`.
+   - **The source** holds `k_shader`, a `BakedShader`. The WGSL is an array of character literals, because MSVC caps a
+     string literal at 16 KB before concatenation. The entry points are listed, and the binding table is sorted by group
+     and binding. Each binding has its kind, view dimension and smallest buffer size, and both halves of a `Sampler2D`
+     are listed.
+   - **Refusals.** All of them are logged, not only the first, and the bake returns `ShaderCompilationError`. On top of
+     the four above, it refuses:
+     - a matrix other than `float4x4`;
+     - an unsized array;
+     - a storage buffer element whose size is not a multiple of its alignment, such as `float3`;
+     - a storage buffer with no element type, such as a `ByteAddressBuffer` or a storage texture;
+     - a struct with no name.
+
+     A field's refusal names its file and line. `ShaderField` gained `source_path` and `source_line`, which
+     `CompileModule` fills in from Slang's declarations of every loaded module, so an imported struct's field names its
+     own file. A refusal of a whole parameter names the `.slang` file alone, since reflection gives parameters no
+     line.
+
+   The tag is `[shader-bake]`. Its cases cover:
+   - the padding and nesting laid out by hand;
+   - one shader with every kind of binding, constant, vertex input and stage, checked line by line against the slots
+     and the table;
+   - the code read back from its characters, and two bakes compared byte for byte;
+   - one shader holding every refusal, checked by message and line;
+   - two modules built by hand, for what no shader gives: a struct laid out two ways with the same size, bindings out
+     of order, and every character that needs escaping;
+   - options that would break the text.
+
+   The two generated pairs compiled by hand with MSVC at `/W4 /WX` and every `static_assert` held. Step 4 makes that a
+   build step.
+
+   Not covered yet:
+   - a texture array or a multisampled texture, which reflection reports as its base shape;
+   - resources inside a `ParameterBlock`.
 4. **Tool and step.** `tools/bake/main.cpp` becomes `rndr_bake`, a host executable target that runs where the shader
    compiler does. `BakeShader(m, source, ns)` in `rndr.rules.cpp` declares the step with `Depfile()` and `Restat()`. A
    `BakeTest` module in `rndr_test` bakes `test/shaders/bake-test.slang`, which holds every supported case, and its cases

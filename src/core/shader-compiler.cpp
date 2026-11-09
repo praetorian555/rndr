@@ -343,6 +343,115 @@ void ExtractGlobalParameters(slang::ProgramLayout* layout, Opal::DynamicArray<Rn
     }
 }
 
+/** Where a variable is declared: in a struct, keyed by the struct's name and its own, or at the top level by its own. */
+struct DeclLocation
+{
+    Opal::StringUtf8 scope;
+    Opal::StringUtf8 name;
+    Opal::StringUtf8 path;
+    Rndr::u32 line = 0;
+};
+
+/**
+ * The variables under decl, with scope as the name of the struct that declares them. A function's parameters and locals
+ * are not fields, so functions are not entered.
+ */
+void CollectDeclLocations(slang::ISession& session, slang::DeclReflection* decl, const char* scope, Opal::DynamicArray<DeclLocation>& out)
+{
+    for (unsigned i = 0; i < decl->getChildrenCount(); ++i)
+    {
+        slang::DeclReflection* child = decl->getChild(i);
+        const char* name = child->getName();
+        switch (child->getKind())
+        {
+            case slang::DeclReflection::Kind::Variable:
+            {
+                slang::SourceLocation location;
+                if (name != nullptr && SLANG_SUCCEEDED(session.getDeclSourceLocation(child, &location)) && location.filePath != nullptr &&
+                    location.line > 0)
+                {
+                    DeclLocation entry;
+                    entry.scope = scope;
+                    entry.name = name;
+                    entry.path = location.filePath;
+                    entry.line = static_cast<Rndr::u32>(location.line);
+                    out.PushBack(std::move(entry));
+                }
+                break;
+            }
+            case slang::DeclReflection::Kind::Struct:
+                CollectDeclLocations(session, child, name != nullptr ? name : "", out);
+                break;
+            case slang::DeclReflection::Kind::Func:
+                break;
+            default:
+                CollectDeclLocations(session, child, scope, out);
+                break;
+        }
+    }
+}
+
+/**
+ * Give every struct field in out.types the place it is declared, from the declarations of every module the session
+ * loaded, imports included. Reflection names a declared struct, while a cbuffer's struct has no name in reflection and
+ * is declared as SLANG_ParameterGroup_ and the cbuffer's name, and the bare globals are declared at the top level.
+ */
+void AttachSourceLocations(slang::ISession& session, Rndr::CompileResult& out)
+{
+    Opal::DynamicArray<DeclLocation> locations;
+    for (SlangInt i = 0; i < session.getLoadedModuleCount(); ++i)
+    {
+        slang::IModule* module = session.getLoadedModule(i);
+        if (module != nullptr && module->getModuleReflection() != nullptr)
+        {
+            CollectDeclLocations(session, module->getModuleReflection(), "", locations);
+        }
+    }
+
+    for (Rndr::u64 type_index = 0; type_index < out.types.GetSize(); ++type_index)
+    {
+        Rndr::ShaderTypeLayout& type = out.types[type_index];
+        if (type.kind != Rndr::ShaderTypeKind::Struct)
+        {
+            continue;
+        }
+        Opal::StringUtf8 scope = type.name.Clone();
+        if (static_cast<Rndr::i32>(type_index) == out.global_uniform_type_index)
+        {
+            scope = "";
+        }
+        else if (scope.IsEmpty())
+        {
+            for (const Rndr::ShaderParameter& parameter : out.parameters)
+            {
+                if (parameter.type_index == static_cast<Rndr::i32>(type_index) && parameter.category == Rndr::ParameterCategory::Uniform &&
+                    parameter.size == 0)
+                {
+                    scope = "SLANG_ParameterGroup_";
+                    scope += parameter.name;
+                    break;
+                }
+            }
+            if (scope.IsEmpty())
+            {
+                continue;
+            }
+        }
+        for (Rndr::ShaderField& field : type.fields)
+        {
+            for (const DeclLocation& location : locations)
+            {
+                if (location.scope == scope && location.name == field.name)
+                {
+                    field.source_path = location.path.Clone();
+                    field.source_line = location.line;
+                    break;
+                }
+            }
+        }
+    }
+}
+
 void ExtractParameters(slang::ProgramLayout* layout, Rndr::CompileResult& out)
 {
     ExtractGlobalParameters(layout, out.parameters, out);
@@ -920,6 +1029,7 @@ Opal::Expected<Rndr::CompileResult, Rndr::ErrorCode> Rndr::ShaderCompiler::Compi
                 ExtractNumThreads(ep, out.num_threads);
             }
         }
+        AttachSourceLocations(*m_impl->session, out);
     }
     return Result(std::move(out));
 }

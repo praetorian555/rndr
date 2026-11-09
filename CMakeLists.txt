@@ -139,7 +139,7 @@ if (${RNDR_BUILD_TESTS})
                 test/canvas/timestamp-query-test.cpp)
     endif ()
     if ((${RNDR_CANVAS} OR ${RNDR_FORGE}) AND RNDR_SHADER_COMPILER)
-        list(APPEND RNDR_TEST_FILES test/shader-compiler-test.cpp)
+        list(APPEND RNDR_TEST_FILES test/shader-compiler-test.cpp test/shader-bake-test.cpp)
     endif ()
     if (${RNDR_FORGE})
         list(APPEND RNDR_TEST_FILES

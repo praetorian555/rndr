@@ -41,9 +41,13 @@ if (${RNDR_CANVAS} OR ${RNDR_FORGE})
     list(APPEND SOURCE_LIST
             "${PROJECT_SOURCE_DIR}/include/rndr/core/shader-compiler.hpp"
             "${PROJECT_SOURCE_DIR}/include/rndr/core/shader-cache.hpp"
+            "${PROJECT_SOURCE_DIR}/include/rndr/core/baked-shader.hpp"
             "${PROJECT_SOURCE_DIR}/src/core/shader-cache.cpp")
     if (RNDR_SHADER_COMPILER)
-        list(APPEND SOURCE_LIST "${PROJECT_SOURCE_DIR}/src/core/shader-compiler.cpp")
+        list(APPEND SOURCE_LIST
+                "${PROJECT_SOURCE_DIR}/src/core/shader-compiler.cpp"
+                "${PROJECT_SOURCE_DIR}/include/rndr/core/shader-bake.hpp"
+                "${PROJECT_SOURCE_DIR}/src/core/shader-bake.cpp")
     endif ()
 endif()
 

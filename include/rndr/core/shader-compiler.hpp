@@ -97,6 +97,13 @@ struct ShaderField
 
     /** Index into CompileResult::types. */
     i32 type_index = -1;
+
+    /**
+     * Where the field is declared, for a message about it: the file, and its line counted from 1. Empty and 0 when
+     * unknown. Only CompileModule fills them in.
+     */
+    Opal::StringUtf8 source_path;
+    u32 source_line = 0;
 };
 
 /**
@@ -365,7 +372,8 @@ public:
     /**
      * Compile every entry point of the loaded module into one piece of code, with the global parameters' reflection,
      * the vertex inputs of its one vertex entry point and the thread group size of its one compute entry point. A WGSL
-     * module holds all of them, so a browser creates one shader module from it.
+     * module holds all of them, so a browser creates one shader module from it. Struct fields carry where they are
+     * declared.
      * @return The code and its reflection, ErrorCode::InvalidArgument when no module has been loaded or it was loaded as
      *         GLSL, which holds a single entry point, or ErrorCode::ShaderCompilationError when the module declares no
      *         entry point or Slang refused to compile it.
