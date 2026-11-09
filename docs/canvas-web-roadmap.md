@@ -706,11 +706,11 @@ Decided in this plan, open to change before step 2:
   - it releases the dependency;
   - so `main` starts with the device ready, on any page, builder's default included.
 
-  The device reaches C++ through `Module.preinitializedWebGPUDevice` and emdawnwebgpu's
-  `emscripten_webgpu_get_device`, which its header marks for removal, or through `WebGPU.importJsDevice` from an
-  `EM_JS`, which it uses for that. Without WebGPU the page says so and `CreateContext` reports `FeatureNotSupported`.
-  Step 1 checks it. If it fails, `CreateContext` takes a callback instead, and every sample waits for it as
-  `web_window_sample` does.
+  The script leaves the device in `Module.preinitializedWebGPUDevice`. An `EM_JS` hands it to C++ through
+  emdawnwebgpu's `WebGPU.importJsDevice(device, 0n)`, since `emscripten_webgpu_get_device` fails on wasm64. The script
+  also listens for the device's uncaptured errors and its loss and sends them to the log, since a device imported this
+  way has no error callback on the C side. Without WebGPU, `CreateContext` reports `FeatureNotSupported`. Step 1
+  confirmed all of this.
 - **One context, as on the desktop.** It owns the device, the queue and the surface on the window's canvas. Resources
   reach the device through it the way they reach the current GL context today, so no `Create` gains a parameter.
 - **The canvas is configured as `rgba8unorm`**, which every browser accepts as a canvas format, rather than the
@@ -741,8 +741,8 @@ Decided in this plan, open to change before step 2:
 - **Readback is asynchronous.** `Texture::ReadAsync(mip_level, callback)` copies into a buffer, padding each row to
   256 bytes, maps it and strips the padding. `Read` reports `FeatureNotSupported` on the web.
 - **The renderers project with y up and depth 0 to 1,** which is WebGPU's clip space. The OpenGL pair maps depth to
-  -1 to 1, and the Vulkan pair turns the view upside down, so neither fits. Step 1 confirms it, and
-  `projections.hpp` gains a WebGPU pair if so.
+  -1 to 1, and the Vulkan pair turns the view upside down, so neither fits. Step 1 confirmed it, and
+  `projections.hpp` gains a WebGPU pair.
 - **The PBR shader samples every texture unconditionally and selects by flag.** This is the WGSL uniformity fix from
   probe step 1 of the bake. The shader file is shared, so the desktop gets the change too, and `[canvas]` covers it.
   Missing textures are bound to the dummy already, so the extra samples cost nothing new.
@@ -772,6 +772,42 @@ Steps:
      table that marks everything visible everywhere breaks any shader that writes one.
 
    The findings go into this section, and nothing from the probe is committed.
+
+   **Done, 2026-11-09.** A scratch program and page, built by hand with em++ as wasm64 in Debug and at `-O2`, ran in
+   headless Edge on an NVIDIA GPU. All 16 checks passed in both builds. Findings:
+   - **The device arrives before `main`.**
+     - A `--pre-js` pushes a `preRun` function that calls `addRunDependency`, requests the adapter and the device,
+       stores the device in `Module.preinitializedWebGPUDevice`, and calls `removeRunDependency`.
+     - `main` starts about 0.2 ms after the device arrives, with the device already there.
+     - Both functions are library symbols, so the link needs
+       `-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$addRunDependency,$removeRunDependency`.
+   - **`emscripten_webgpu_get_device` does not work on wasm64.** It passes its parent pointer as the Number `0` to
+     `WebGPU.importJsDevice`, which wasm64 refuses with "Cannot convert 0 to a BigInt". The fix is an `EM_JS` returning
+     `WebGPU.importJsDevice(device, 0n)`. It works in both builds, and the import gives a working device and queue.
+   - **Errors need the script.** Only `wgpuAdapterRequestDevice` installs emdawnwebgpu's uncaptured error handler, so
+     an imported device has none on the C side. A listener the script adds for `uncapturederror` received a deliberate
+     error.
+   - **The canvas takes `rgba8unorm`.** The probe created the surface from an instance of its own, not the one the
+     device came from. It configured `rgba8unorm` with an `rgba8unorm-srgb` view format, got a current texture of that format,
+     and cleared it through the sRGB view without a validation error. The context needs no adapter, so it never needs
+     the surface capabilities.
+   - **Clip space is y up with depth 0 to 1.**
+     - A triangle covering NDC y from 0 to 1 filled texture rows 0 and 1 of 4.
+     - One at depth -0.5 was clipped.
+     - `PerspectiveVulkan` and `OrthographicVulkan` negate `elements[1][1]`, so on WebGPU they render upside down.
+       `projections.hpp` gains a WebGPU pair.
+   - **The uniformity fix works.**
+     - The original PBR shader fails in the browser with "'textureSample' must only be called from uniform control
+       flow".
+     - A copy fixed as planned bakes, compiles and builds a render pipeline. It samples all six textures and computes
+       the perturbed normal at the top of the fragment shader, then selects by flag. `PerturbNormal` also has to move
+       up, since it calls `ddx` and `ddy`, which WGSL holds to the same rule.
+   - **Visibility matters.** A bind group layout is refused when a read-write storage buffer, or a write-only storage
+     texture, is visible to the vertex stage. A read-only storage buffer may be visible everywhere, and a read-write one
+     to fragment and compute. Step 2 is needed.
+
+   Not tried: a page without WebGPU, builder's default page, and Firefox. The `preRun` does not depend on the page,
+   and the failure path is a null check.
 2. **Stages in the binding table.** `BakedBinding` gains the stages that use it, from Slang's per-entry-point
    parameter usage, which closes the item the bake left open. Checked by `[shader-bake]` cases with a binding used by
    one stage, by two and by none. `web_bake_test` builds its layout from the new field, with a writable storage buffer
