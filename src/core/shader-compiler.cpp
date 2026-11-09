@@ -553,6 +553,55 @@ Opal::StringUtf8 WithDiagnostics(const char* message, ISlangBlob* diagnostics)
     return msg;
 }
 
+/**
+ * Mark each binding with the stages whose entry points use it, from the linked program's metadata for each entry
+ * point. Slang reports a binding of a WGSL or SPIR-V target as a descriptor table slot, at its space and binding. A
+ * Sampler2D's sampler half has no location of its own, and is used wherever its texture is.
+ */
+Rndr::ErrorCode AttachStageUsage(slang::IComponentType& linked_program, slang::ProgramLayout& layout, Rndr::CompileResult& out)
+{
+    for (SlangUInt i = 0; i < layout.getEntryPointCount(); ++i)
+    {
+        const Rndr::ShaderStage stage = FromSlangStage(layout.getEntryPointByIndex(i)->getStage());
+        if (stage == Rndr::ShaderStage::Unknown)
+        {
+            continue;
+        }
+        Slang::ComPtr<slang::IMetadata> metadata;
+        Slang::ComPtr<ISlangBlob> diagnostics;
+        if (SLANG_FAILED(linked_program.getEntryPointMetadata(static_cast<SlangInt>(i), 0, metadata.writeRef(), diagnostics.writeRef())) ||
+            metadata == nullptr)
+        {
+            RNDR_LOG_ERROR("{}", *WithDiagnostics("Failed to get which bindings an entry point uses!", diagnostics));
+            return Rndr::ErrorCode::ShaderCompilationError;
+        }
+        auto is_used = [&metadata](Rndr::i32 space, Rndr::i32 binding)
+        {
+            bool used = false;
+            return SLANG_SUCCEEDED(metadata->isParameterLocationUsed(SLANG_PARAMETER_CATEGORY_DESCRIPTOR_TABLE_SLOT, static_cast<SlangUInt>(space),
+                                                                     static_cast<SlangUInt>(binding), used)) &&
+                   used;
+        };
+        const Rndr::u8 bit = Rndr::ShaderStageBit(stage);
+        for (Rndr::ShaderParameter& parameter : out.parameters)
+        {
+            const bool has_binding = (parameter.category == Rndr::ParameterCategory::Uniform && parameter.size == 0) ||
+                                     parameter.category == Rndr::ParameterCategory::Texture ||
+                                     parameter.category == Rndr::ParameterCategory::Sampler ||
+                                     parameter.category == Rndr::ParameterCategory::StorageBuffer;
+            if (has_binding && is_used(parameter.binding_space, parameter.binding_index))
+            {
+                parameter.stages = static_cast<Rndr::u8>(parameter.stages | bit);
+            }
+        }
+        if (out.global_uniform_binding_index >= 0 && is_used(out.global_uniform_binding_space, out.global_uniform_binding_index))
+        {
+            out.global_uniform_stages = static_cast<Rndr::u8>(out.global_uniform_stages | bit);
+        }
+    }
+    return Rndr::ErrorCode::Success;
+}
+
 // ---------------------------------------------------------------------------
 // Merge parameters helpers.
 // ---------------------------------------------------------------------------
@@ -1028,6 +1077,11 @@ Opal::Expected<Rndr::CompileResult, Rndr::ErrorCode> Rndr::ShaderCompiler::Compi
             {
                 ExtractNumThreads(ep, out.num_threads);
             }
+        }
+        const ErrorCode usage_result = AttachStageUsage(*linked_program, *layout, out);
+        if (usage_result != ErrorCode::Success)
+        {
+            return Result(usage_result);
         }
         AttachSourceLocations(*m_impl->session, out);
     }

@@ -268,6 +268,53 @@ void ComputeMain(uint3 id : SV_DispatchThreadID)
 }
 )";
 
+// Bindings used by one stage, by two, and by none, the bare globals among them.
+constexpr const char* k_stages_source = R"(
+uniform float scale;
+
+cbuffer Shared
+{
+    float4 tint;
+};
+
+cbuffer Unused
+{
+    float4 nothing;
+};
+
+StructuredBuffer<float4> offsets;
+RWStructuredBuffer<float> results;
+Sampler2D albedo;
+
+struct VertexOutput
+{
+    float4 position : SV_Position;
+    float2 uv : TEXCOORD0;
+};
+
+[shader("vertex")]
+VertexOutput VertexMain(uint vertex_id : SV_VertexID)
+{
+    VertexOutput output;
+    output.position = offsets[vertex_id] * tint.x;
+    output.uv = float2(0.0, 0.0);
+    return output;
+}
+
+[shader("fragment")]
+float4 FragmentMain(VertexOutput input) : SV_Target
+{
+    return albedo.Sample(input.uv) * tint * scale;
+}
+
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void ComputeMain(uint3 id : SV_DispatchThreadID)
+{
+    results[id.x] = offsets[id.x].y;
+}
+)";
+
 /** A type for a module built by hand, for what no shader the compiler accepts would give the generator. */
 ShaderTypeLayout HandType(ShaderTypeKind kind, u32 size, u32 alignment)
 {
@@ -411,19 +458,19 @@ inline constexpr Rndr::SamplerSlot k_mask_sampler{0, 9};
 )") != std::string::npos);
     }
 
-    SECTION("The binding table lists each binding, both halves of a Sampler2D apart")
+    SECTION("The binding table lists each binding, both halves of a Sampler2D apart, with the stages that use it")
     {
         CHECK(source.find(R"(constexpr Rndr::BakedBinding k_bindings[] = {
-    {"globals", 0, 0, Rndr::BakedBindingKind::UniformBuffer, Rndr::BakedTextureShape::None, 80},
-    {"MaterialConstants", 0, 1, Rndr::BakedBindingKind::UniformBuffer, Rndr::BakedTextureShape::None, 16},
-    {"positions", 0, 2, Rndr::BakedBindingKind::ReadOnlyStorageBuffer, Rndr::BakedTextureShape::None, 16},
-    {"outValues", 0, 3, Rndr::BakedBindingKind::StorageBuffer, Rndr::BakedTextureShape::None, 4},
-    {"albedo", 0, 4, Rndr::BakedBindingKind::Texture, Rndr::BakedTextureShape::Texture2D, 0},
-    {"albedo", 0, 5, Rndr::BakedBindingKind::Sampler, Rndr::BakedTextureShape::None, 0},
-    {"sky", 0, 6, Rndr::BakedBindingKind::Texture, Rndr::BakedTextureShape::TextureCube, 0},
-    {"sky", 0, 7, Rndr::BakedBindingKind::Sampler, Rndr::BakedTextureShape::None, 0},
-    {"HDRMask", 0, 8, Rndr::BakedBindingKind::Texture, Rndr::BakedTextureShape::Texture2D, 0},
-    {"mask_sampler", 0, 9, Rndr::BakedBindingKind::Sampler, Rndr::BakedTextureShape::None, 0},
+    {"globals", 0, 0, Rndr::BakedBindingKind::UniformBuffer, Rndr::BakedTextureShape::None, 80, Rndr::k_baked_stage_vertex},
+    {"MaterialConstants", 0, 1, Rndr::BakedBindingKind::UniformBuffer, Rndr::BakedTextureShape::None, 16, Rndr::k_baked_stage_fragment},
+    {"positions", 0, 2, Rndr::BakedBindingKind::ReadOnlyStorageBuffer, Rndr::BakedTextureShape::None, 16, Rndr::k_baked_stage_vertex},
+    {"outValues", 0, 3, Rndr::BakedBindingKind::StorageBuffer, Rndr::BakedTextureShape::None, 4, Rndr::k_baked_stage_compute},
+    {"albedo", 0, 4, Rndr::BakedBindingKind::Texture, Rndr::BakedTextureShape::Texture2D, 0, Rndr::k_baked_stage_fragment},
+    {"albedo", 0, 5, Rndr::BakedBindingKind::Sampler, Rndr::BakedTextureShape::None, 0, Rndr::k_baked_stage_fragment},
+    {"sky", 0, 6, Rndr::BakedBindingKind::Texture, Rndr::BakedTextureShape::TextureCube, 0, Rndr::k_baked_stage_fragment},
+    {"sky", 0, 7, Rndr::BakedBindingKind::Sampler, Rndr::BakedTextureShape::None, 0, Rndr::k_baked_stage_fragment},
+    {"HDRMask", 0, 8, Rndr::BakedBindingKind::Texture, Rndr::BakedTextureShape::Texture2D, 0, Rndr::k_baked_stage_fragment},
+    {"mask_sampler", 0, 9, Rndr::BakedBindingKind::Sampler, Rndr::BakedTextureShape::None, 0, Rndr::k_baked_stage_fragment},
 };
 )") != std::string::npos);
     }
@@ -466,6 +513,37 @@ inline constexpr Rndr::f32 k_one = 1.0f;
     1,
 };
 )") != std::string::npos);
+    }
+}
+
+TEST_CASE("The bake gives each binding the stages that use it", "[shader-bake]")
+{
+    const Compiled compiled = Compile(k_stages_source);
+    const ShaderBakeOutput output = Unwrap(GenerateBakedShader(compiled.module, compiled.entry_points, compiled.constants, Options()));
+    const std::string source = Text(output.source);
+    INFO(source);
+
+    CHECK(source.find(R"(constexpr Rndr::BakedBinding k_bindings[] = {
+    {"globals", 0, 0, Rndr::BakedBindingKind::UniformBuffer, Rndr::BakedTextureShape::None, 16, Rndr::k_baked_stage_fragment},
+    {"Shared", 0, 1, Rndr::BakedBindingKind::UniformBuffer, Rndr::BakedTextureShape::None, 16, Rndr::k_baked_stage_vertex | Rndr::k_baked_stage_fragment},
+    {"Unused", 0, 2, Rndr::BakedBindingKind::UniformBuffer, Rndr::BakedTextureShape::None, 16, 0},
+    {"offsets", 0, 3, Rndr::BakedBindingKind::ReadOnlyStorageBuffer, Rndr::BakedTextureShape::None, 16, Rndr::k_baked_stage_vertex | Rndr::k_baked_stage_compute},
+    {"results", 0, 4, Rndr::BakedBindingKind::StorageBuffer, Rndr::BakedTextureShape::None, 4, Rndr::k_baked_stage_compute},
+    {"albedo", 0, 5, Rndr::BakedBindingKind::Texture, Rndr::BakedTextureShape::Texture2D, 0, Rndr::k_baked_stage_fragment},
+    {"albedo", 0, 6, Rndr::BakedBindingKind::Sampler, Rndr::BakedTextureShape::None, 0, Rndr::k_baked_stage_fragment},
+};
+)") != std::string::npos);
+
+    // The compiler's own record, which the table is written from: the buffer of bare globals, and a field of a cbuffer,
+    // which has no binding of its own.
+    CHECK(compiled.module.global_uniform_stages == ShaderStageBit(ShaderStage::Fragment));
+    for (const ShaderParameter& parameter : compiled.module.parameters)
+    {
+        if (parameter.category == ParameterCategory::Uniform && parameter.size > 0)
+        {
+            INFO(parameter.name.GetData());
+            CHECK(parameter.stages == 0);
+        }
     }
 }
 
@@ -617,9 +695,9 @@ TEST_CASE("The bake sorts bindings and escapes any character of the code", "[sha
     const std::string source = Text(output.source);
     INFO(source);
     CHECK(source.find(R"(constexpr Rndr::BakedBinding k_bindings[] = {
-    {"early", 0, 1, Rndr::BakedBindingKind::UniformBuffer, Rndr::BakedTextureShape::None, 16},
-    {"late", 0, 3, Rndr::BakedBindingKind::UniformBuffer, Rndr::BakedTextureShape::None, 16},
-    {"other_group", 1, 0, Rndr::BakedBindingKind::UniformBuffer, Rndr::BakedTextureShape::None, 16},
+    {"early", 0, 1, Rndr::BakedBindingKind::UniformBuffer, Rndr::BakedTextureShape::None, 16, 0},
+    {"late", 0, 3, Rndr::BakedBindingKind::UniformBuffer, Rndr::BakedTextureShape::None, 16, 0},
+    {"other_group", 1, 0, Rndr::BakedBindingKind::UniformBuffer, Rndr::BakedTextureShape::None, 16, 0},
 };
 )") != std::string::npos);
     // The trailing NULs are dropped, and the array ends in one of its own that code_size does not count.

@@ -37,6 +37,11 @@ enum class BakedStage : u8
     Compute,
 };
 
+/** Bits of BakedBinding::stages, one per BakedStage. */
+inline constexpr u32 k_baked_stage_vertex = 1u << static_cast<u32>(BakedStage::Vertex);
+inline constexpr u32 k_baked_stage_fragment = 1u << static_cast<u32>(BakedStage::Fragment);
+inline constexpr u32 k_baked_stage_compute = 1u << static_cast<u32>(BakedStage::Compute);
+
 /** The scalar of a vertex input. */
 enum class BakedScalarType : u8
 {
@@ -59,6 +64,13 @@ struct BakedBinding
 
     /** The smallest size a buffer bound here may have: the struct of a uniform buffer, one element of a storage buffer. */
     u32 min_size = 0;
+
+    /**
+     * The stages whose entry points use the binding, as k_baked_stage_ bits: a bind group layout entry's visibility.
+     * WebGPU refuses a writable storage buffer visible to the vertex stage, so visibility cannot be every stage. A binding
+     * no stage uses is 0 and stays in the table, since Slang still gives it its place.
+     */
+    u32 stages = 0;
 };
 
 struct BakedEntryPoint

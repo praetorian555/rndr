@@ -812,6 +812,32 @@ Steps:
    parameter usage, which closes the item the bake left open. Checked by `[shader-bake]` cases with a binding used by
    one stage, by two and by none. `web_bake_test` builds its layout from the new field, with a writable storage buffer
    seen only by the compute stage.
+
+   **Done, 2026-11-09.**
+   - **Where it comes from.** `CompileModule` asks the linked program for each entry point's metadata and calls
+     `isParameterLocationUsed` at each binding's space and index. A WGSL binding is a descriptor table slot there.
+     - `ShaderParameter::stages` holds a `ShaderStageBit` per stage, and `CompileResult::global_uniform_stages` holds
+       the same for the bare globals' buffer.
+     - A field of a uniform buffer has no binding of its own, so it keeps 0.
+     - A `Sampler2D`'s sampler half has no location of its own and takes its texture's stages.
+   - **In the table.** `BakedBinding::stages` comes last, written as `k_baked_stage_vertex`, `_fragment` and `_compute`
+     ORed together, or `0`. A binding no stage uses keeps its entry, since Slang still gives it its place.
+   - **Checked by a new `[shader-bake]` case.** Its table has:
+     - a cbuffer read by vertex and fragment;
+     - one read by nothing, with `0`;
+     - a read-only storage buffer read by vertex and compute;
+     - a writable one by compute alone;
+     - a `Sampler2D` and the bare globals, read by fragment.
+
+     The existing table expectations gained their stages.
+   - **`web_bake_test`** sets each layout entry's visibility from the table, and still passes all 71 values.
+     `out_values` comes out compute only.
+   - **Three mutations fail.**
+     - The compiler querying the wrong binding fails two `[shader-bake]` checks, and in the page WebGPU says the compute
+       entry point is not in the bindings' visibility.
+     - The generator writing every stage for every binding fails three checks, and WebGPU refuses the layout for a
+       read-write storage buffer visible to the vertex stage.
+     - The page using every stage instead of the table fails with the same refusal.
 3. **Context and resources.**
    - `canvas` is allowed on the web, and `Rndr` takes the WebGPU port's flags and the `--pre-js` publicly.
    - On WebGPU: `Context`, `Buffer`, `Texture` with `ReadAsync`, `RenderTarget`, and `Mesh` without its VAO.

@@ -247,6 +247,24 @@ private:
         return view;
     }
 
+    static WGPUShaderStage Visibility(u32 stages)
+    {
+        WGPUShaderStage visibility = WGPUShaderStage_None;
+        if ((stages & Rndr::k_baked_stage_vertex) != 0)
+        {
+            visibility |= WGPUShaderStage_Vertex;
+        }
+        if ((stages & Rndr::k_baked_stage_fragment) != 0)
+        {
+            visibility |= WGPUShaderStage_Fragment;
+        }
+        if ((stages & Rndr::k_baked_stage_compute) != 0)
+        {
+            visibility |= WGPUShaderStage_Compute;
+        }
+        return visibility;
+    }
+
     /** The bind group layout, entry for entry from the binding table rndr_bake wrote. */
     WGPUBindGroupLayout CreateLayout()
     {
@@ -256,7 +274,9 @@ private:
             const Rndr::BakedBinding& binding = Baked::k_shader.bindings[i];
             WGPUBindGroupLayoutEntry entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
             entry.binding = binding.binding;
-            entry.visibility = WGPUShaderStage_Compute;
+            // The stages the table gives, not every stage: WebGPU refuses a writable storage buffer, out_values here,
+            // that the vertex stage can see. The compute entry point reads every binding, so each one includes it.
+            entry.visibility = Visibility(binding.stages);
             switch (binding.kind)
             {
                 case Rndr::BakedBindingKind::UniformBuffer:

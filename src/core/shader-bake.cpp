@@ -16,6 +16,7 @@ using Rndr::ErrorCode;
 using Rndr::i32;
 using Rndr::u32;
 using Rndr::u64;
+using Rndr::u8;
 
 /** Generated text, which keeps the first failure to grow rather than having every append checked. */
 struct Writer
@@ -204,6 +205,24 @@ const char* TextureShapeName(Rndr::TextureShape shape)
     }
 }
 
+/** ShaderParameter::stages as the k_baked_stage_ constants ORed together, or 0. */
+std::string StageBits(u8 stages)
+{
+    std::string text;
+    const auto add = [&](Rndr::ShaderStage stage, const char* name)
+    {
+        if ((stages & Rndr::ShaderStageBit(stage)) != 0)
+        {
+            text += text.empty() ? "" : " | ";
+            text += name;
+        }
+    };
+    add(Rndr::ShaderStage::Vertex, "Rndr::k_baked_stage_vertex");
+    add(Rndr::ShaderStage::Fragment, "Rndr::k_baked_stage_fragment");
+    add(Rndr::ShaderStage::Compute, "Rndr::k_baked_stage_compute");
+    return text.empty() ? "0" : text;
+}
+
 /** A binding of the table in the source. */
 struct Binding
 {
@@ -213,6 +232,7 @@ struct Binding
     Rndr::BakedBindingKind kind = Rndr::BakedBindingKind::UniformBuffer;
     Rndr::TextureShape texture_shape = Rndr::TextureShape::None;
     u32 min_size = 0;
+    u8 stages = 0;
 };
 
 /** A struct already written to the header, kept to compare with a later use of the same name. */
@@ -481,7 +501,7 @@ private:
     }
 
     void AddBinding(const Opal::StringUtf8& name, i32 group, i32 binding, Rndr::BakedBindingKind kind, Rndr::TextureShape shape,
-                    u32 min_size)
+                    u32 min_size, u8 stages)
     {
         Binding entry;
         entry.name = std::string(*name, name.GetSize());
@@ -490,6 +510,7 @@ private:
         entry.kind = kind;
         entry.texture_shape = shape;
         entry.min_size = min_size;
+        entry.stages = stages;
         // By group, then binding, so the table reads in the order a bind group layout lists it.
         m_bindings.PushBack(std::move(entry));
         for (u64 at = m_bindings.GetSize() - 1; at > 0; --at)
@@ -514,7 +535,8 @@ private:
                 slots.Line("inline constexpr Rndr::UniformSlot<Globals> k_globals{{{}, {}}};", m_module.global_uniform_binding_space,
                            m_module.global_uniform_binding_index);
                 AddBinding(Opal::StringUtf8("globals"), m_module.global_uniform_binding_space, m_module.global_uniform_binding_index,
-                           Rndr::BakedBindingKind::UniformBuffer, Rndr::TextureShape::None, Type(m_module.global_uniform_type_index).size);
+                           Rndr::BakedBindingKind::UniformBuffer, Rndr::TextureShape::None, Type(m_module.global_uniform_type_index).size,
+                           m_module.global_uniform_stages);
             }
         }
 
@@ -544,7 +566,7 @@ private:
                         slots.Line("inline constexpr Rndr::UniformSlot<{}> {}{{{}, {}}};", struct_name.c_str(), slot.c_str(),
                                    parameter.binding_space, parameter.binding_index);
                         AddBinding(parameter.name, parameter.binding_space, parameter.binding_index, Rndr::BakedBindingKind::UniformBuffer,
-                                   Rndr::TextureShape::None, type.size);
+                                   Rndr::TextureShape::None, type.size, parameter.stages);
                     }
                     break;
                 }
@@ -581,7 +603,7 @@ private:
                                parameter.binding_space, parameter.binding_index, parameter.is_writable ? "true" : "false");
                     AddBinding(parameter.name, parameter.binding_space, parameter.binding_index,
                                parameter.is_writable ? Rndr::BakedBindingKind::StorageBuffer : Rndr::BakedBindingKind::ReadOnlyStorageBuffer,
-                               Rndr::TextureShape::None, element.size);
+                               Rndr::TextureShape::None, element.size, parameter.stages);
                     break;
                 }
                 case Rndr::ParameterCategory::Texture:
@@ -596,16 +618,16 @@ private:
                         slots.Line("inline constexpr Rndr::TextureSlot {}{{{}, {}, {}}};", slot.c_str(), parameter.binding_space,
                                    parameter.binding_index, parameter.binding_index + 1);
                         AddBinding(parameter.name, parameter.binding_space, parameter.binding_index, Rndr::BakedBindingKind::Texture,
-                                   parameter.texture_shape, 0);
+                                   parameter.texture_shape, 0, parameter.stages);
                         AddBinding(parameter.name, parameter.binding_space, parameter.binding_index + 1, Rndr::BakedBindingKind::Sampler,
-                                   Rndr::TextureShape::None, 0);
+                                   Rndr::TextureShape::None, 0, parameter.stages);
                     }
                     else
                     {
                         slots.Line("inline constexpr Rndr::TextureSlot {}{{{}, {}, Rndr::k_baked_no_binding}};", slot.c_str(),
                                    parameter.binding_space, parameter.binding_index);
                         AddBinding(parameter.name, parameter.binding_space, parameter.binding_index, Rndr::BakedBindingKind::Texture,
-                                   parameter.texture_shape, 0);
+                                   parameter.texture_shape, 0, parameter.stages);
                     }
                     break;
                 }
@@ -613,7 +635,7 @@ private:
                     slots.Line("inline constexpr Rndr::SamplerSlot {}{{{}, {}}};", slot.c_str(), parameter.binding_space,
                                parameter.binding_index);
                     AddBinding(parameter.name, parameter.binding_space, parameter.binding_index, Rndr::BakedBindingKind::Sampler,
-                               Rndr::TextureShape::None, 0);
+                               Rndr::TextureShape::None, 0, parameter.stages);
                     break;
                 default:
                     break;
@@ -797,9 +819,9 @@ private:
             m_source.Line("constexpr Rndr::BakedBinding k_bindings[] = {");
             for (const Binding& binding : m_bindings)
             {
-                m_source.Line("    {{\"{}\", {}, {}, Rndr::BakedBindingKind::{}, Rndr::BakedTextureShape::{}, {}}},", binding.name.c_str(),
+                m_source.Line("    {{\"{}\", {}, {}, Rndr::BakedBindingKind::{}, Rndr::BakedTextureShape::{}, {}, {}}},", binding.name.c_str(),
                               binding.group, binding.binding, BindingKindName(binding.kind), TextureShapeName(binding.texture_shape),
-                              binding.min_size);
+                              binding.min_size, StageBits(binding.stages).c_str());
             }
             m_source.Line("};");
             m_source.Line("");

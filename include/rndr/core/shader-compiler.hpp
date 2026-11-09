@@ -244,7 +244,20 @@ struct ShaderParameter
 
     /** True for a storage buffer the shader may write, such as RWStructuredBuffer. */
     bool is_writable = false;
+
+    /**
+     * The stages whose entry points use the binding, as ShaderStageBit values ORed together. 0 for a binding no entry
+     * point uses, and for the fields of a uniform buffer and the bare globals, which have no binding of their own. Only
+     * CompileModule fills it in.
+     */
+    u8 stages = 0;
 };
+
+/** @return The bit of @p stage in ShaderParameter::stages. */
+constexpr u8 ShaderStageBit(ShaderStage stage)
+{
+    return static_cast<u8>(1u << static_cast<u8>(stage));
+}
 
 /**
  * Describes a single vertex input attribute extracted from shader reflection.
@@ -302,6 +315,9 @@ struct CompileResult
     i32 global_uniform_binding_index = -1;
     i32 global_uniform_binding_space = 0;
     i32 global_uniform_type_index = -1;
+
+    /** The stages that use the buffer of bare globals, as ShaderParameter::stages. Only CompileModule fills it in. */
+    u8 global_uniform_stages = 0;
 };
 
 /**
