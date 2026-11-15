@@ -2147,7 +2147,15 @@ Rgba8 Shown(F3 linear, float alpha)
 }
 
 /** canvas-pbr.slang's lit color for a point of the face, linear and tone mapped, before the output encoding: its formulas, step by step. */
-F3 ShadePbr(const PbrPixel& pixel, F3 position, F3 camera, const PbrLight* lights, i32 light_count, float exposure = 1.0f)
+/** Hemisphere ambient light: the sky's linear color from above, the ground's from below. */
+struct PbrAmbient
+{
+    F3 sky;
+    F3 ground;
+};
+
+F3 ShadePbr(const PbrPixel& pixel, F3 position, F3 camera, const PbrLight* lights, i32 light_count, float exposure = 1.0f,
+            const PbrAmbient& ambient_light = {})
 {
     const float perceptual_roughness = Clamp(pixel.roughness, 0.04f, 1.0f);
     const float metallic = Saturate(pixel.metallic);
@@ -2188,7 +2196,21 @@ F3 ShadePbr(const PbrPixel& pixel, F3 position, F3 camera, const PbrLight* light
         const F3 specular = fresnel * (geometric * distribution / (4.0f * n_dot_l * n_dot_v));
         color = color + lights[i].color * (diffuse + specular) * n_dot_l;
     }
-    color = color * (pixel.ambient_occlusion < 0.01f ? 1.0f : pixel.ambient_occlusion);
+    // Ambient: the hemisphere for the normal, diffuse, and for the reflection, weighted by the analytic environment BRDF.
+    const auto hemisphere = [&ambient_light](F3 direction)
+    { return ambient_light.ground + (ambient_light.sky - ambient_light.ground) * (direction.y * 0.5f + 0.5f); };
+    const F3 reflected = v * -1.0f + n * (2.0f * Dot(v, n));
+    const float r_x = perceptual_roughness * -1.0f + 1.0f;
+    const float r_y = perceptual_roughness * -0.0275f + 0.0425f;
+    const float r_z = perceptual_roughness * -0.572f + 1.04f;
+    const float r_w = perceptual_roughness * 0.022f - 0.04f;
+    const float a004 = std::fmin(r_x * r_x, std::exp2(-9.28f * n_dot_v)) * r_x + r_y;
+    const float env_a = -1.04f * a004 + r_z;
+    const float env_b = 1.04f * a004 + r_w;
+    const F3 env_brdf = specular_color * env_a + F3{env_b, env_b, env_b};
+    F3 ambient = hemisphere(n) * diffuse_color + hemisphere(reflected) * env_brdf;
+    ambient = ambient * (pixel.ambient_occlusion < 0.01f ? 1.0f : pixel.ambient_occlusion);
+    color = color + ambient;
     const F3 total = (DecodeSrgb(pixel.emissive) + color) * exposure;
     return ToneMapAces(total);
 }
@@ -2373,9 +2395,29 @@ void PbrCases()
     with_occlusion.material_name = Opal::StringUtf8("ambient occlusion texture");
     with_occlusion.albedo_color = plain.albedo_color;
     with_occlusion.ambient_occlusion_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(Rgba8{128, 0, 0, 255}, "occlusion texel"));
+    // Occlusion darkens the ambient light only: direct light comes from one direction, which occlusion says nothing about.
+    const PbrAmbient k_ambient{{0.6f, 0.7f, 0.9f}, {0.2f, 0.15f, 0.1f}};
+    pbr->SetAmbientLight(Rndr::Vector3f(0.6f, 0.7f, 0.9f), Rndr::Vector3f(0.2f, 0.15f, 0.1f));
     PbrPixel occluded = base;
     occluded.ambient_occlusion = 128 / 255.0f;
-    ExpectPbr("lit, darkened by the occlusion texture's red", *pbr, with_occlusion, k_lit, k_lights, 3, lit(occluded, 1.0f), 2);
+    ExpectPbr("lit and ambient, the ambient darkened by the occlusion texture's red", *pbr, with_occlusion, k_lit, k_lights, 3,
+              [&](F3 position) { return Shown(ShadePbr(occluded, position, k_pbr_camera, k_lights, 3, 1.0f, k_ambient), 1.0f); }, 2);
+
+    // Ambient alone: the face looks along +Z, halfway between sky and ground.
+    ExpectPbr("ambient only, halfway between the sky and the ground", *pbr, plain, k_lit, nullptr, 0,
+              [&](F3 position) { return Shown(ShadePbr(base, position, k_pbr_camera, nullptr, 0, 1.0f, k_ambient), 1.0f); }, 2);
+
+    // A normal map tilting the face 45 degrees up takes more of the sky.
+    const Rgba8 up_texel{128, 218, 218, 255};
+    Canvas::PbrMaterialDesc with_up_normal;
+    with_up_normal.material_name = Opal::StringUtf8("normal tilted up");
+    with_up_normal.albedo_color = plain.albedo_color;
+    with_up_normal.normal_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(up_texel, "up normal texel"));
+    PbrPixel facing_up = base;
+    facing_up.normal = Normalize(F3{up_texel.r / 255.0f * 2 - 1, up_texel.g / 255.0f * 2 - 1, up_texel.b / 255.0f * 2 - 1});
+    ExpectPbr("ambient only, a normal tilted up taking more of the sky", *pbr, with_up_normal, k_lit, nullptr, 0,
+              [&](F3 position) { return Shown(ShadePbr(facing_up, position, k_pbr_camera, nullptr, 0, 1.0f, k_ambient), 1.0f); }, 2);
+    pbr->SetAmbientLight(Rndr::Vector3f(0, 0, 0), Rndr::Vector3f(0, 0, 0));
 
     // A normal tilted 45 degrees toward +X in tangent space. On the +Z face the tangent is +X and the bitangent +Y, as
     // OpenGL derives them, so the normal in world space is the same; a frame turned the other way would face it away

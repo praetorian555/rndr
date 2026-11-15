@@ -85,6 +85,8 @@ public:
         m_shapes = std::move(shapes.GetValue());
         m_text = std::move(text.GetValue());
         m_pbr = std::move(pbr.GetValue());
+        // A soft blue sky and a dark warm ground, so that surfaces no light faces are not black.
+        m_pbr.SetAmbientLight({0.30f, 0.38f, 0.50f}, {0.10f, 0.09f, 0.08f});
         m_checker = std::move(checker.GetValue());
 
         // The sky is turned into a cube map on the CPU, and its mip levels made on the GPU.

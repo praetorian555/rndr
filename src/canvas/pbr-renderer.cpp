@@ -84,6 +84,8 @@ Rndr::Canvas::PbrRenderer::PbrRenderer(PbrRenderer&& other) noexcept
       m_dummy_texture(std::move(other.m_dummy_texture)),
       m_draw_flags(other.m_draw_flags),
       m_exposure(other.m_exposure),
+      m_ambient_sky(other.m_ambient_sky),
+      m_ambient_ground(other.m_ambient_ground),
       m_view_projection(other.m_view_projection),
       m_camera_position(other.m_camera_position),
       m_directional_lights(std::move(other.m_directional_lights)),
@@ -108,6 +110,8 @@ Rndr::Canvas::PbrRenderer& Rndr::Canvas::PbrRenderer::operator=(PbrRenderer&& ot
         m_dummy_texture = std::move(other.m_dummy_texture);
         m_draw_flags = other.m_draw_flags;
         m_exposure = other.m_exposure;
+        m_ambient_sky = other.m_ambient_sky;
+        m_ambient_ground = other.m_ambient_ground;
         m_view_projection = other.m_view_projection;
         m_camera_position = other.m_camera_position;
         m_directional_lights = std::move(other.m_directional_lights);
@@ -376,11 +380,15 @@ void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
         constants.draw_flags = m_draw_flags;
         constants.exposure = m_exposure;
         constants.encode_srgb = encode_srgb;
+        constants.ambient_sky = Vector4f(m_ambient_sky.x, m_ambient_sky.y, m_ambient_sky.z, 0.0f);
+        constants.ambient_ground = Vector4f(m_ambient_ground.x, m_ambient_ground.y, m_ambient_ground.z, 0.0f);
         (void)brush.Set(Baked::CanvasPbr::k_frame_constants, constants);
 #else
         (void)brush.SetUniform("draw_flags", m_draw_flags);
         (void)brush.SetUniform("exposure", m_exposure);
         (void)brush.SetUniform("encode_srgb", encode_srgb);
+        (void)brush.SetUniform("ambient_sky", Vector4f(m_ambient_sky.x, m_ambient_sky.y, m_ambient_sky.z, 0.0f));
+        (void)brush.SetUniform("ambient_ground", Vector4f(m_ambient_ground.x, m_ambient_ground.y, m_ambient_ground.z, 0.0f));
 
         // Set per-frame uniforms on this batch's brush.
         (void)brush.SetUniform("view_projection", m_view_projection);

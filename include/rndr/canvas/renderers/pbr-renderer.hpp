@@ -153,6 +153,19 @@ public:
      */
     void SetExposure(f32 exposure) { m_exposure = exposure; }
 
+    /**
+     * Light that reaches every surface from all around: the sky's color from above and the ground's from below,
+     * blended by the surface's normal, and by its reflection for the specular part. Black by default, which leaves a
+     * surface no light faces black. The ambient occlusion texture darkens only this light. Kept across frames.
+     * @param sky_color Linear color from straight above.
+     * @param ground_color Linear color from straight below.
+     */
+    void SetAmbientLight(const Vector3f& sky_color, const Vector3f& ground_color)
+    {
+        m_ambient_sky = sky_color;
+        m_ambient_ground = ground_color;
+    }
+
     void DrawAsUnlit() { m_draw_flags = 0; m_draw_flags = 1; }
     void DrawAsLit() { m_draw_flags = 0; }
     void DrawAsNormals() { m_draw_flags = 0; m_draw_flags = 2; }
@@ -279,6 +292,8 @@ private:
     Texture m_dummy_texture;
     u32 m_draw_flags = 0;
     f32 m_exposure = 1.0f;
+    Vector3f m_ambient_sky = Vector3f(0, 0, 0);
+    Vector3f m_ambient_ground = Vector3f(0, 0, 0);
 
     Matrix4x4f m_view_projection;
     Point3f m_camera_position;

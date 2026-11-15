@@ -57,6 +57,8 @@ int main()
     auto pbr_renderer_result = Canvas::PbrRenderer::Create(Opal::Ref{context});
     RNDR_ASSERT(pbr_renderer_result.HasValue(), "Failed to create PBR renderer!");
     Canvas::PbrRenderer pbr_renderer = std::move(pbr_renderer_result).GetValue();
+    // A soft blue sky and a dark warm ground, so that surfaces no light faces are not black.
+    pbr_renderer.SetAmbientLight({0.30f, 0.38f, 0.50f}, {0.10f, 0.09f, 0.08f});
     auto cubemap_renderer_result = Canvas::CubemapRenderer::Create(Opal::Ref{context});
     RNDR_ASSERT(cubemap_renderer_result.HasValue(), "Failed to create cubemap renderer!");
     Canvas::CubemapRenderer cubemap_renderer = std::move(cubemap_renderer_result).GetValue();

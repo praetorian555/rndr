@@ -86,6 +86,9 @@ cbuffer FrameConstants
     float exposure;
     // 1 when the target stores what it is given, so the shader encodes to sRGB; 0 when the target encodes itself.
     uint encode_srgb;
+    // Light from all around: the sky's color from above and the ground's from below, linear, in rgb.
+    float4 ambient_sky;
+    float4 ambient_ground;
 };
 
 [shader("vertex")]
@@ -258,6 +261,34 @@ float3 CalculatePBRLightContribution(inout PbrInfo info, float3 light_dir, float
     return info.n_dot_l * light_color * (diffuse_contrib + spec_contrib);
 }
 
+// Brian Karis's fit of Dimitar Lazarov's analytic environment BRDF: how much of the light from around a surface its
+// specular lobe reflects, without a lookup texture.
+float3 EnvBrdfApprox(float3 specular_color, float perceptual_roughness, float n_dot_v)
+{
+    const float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
+    const float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
+    float4 r = perceptual_roughness * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28 * n_dot_v)) * r.x + r.y;
+    float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
+    return specular_color * ab.x + ab.y;
+}
+
+// The sky's color for a direction pointing up, the ground's for one pointing down, blended between.
+float3 HemisphereLight(float3 direction)
+{
+    return lerp(ambient_ground.rgb, ambient_sky.rgb, direction.y * 0.5 + 0.5);
+}
+
+// Diffuse and specular light from the hemisphere.
+float3 CalculateAmbientContribution(PbrInfo info)
+{
+    float3 n = info.normal;
+    float3 v = info.vec_from_surface_to_camera;
+    float3 diffuse = HemisphereLight(n) * info.diffuse_color;
+    float3 specular = HemisphereLight(reflect(-v, n)) * EnvBrdfApprox(info.specular_color, info.perceptual_roughness, info.n_dot_v);
+    return diffuse + specular;
+}
+
 // ---------------------------------------------------------------------------
 // Normal mapping helpers (ported from pbr-shared.glsl)
 // ---------------------------------------------------------------------------
@@ -395,12 +426,15 @@ float4 FragmentMain(VertexOutput pin)
         color += CalculatePBRLightContribution(pbr, dir, point_light_colors[i].xyz);
     }
 
-    // Ambient occlusion.
+    // Ambient light, which the occlusion texture darkens: it says how much of the surroundings a point sees, which
+    // direct light, coming from one direction, does not depend on.
+    float3 ambient = CalculateAmbientContribution(pbr);
     if ((flags & k_flag_ambient_occlusion_texture) != 0)
     {
         float ao = ambient_occlusion_sample;
-        color = color * (ao < 0.01 ? 1.0 : ao);
+        ambient = ambient * (ao < 0.01 ? 1.0 : ao);
     }
+    color += ambient;
 
     // Emissive. The color is given as sRGB; a texture is an sRGB texture, which the sampler has already decoded.
     float3 frag_emissive = SrgbToLinear(pin.emissive_color).rgb;

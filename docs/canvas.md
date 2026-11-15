@@ -488,6 +488,13 @@ Physically-based 3D renderer with directional and point lights. Uses a single sh
 
 The shader works in linear color. Lit color is scaled by the exposure (`SetExposure`, 1 by default) and tone mapped with Krzysztof Narkowicz's fit of the ACES filmic curve, so bright light rolls off instead of clipping. The output is then encoded for the target the draw list has set when `Render` is called: an RGBA8 or RGB8 target, the default context's included, gets sRGB encoded by the shader; an SRGBA8 or SRGB8 target encodes on its own and gets linear color; a float target gets linear color. The unlit and normals views go through the same encoding. A light whose direction lies behind the surface adds nothing.
 
+Besides the lights, `SetAmbientLight(sky, ground)` lights every surface from all around with a hemisphere: the sky's color from straight above, the ground's from straight below, blended by the normal for the diffuse part and by the reflected view direction for the specular part, which the Karis/Lazarov analytic environment BRDF weights. Both colors are linear and black by default, and the setting is kept across frames. The ambient occlusion texture darkens only this light, as glTF defines it, not the direct lights.
+
+```cpp
+pbr.SetAmbientLight({0.30f, 0.38f, 0.50f}, {0.10f, 0.09f, 0.08f});  // A soft blue sky over a dark warm ground.
+pbr.SetExposure(1.0f);
+```
+
 ```cpp
 auto pbr = Canvas::PbrRenderer::Create(context).GetValue();
 
