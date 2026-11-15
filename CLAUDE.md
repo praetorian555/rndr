@@ -130,6 +130,10 @@ web Canvas sample, the renderers that exist on the web through a fly camera. On 
 `/rndr-assets`, and a program reads only the files its module packs there with `PreloadAssets` in `rndr.rules.cpp`. Canvas is on by default for the web, and there `Rndr` links
 `src/canvas/web/pre.js`, which builder does not relink for: touch a source after editing it.
 
+To see the desktop Canvas without a screen, set `RNDR_SAMPLE_SCREENSHOT` to a PNG path and run `window_sample`: it draws
+the scene offscreen, saves it there after 10 frames and exits, without ImGui. Screen captures of the GL window can come
+back blank. Use the Release build, since the Debug one takes over a minute to load the sky and the helmet.
+
 ## Commits
 
 `type(Scope): Sentence-case subject`, imperative, no trailing period — e.g.

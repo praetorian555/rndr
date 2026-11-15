@@ -1,3 +1,6 @@
+#include <cstdlib>
+#include <cstring>
+
 #include "opal/paths.h"
 #include "opal/time.h"
 
@@ -5,8 +8,11 @@
 #include "../../include/rndr/canvas/renderers/grid-renderer.hpp"
 #include "../../include/rndr/canvas/renderers/pbr-renderer.hpp"
 #include "rndr/application.hpp"
+#include "rndr/bitmap.hpp"
 #include "rndr/canvas/context.hpp"
 #include "rndr/canvas/draw-list.hpp"
+#include "rndr/canvas/render-target.hpp"
+#include "rndr/file.hpp"
 #include "rndr/projections.hpp"
 #include "rndr/canvas/texture.hpp"
 #include "rndr/fly-camera.hpp"
@@ -197,6 +203,19 @@ int main()
                 }
             });
 
+    // RNDR_SAMPLE_SCREENSHOT names a PNG: the scene is drawn offscreen, saved there after a few frames, and the sample
+    // exits. ImGui still draws to the window, so it is not in the image.
+    const char* screenshot_path = std::getenv("RNDR_SAMPLE_SCREENSHOT");
+    Canvas::RenderTarget screenshot_target;
+    if (screenshot_path != nullptr)
+    {
+        Canvas::RenderTargetDesc screenshot_desc;
+        screenshot_desc.AddColor(window_width, window_height, Canvas::Format::RGBA8)
+            .SetDepthStencil(window_width, window_height, Canvas::Format::D24S8);
+        screenshot_target = Canvas::RenderTarget::Create(screenshot_desc, "Screenshot").GetValue();
+    }
+    i32 frame_index = 0;
+
     FramesPerSecondCounter fps_counter;
     bool stats_window = true;
     f32 delta_seconds = 0.016f;
@@ -213,7 +232,14 @@ int main()
         controller.Tick(delta_seconds);
 
         Canvas::DrawList draw_list;
-        draw_list.SetRenderTarget(context);
+        if (screenshot_path != nullptr)
+        {
+            draw_list.SetRenderTarget(screenshot_target);
+        }
+        else
+        {
+            draw_list.SetRenderTarget(context);
+        }
         draw_list.Clear(Colors::k_black, 1.0f);
 
         const Matrix4x4f vp = controller.GetProjectionTransform() * controller.GetViewTransform();
@@ -240,6 +266,22 @@ int main()
         grid_renderer.Render(draw_list, controller.GetViewTransform(), controller.GetProjectionTransform());
 
         draw_list.Execute();
+
+        if (screenshot_path != nullptr && ++frame_index == 10)
+        {
+            // OpenGL reads the bottom row first, and an image file starts at the top.
+            Opal::DynamicArray<u8> pixels = screenshot_target.GetColorAttachment(0).Read().GetValue();
+            const u64 row_size = static_cast<u64>(window_width) * 4;
+            Opal::DynamicArray<u8> flipped(pixels.GetSize());
+            for (i32 row = 0; row < window_height; ++row)
+            {
+                std::memcpy(flipped.GetData() + row * row_size, pixels.GetData() + (window_height - 1 - row) * row_size, row_size);
+            }
+            auto bitmap = Bitmap::Create(window_width, window_height, 1, PixelFormat::R8G8B8A8_UNORM, 1, Opal::AsWritableBytes(flipped));
+            const bool saved = bitmap.HasValue() && File::SaveImage(bitmap.GetValue(), screenshot_path);
+            RNDR_LOG_INFO("Screenshot {} {}", saved ? "saved to" : "could not be saved to", screenshot_path);
+            break;
+        }
 
         imgui_context.StartFrame();
         ImGui::Begin("Stats", &stats_window);
