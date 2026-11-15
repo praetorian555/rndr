@@ -423,6 +423,13 @@ BUILDER_MODULE(WebWindowSample, m, t)
     m.link_flags = {"--use-port=emdawnwebgpu"};
 }
 
+// Canvas in a browser through the renderers. Rndr brings the WebGPU port.
+BUILDER_MODULE(WebCanvasSample, m, t)
+{
+    m.sources.Add("samples/web-canvas/web-canvas-sample.cpp");
+    m.private_deps = {"Rndr"};
+}
+
 BUILDER_TARGET(rndr, t, c)
 {
     t.kind = TargetKind::StaticLibrary;
@@ -510,4 +517,11 @@ BUILDER_TARGET(web_window_sample, t, c)
     t.modules = {"WebWindowSample"};
     t.web.page = "samples/web-window/index.html";
     t.enabled = c.GetBool("samples") && c.platform.Is(Platform::Web);
+}
+
+BUILDER_TARGET(web_canvas_sample, t, c)
+{
+    t.modules = {"WebCanvasSample"};
+    t.web.page = "samples/web-canvas/index.html";
+    t.enabled = c.GetBool("samples") && c.GetBool("canvas") && c.platform.Is(Platform::Web);
 }

@@ -1096,6 +1096,29 @@ Steps:
 9. **Sample.** `web_canvas_sample`, from `samples/web-canvas`, draws all five renderers on one page and moves the
    camera with the input of step 4 of the order. Run by hand in a visible browser, as `web_window_sample` was.
 
+   **Started ahead of steps 7 and 8, 2026-11-15,** with the two renderers there are. The rest join it as they land.
+   - **What it draws.** The grid through a `FlyCamera`, whose Basic projection is the WebGPU pair. Over it, the shape
+     renderer draws a compass and one of each of its shapes. The compass is seen from above, x right and z down as the
+     grid's axes run, with an arrow along the camera's heading. The circle in the row pulses, so a stalled frame loop
+     shows.
+   - **Input.**
+     - W, A, S and D move, and the arrow keys turn.
+     - Dragging with any mouse button looks around.
+     - The wheel scales the speed by 1.25 a notch, between 1 and 64.
+     - Looking is a drag rather than Pointer Lock, since `Application` cannot tell the sample that Escape let go of the
+       lock, and the mouse would then turn the camera without a button held.
+   - **Its own module.** Rndr brings the WebGPU port, so `WebCanvasSample` passes no flags. `SamplesShared` is left
+     out: `ExampleController` takes the mouse whenever it is enabled.
+   - **The overlay scales by the device pixel ratio,** since `ShapeRenderer` draws in device pixels.
+   - **Run in Claude's browser pane, 2026-11-15.**
+     - At 60 fps.
+     - A drag to the right and up turned the camera right and up.
+     - W held for 1.5 s moved it along the compass's heading.
+     - Three notches of the wheel took the speed from 8 to 16.
+     - At 600 x 700 and a ratio of 2, the canvas reconfigured to 1200 x 1024 with the right aspect.
+     - No console errors.
+     - Not yet run in a visible window of the default browser.
+
 Not covered:
 
 - Firefox and Safari, a software adapter, and recovery from a lost device, which is logged and leaves the context

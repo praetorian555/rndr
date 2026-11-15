@@ -1,0 +1,307 @@
+// Canvas in a browser: the grid seen through a fly camera, and the shape renderer drawing a compass and a row of every
+// shape it has over it. W, A, S and D move, the arrow keys turn, dragging with a mouse button looks around, and the wheel
+// changes the speed. See the Web Canvas section of docs/canvas-web-roadmap.md.
+
+#include <cmath>
+#include <cstdio>
+
+#include <emscripten/em_js.h>
+#include <emscripten/html5.h>
+
+#include "opal/container/scope-ptr.h"
+
+#include "rndr/application.hpp"
+#include "rndr/canvas/context.hpp"
+#include "rndr/canvas/draw-list.hpp"
+#include "rndr/canvas/renderers/grid-renderer.hpp"
+#include "rndr/canvas/renderers/shape-renderer.hpp"
+#include "rndr/colors.hpp"
+#include "rndr/fly-camera.hpp"
+#include "rndr/frames-per-second-counter.hpp"
+#include "rndr/generic-window.hpp"
+#include "rndr/input-system.hpp"
+
+// On wasm64 a pointer reaches JavaScript as a BigInt, which UTF8ToString does not take.
+EM_JS(void, SampleSetStatus, (const char* text), {
+    var element = document.getElementById('status');
+    if (element)
+    {
+        element.textContent = UTF8ToString(Number(text));
+    }
+});
+
+namespace
+{
+
+constexpr Rndr::Vector4f k_clear_color = {0.08f, 0.09f, 0.11f, 1.0f};
+constexpr Rndr::Vector4f k_panel_color = {0.0f, 0.0f, 0.0f, 0.55f};
+constexpr Rndr::Vector4f k_ring_color = {0.75f, 0.75f, 0.78f, 1.0f};
+constexpr Rndr::Vector4f k_x_axis_color = {0.9f, 0.2f, 0.2f, 1.0f};
+constexpr Rndr::Vector4f k_z_axis_color = {0.25f, 0.4f, 0.95f, 1.0f};
+constexpr Rndr::Vector4f k_heading_color = {1.0f, 0.8f, 0.2f, 1.0f};
+constexpr Rndr::f32 k_turn_speed = 1.5f;
+constexpr Rndr::f32 k_look_speed = 0.004f;
+constexpr Rndr::f32 k_min_move_speed = 1.0f;
+constexpr Rndr::f32 k_max_move_speed = 64.0f;
+
+/** Owns everything a frame uses, since main returns before the first one. The context is declared before the renderers so that it outlives them. */
+class WebCanvasSample : public Rndr::FrameHandler
+{
+public:
+    WebCanvasSample(Opal::ScopePtr<Rndr::Application> app, Rndr::GenericWindow& window, Rndr::Canvas::Context context)
+        : m_app(std::move(app)),
+          m_window(window),
+          m_context(std::move(context)),
+          m_camera(window.GetSize().x, window.GetSize().y,
+                   Rndr::FlyCameraDesc{.start_position = {0.0f, 3.0f, 12.0f}, .start_pitch_radians = -0.25f})
+    {
+    }
+
+    /** @return False when a renderer could not be created, which the log explains. */
+    bool Start()
+    {
+        auto grid = Rndr::Canvas::GridRenderer::Create(Opal::Ref<Rndr::Canvas::Context>(m_context));
+        auto shapes = Rndr::Canvas::ShapeRenderer::Create(Opal::Ref<Rndr::Canvas::Context>(m_context));
+        if (!grid.HasValue() || !shapes.HasValue())
+        {
+            return false;
+        }
+        m_grid = std::move(grid.GetValue());
+        m_shapes = std::move(shapes.GetValue());
+
+        m_app->on_window_resize.Bind(
+            [this](const Rndr::GenericWindow&, int width, int height)
+            {
+                m_context.Resize(width, height);
+                m_camera.SetScreenSize(width, height);
+            });
+        BindInput();
+        std::printf("WebGPU device ready. W A S D move, arrows turn, drag with a mouse button to look, the wheel sets the speed.\n");
+        return true;
+    }
+
+    bool Frame(Rndr::f32 delta_seconds) override
+    {
+        m_app->ProcessSystemEvents();
+        m_app->GetInputSystemChecked().ProcessSystemEvents(delta_seconds);
+        m_seconds += delta_seconds;
+        m_fps.Update(delta_seconds);
+
+        MoveCamera(delta_seconds);
+
+        Rndr::Canvas::DrawList list;
+        list.SetRenderTarget(m_context);
+        list.Clear(k_clear_color, 1.0f);
+        m_grid.Render(list, m_camera.FromWorldToCamera(), m_camera.FromCameraToNDC());
+        m_shapes.BeginFrame();
+        DrawOverlay();
+        m_shapes.Render(list);
+        list.Execute();
+        m_context.Present();
+
+        ReportStatus(delta_seconds);
+        return true;
+    }
+
+private:
+    void MoveCamera(Rndr::f32 delta_seconds)
+    {
+        const auto axis = [](bool positive, bool negative) { return (positive ? 1.0f : 0.0f) - (negative ? 1.0f : 0.0f); };
+        m_camera.MoveForward(m_move_speed * axis(m_keys.forward, m_keys.back));
+        m_camera.MoveRight(m_move_speed * axis(m_keys.right, m_keys.left));
+        m_camera.AddYaw(k_turn_speed * delta_seconds * axis(m_keys.turn_left, m_keys.turn_right));
+        m_camera.AddPitch(k_turn_speed * delta_seconds * axis(m_keys.look_up, m_keys.look_down));
+        m_camera.Tick(delta_seconds);
+    }
+
+    /** The compass in the lower-left corner, a row of every shape beside it, and a crosshair while looking around. */
+    void DrawOverlay()
+    {
+        const Rndr::f32 scale = static_cast<Rndr::f32>(emscripten_get_device_pixel_ratio());
+        const Rndr::Vector2i size = m_window.GetSize();
+
+        // Seen from above: world x to the right, world z down, as the grid's red and blue axes run.
+        const Rndr::Point2f center(64 * scale, 64 * scale);
+        m_shapes.DrawCircle(center, 52 * scale, k_ring_color, 48);
+        m_shapes.DrawCircle(center, 48 * scale, k_panel_color, 48);
+        m_shapes.DrawLine(center + Rndr::Vector2f(30 * scale, 0), center + Rndr::Vector2f(46 * scale, 0), k_x_axis_color, 3 * scale);
+        m_shapes.DrawLine(center - Rndr::Vector2f(0, 30 * scale), center - Rndr::Vector2f(0, 46 * scale), k_z_axis_color, 3 * scale);
+        const Rndr::Vector3f forward = m_camera.GetRotation() * Rndr::Vector3f(0, 0, -1);
+        const Rndr::Vector2f heading(forward.x, -forward.z);
+        if (heading.x * heading.x + heading.y * heading.y > 0.0001f)
+        {
+            m_shapes.DrawArrow(center, heading, k_heading_color, 40 * scale, 3 * scale, 12 * scale);
+        }
+        m_shapes.DrawCircle(center, 4 * scale, k_ring_color);
+
+        // One of each shape, the circle breathing so that a stalled frame loop shows.
+        const Rndr::f32 y = 64 * scale;
+        Rndr::f32 x = 140 * scale;
+        const Rndr::f32 step = 64 * scale;
+        m_shapes.DrawRect(Rndr::Point2f(x - 20 * scale, y - 20 * scale), Rndr::Vector2f(40 * scale, 40 * scale), Rndr::Colors::k_red);
+        x += step;
+        m_shapes.DrawTriangle(Rndr::Point2f(x - 22 * scale, y - 20 * scale), Rndr::Point2f(x + 22 * scale, y - 20 * scale),
+                              Rndr::Point2f(x, y + 22 * scale), Rndr::Colors::k_green);
+        x += step;
+        const Rndr::f32 radius = (16 + 5 * std::sin(m_seconds * 3.0f)) * scale;
+        m_shapes.DrawCircle(Rndr::Point2f(x, y), radius, Rndr::Colors::k_blue, 32);
+        x += step;
+        m_shapes.DrawLine(Rndr::Point2f(x - 20 * scale, y - 20 * scale), Rndr::Point2f(x + 20 * scale, y + 20 * scale),
+                          Rndr::Colors::k_yellow, 4 * scale);
+        x += step;
+        m_shapes.DrawBezierSquare(Rndr::Point2f(x - 22 * scale, y - 18 * scale), Rndr::Point2f(x, y + 40 * scale),
+                                  Rndr::Point2f(x + 22 * scale, y - 18 * scale), Rndr::Colors::k_pink, 3 * scale, 16);
+        x += step;
+        m_shapes.DrawBezierCubic(Rndr::Point2f(x - 24 * scale, y), Rndr::Point2f(x - 8 * scale, y + 36 * scale),
+                                 Rndr::Point2f(x + 8 * scale, y - 36 * scale), Rndr::Point2f(x + 24 * scale, y), Rndr::Colors::k_white,
+                                 3 * scale, 16);
+
+        if (m_is_looking)
+        {
+            const Rndr::Point2f middle(static_cast<Rndr::f32>(size.x) / 2, static_cast<Rndr::f32>(size.y) / 2);
+            m_shapes.DrawLine(middle - Rndr::Vector2f(10 * scale, 0), middle + Rndr::Vector2f(10 * scale, 0), Rndr::Colors::k_white,
+                              2 * scale);
+            m_shapes.DrawLine(middle - Rndr::Vector2f(0, 10 * scale), middle + Rndr::Vector2f(0, 10 * scale), Rndr::Colors::k_white,
+                              2 * scale);
+        }
+    }
+
+    void ReportStatus(Rndr::f32 delta_seconds)
+    {
+        m_seconds_since_status += delta_seconds;
+        if (m_seconds_since_status < 0.5f)
+        {
+            return;
+        }
+        m_seconds_since_status = 0.0f;
+        const Rndr::Point3f position = m_camera.GetPosition();
+        char status[192];
+        std::snprintf(status, sizeof(status), "%.0f fps, %d x %d device pixels, camera at %.1f, %.1f, %.1f, speed %.0f",
+                      static_cast<double>(m_fps.GetFramesPerSecond()), m_window.GetSize().x, m_window.GetSize().y,
+                      static_cast<double>(position.x), static_cast<double>(position.y), static_cast<double>(position.z),
+                      static_cast<double>(m_move_speed));
+        SampleSetStatus(status);
+    }
+
+    void BindKey(Rndr::InputContext& context, const char* name, Rndr::Key key, bool& held)
+    {
+        context.AddAction(name)
+            .GetValue()
+            .Bind(key, Rndr::Trigger::Pressed)
+            .Bind(key, Rndr::Trigger::Released)
+            .OnButton([&held](Rndr::Trigger trigger, bool) { held = trigger == Rndr::Trigger::Pressed; });
+    }
+
+    void BindInput()
+    {
+        Rndr::InputContext& context = m_app->GetInputSystemChecked().GetCurrentContext();
+        BindKey(context, "forward", Rndr::Key::W, m_keys.forward);
+        BindKey(context, "back", Rndr::Key::S, m_keys.back);
+        BindKey(context, "left", Rndr::Key::A, m_keys.left);
+        BindKey(context, "right", Rndr::Key::D, m_keys.right);
+        BindKey(context, "turn left", Rndr::Key::LeftArrow, m_keys.turn_left);
+        BindKey(context, "turn right", Rndr::Key::RightArrow, m_keys.turn_right);
+        BindKey(context, "look up", Rndr::Key::UpArrow, m_keys.look_up);
+        BindKey(context, "look down", Rndr::Key::DownArrow, m_keys.look_down);
+
+        Rndr::InputActionBuilder buttons = context.AddAction("look").GetValue();
+        for (Rndr::MouseButton button : {Rndr::MouseButton::Left, Rndr::MouseButton::Right, Rndr::MouseButton::Middle})
+        {
+            buttons.Bind(button, Rndr::Trigger::Pressed).Bind(button, Rndr::Trigger::Released);
+        }
+        buttons.OnMouseButton([this](Rndr::MouseButton, Rndr::Trigger trigger, const Rndr::Vector2i&)
+                              { m_is_looking = trigger == Rndr::Trigger::Pressed; });
+
+        context.AddAction("look around")
+            .GetValue()
+            .Bind(Rndr::MouseAxis::X)
+            .Bind(Rndr::MouseAxis::Y)
+            .OnMousePosition(
+                [this](Rndr::MouseAxis axis, Rndr::f32 delta)
+                {
+                    if (!m_is_looking)
+                    {
+                        return;
+                    }
+                    if (axis == Rndr::MouseAxis::X)
+                    {
+                        m_camera.AddYaw(-k_look_speed * delta);
+                    }
+                    else
+                    {
+                        m_camera.AddPitch(-k_look_speed * delta);
+                    }
+                });
+
+        context.AddAction("speed")
+            .GetValue()
+            .Bind(Rndr::MouseAxis::WheelY)
+            .OnMouseWheel(
+                [this](Rndr::f32, Rndr::f32 delta_y)
+                {
+                    const Rndr::f32 speed = m_move_speed * std::pow(1.25f, delta_y);
+                    m_move_speed = speed < k_min_move_speed ? k_min_move_speed : (speed > k_max_move_speed ? k_max_move_speed : speed);
+                });
+    }
+
+    struct HeldKeys
+    {
+        bool forward = false;
+        bool back = false;
+        bool left = false;
+        bool right = false;
+        bool turn_left = false;
+        bool turn_right = false;
+        bool look_up = false;
+        bool look_down = false;
+    };
+
+    Opal::ScopePtr<Rndr::Application> m_app;
+    Rndr::GenericWindow& m_window;
+    Rndr::Canvas::Context m_context;
+    Rndr::Canvas::GridRenderer m_grid;
+    Rndr::Canvas::ShapeRenderer m_shapes;
+    Rndr::FlyCamera m_camera;
+    Rndr::FramesPerSecondCounter m_fps{0.5f};
+    HeldKeys m_keys;
+    bool m_is_looking = false;
+    Rndr::f32 m_move_speed = 8.0f;
+    Rndr::f32 m_seconds = 0.0f;
+    Rndr::f32 m_seconds_since_status = 1.0f;
+};
+
+}  // namespace
+
+int main()
+{
+    auto app = Rndr::Application::Create(Rndr::ApplicationDesc{.enable_input_system = true});
+    if (!app.HasValue())
+    {
+        std::printf("Application::Create failed\n");
+        return 1;
+    }
+    Opal::ScopePtr<Rndr::Application> owned = std::move(app.GetValue());
+    auto window = owned->CreateGenericWindow(Rndr::GenericWindowDesc{});
+    if (!window.HasValue())
+    {
+        std::printf("The page has no canvas for the window\n");
+        return 1;
+    }
+    Opal::Ref<Rndr::GenericWindow> window_ref = window.GetValue().Clone();
+    auto context = Rndr::Canvas::Context::CreateContext(window_ref.Clone());
+    if (!context.HasValue())
+    {
+        SampleSetStatus("no WebGPU: this browser cannot run Canvas");
+        std::printf("No Canvas context, so nothing is drawn: the browser has no WebGPU, or no adapter for it\n");
+        return 1;
+    }
+    Opal::ScopePtr<Rndr::FrameHandler> sample = Opal::MakeScoped<Rndr::FrameHandler, WebCanvasSample>(
+        Opal::GetDefaultAllocator(), std::move(owned), window_ref.Get(), std::move(context.GetValue()));
+    if (!sample.IsValid() || !static_cast<WebCanvasSample*>(sample.Get())->Start())
+    {
+        SampleSetStatus("the renderers could not be created, see the output");
+        return 1;
+    }
+    Rndr::Application::RunFrames(std::move(sample));
+    return 0;
+}

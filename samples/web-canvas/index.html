@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{{ NAME }}}</title>
+<style>
+    html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 14px/1.4 monospace; }
+    body { display: flex; flex-direction: column; overflow: hidden; }
+    /* The window is the canvas's CSS size, so the layout decides it and the drawing buffer follows. */
+    #canvas { display: block; width: 100%; flex: 1 1 80%; min-height: 0; outline: none; }
+    #status, #help { padding: 4px 8px; background: #222; }
+    #help { color: #999; }
+    #output { flex: 0 0 15%; margin: 0; padding: 4px 8px; overflow-y: auto; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="help">W A S D move &middot; arrows turn &middot; drag with a mouse button to look &middot; wheel sets the speed</div>
+<div id="status">loading</div>
+<pre id="output"></pre>
+<script>
+    var output = document.getElementById('output');
+    function append(text) {
+        output.textContent += text + '\n';
+        var lines = output.textContent.split('\n');
+        if (lines.length > 200) {
+            output.textContent = lines.slice(lines.length - 200).join('\n');
+        }
+        output.scrollTop = output.scrollHeight;
+        console.log(text);
+    }
+    var Module = {
+        print: append,
+        printErr: function(text) { append('error: ' + text); },
+    };
+    if (!navigator.gpu) {
+        append('This browser has no WebGPU, so Canvas cannot draw.');
+    }
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>
