@@ -67,6 +67,9 @@ public:
     void Render(DrawList& draw_list, const Matrix4x4f& inverse_vp);
 
 private:
+    /** Bind @p cubemap to the brush's cube map slot: by name on the desktop, through the bake's slot on the web. */
+    void BindCubemap(const Texture& cubemap);
+
     Opal::Ref<Context> m_context;
     Shader m_shader;
     Brush m_brush;

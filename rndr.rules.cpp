@@ -30,6 +30,22 @@ static void BakeShader(Builder::Rules::ModuleRules& m, std::string_view source, 
         .Restat();
 }
 
+// On the web RNDR_CORE_ASSETS_DIR names this directory of emscripten's in-memory file system, and a program packs the
+// assets it reads into it with PreloadAssets. builder does not know the pack: a changed asset does not link again, and the
+// .data file is not installed.
+static constexpr const char* k_web_assets_dir = "/rndr-assets";
+
+// Pack each file, relative to assets/, into the program's .data file at the same path under k_web_assets_dir. The flag and
+// its value are one argument, since builder drops a repeated flag.
+static void PreloadAssets(Builder::Rules::ModuleRules& m, std::initializer_list<std::string_view> files)
+{
+    for (const std::string_view file : files)
+    {
+        m.link_flags.push_back("--preload-file=" + BUILDER_HERE("assets") + "/" + std::string(file) + "@" + k_web_assets_dir + "/" +
+                               std::string(file));
+    }
+}
+
 // Every module starts from cmake/compiler-warnings.cmake and cmake/compiler-options.cmake: strict, as
 // errors, with the few checks rndr turns back off. Vendored code opts out with Warnings::Off.
 BUILDER_MODULE_DEFAULTS(m, t)
@@ -91,10 +107,10 @@ BUILDER_MODULE(Rndr, m, t)
     {
         // Shared by both: the render target and the mesh branch on RNDR_WEB, and the rest has nothing to branch on.
         m.sources.Add("src/canvas", {"render-target.cpp", "vertex-layout.cpp", "mesh.cpp", "texture-file.cpp", "bitmap.cpp", "draw-list.cpp",
-                                     "shape-renderer.cpp", "grid-renderer.cpp"});
+                                     "shape-renderer.cpp", "grid-renderer.cpp", "bitmap-text-renderer.cpp", "cubemap-renderer.cpp"});
         if (web)
         {
-            // WebGPU, so far all but the text, cube map and PBR renderers.
+            // WebGPU, so far all but the PBR renderer.
             m.sources.Add("src/canvas/web",
                           {"device.cpp", "context.cpp", "buffer.cpp", "texture.cpp", "shader.cpp", "brush.cpp", "draw-list.cpp"});
             // Public: the Canvas headers include webgpu.h on the web, and every program that links Rndr needs the port.
@@ -107,7 +123,7 @@ BUILDER_MODULE(Rndr, m, t)
         else
         {
             m.sources.Add("src/canvas", {"context.cpp", "buffer.cpp", "texture.cpp", "shader.cpp", "brush.cpp", "timestamp-query.cpp",
-                                         "bitmap-text-renderer.cpp", "cubemap-renderer.cpp", "pbr-renderer.cpp"});
+                                         "pbr-renderer.cpp"});
             m.libs.push_back("opengl32.lib");
         }
         m.public_defines.push_back("RNDR_CANVAS");
@@ -148,8 +164,7 @@ BUILDER_MODULE(Rndr, m, t)
     else if (t.platform.Is(Platform::Web))
     {
         m.sources.Add("src/platform", {"web-application.cpp", "web-window.cpp"});
-        // The built-in shaders, baked for the web Canvas, which has no shader compiler. The renderers' four are not read
-        // yet.
+        // The built-in shaders, baked for the web Canvas, which has no shader compiler. The PBR renderer's is not read yet.
         BakeShader(m, "assets/shaders/bitmap-text-render.slang", "Rndr::Canvas::Baked::BitmapTextRender");
         BakeShader(m, "assets/shaders/canvas-pbr.slang", "Rndr::Canvas::Baked::CanvasPbr");
         BakeShader(m, "assets/shaders/canvas-grid.slang", "Rndr::Canvas::Baked::CanvasGrid");
@@ -208,7 +223,7 @@ BUILDER_MODULE(Rndr, m, t)
     m.public_defines.push_back("RNDR_VERSION_PATCH=" + version.substr(patch_at));
     m.public_defines.push_back(DefineString("RNDR_VERSION_STRING", version));
     m.public_defines.push_back(DefineString("RNDR_VERSION_FULL", version));
-    m.public_defines.push_back(DefineString("RNDR_CORE_ASSETS_DIR", BUILDER_HERE("assets")));
+    m.public_defines.push_back(DefineString("RNDR_CORE_ASSETS_DIR", web ? std::string(k_web_assets_dir) : BUILDER_HERE("assets")));
 
     // rndr_test: the suites the build has, with Catch2's macros replaced for a build without exceptions.
     m.test_deps = {"Catch2", "RndrTestSupport"};
@@ -406,6 +421,7 @@ BUILDER_MODULE(WebCanvasTest, m, t)
     m.private_deps = {"Rndr"};
     BakeShader(m, "test/shaders/web-canvas-test.slang", "Rndr::Test::Baked::WebCanvasTest");
     BakeShader(m, "test/shaders/web-canvas-compute.slang", "Rndr::Test::Baked::WebCanvasCompute");
+    PreloadAssets(m, {"OpenSans.ttf"});
 }
 
 BUILDER_MODULE(WebPlatformTest, m, t)

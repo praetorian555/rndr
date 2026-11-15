@@ -23,11 +23,15 @@
 #include "rndr/canvas/draw-list.hpp"
 #include "rndr/canvas/mesh.hpp"
 #include "rndr/canvas/render-target.hpp"
+#include "rndr/canvas/renderers/bitmap-text-renderer.hpp"
+#include "rndr/canvas/renderers/cubemap-renderer.hpp"
 #include "rndr/canvas/renderers/grid-renderer.hpp"
 #include "rndr/canvas/renderers/shape-renderer.hpp"
 #include "rndr/canvas/shader.hpp"
 #include "rndr/canvas/texture.hpp"
 #include "rndr/canvas/vertex-layout.hpp"
+#include "rndr/colors.hpp"
+#include "rndr/file.hpp"
 #include "rndr/generic-window.hpp"
 #include "rndr/projections.hpp"
 
@@ -1707,6 +1711,237 @@ void RendererCases()
     PopScope(device, "the renderer cases");
 }
 
+// The bitmap text renderer on the canvas, against the font packed here as the renderer packs it. At one sample a texel,
+// each glyph is its rectangle of the atlas copied one texel to a pixel, the top row of the rectangle at the top.
+void TextCases()
+{
+    const WGPUDevice device = Device(*g_context);
+    PushScope(device);
+
+    Canvas::BitmapTextRendererDesc missing;
+    missing.font_file_path = Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/missing.ttf");
+    CheckFails(Canvas::BitmapTextRenderer::Create(Opal::Ref<Canvas::Context>(g_context), missing), ErrorCode::FileNotFound,
+               "a font that was not preloaded");
+
+    constexpr i32 k_atlas_size = 1024;
+    constexpr i32 k_first = 32;
+    constexpr i32 k_count = 95;
+    constexpr float k_font_size = 24.0f;
+    Canvas::BitmapTextRendererDesc desc;
+    desc.font_file_path = Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/OpenSans.ttf");
+    desc.font_size = k_font_size;
+    desc.oversample_h = 1;
+    desc.oversample_v = 1;
+    auto result = Canvas::BitmapTextRenderer::Create(Opal::Ref<Canvas::Context>(g_context), desc);
+    Check(result.HasValue(), "BitmapTextRenderer is created from its baked shader and the preloaded font");
+    const Bytes font = Rndr::File::ReadEntireFile(desc.font_file_path);
+    if (!result.HasValue() || font.IsEmpty())
+    {
+        PopScope(device, "the text cases");
+        return;
+    }
+    auto* text = new Canvas::BitmapTextRenderer(std::move(result.GetValue()));
+
+    Bytes atlas;
+    atlas.Resize(static_cast<u64>(k_atlas_size) * k_atlas_size);
+    stbtt_packedchar packed[k_count];
+    stbtt_pack_context pack{};
+    stbtt_PackBegin(&pack, atlas.GetData(), k_atlas_size, k_atlas_size, k_atlas_size, 1, nullptr);
+    stbtt_PackSetOversampling(&pack, 1, 1);
+    stbtt_PackFontRange(&pack, font.GetData(), 0, k_font_size, k_first, k_count, packed);
+    stbtt_PackEnd(&pack);
+
+    // F tells a flip either way, and g reaches below the baseline. Positions are floored, so the fractions must not matter.
+    struct Glyph
+    {
+        const char* text;
+        float x;
+        float y;
+    };
+    constexpr Glyph k_glyphs[] = {{"F", 4.3f, 14.6f}, {"g", 30.0f, 14.0f}};
+    const Rndr::Vector2i size = g_window->GetSize();
+    Image expected(size.x, size.y, k_black);
+    text->BeginFrame();
+    for (const Glyph& glyph : k_glyphs)
+    {
+        Check(text->DrawText(Opal::StringUtf8(glyph.text), Rndr::Vector2f(glyph.x, glyph.y), Rndr::Colors::k_white), "DrawText takes '%s'",
+              glyph.text);
+        const i32 index = glyph.text[0] - k_first;
+        const stbtt_packedchar& p = packed[index];
+        float quad_x = 0;
+        float quad_y = 0;
+        stbtt_aligned_quad quad;
+        stbtt_GetPackedQuad(packed, k_atlas_size, k_atlas_size, index, &quad_x, &quad_y, &quad, 0);
+        const i32 width = p.x1 - p.x0;
+        const i32 height = p.y1 - p.y0;
+        Check(std::lround(quad.x1 - quad.x0) == width && std::lround(quad.y1 - quad.y0) == height,
+              "'%s' is %dx%d on screen as in the atlas", glyph.text, width, height);
+        const i32 left = static_cast<i32>(std::floor(std::floor(glyph.x) + p.xoff));
+        const i32 bottom = static_cast<i32>(std::floor(std::floor(glyph.y) - (p.yoff + quad.y1 - quad.y0)));
+        for (i32 j = 0; j < height; ++j)
+        {
+            for (i32 i = 0; i < width; ++i)
+            {
+                const i32 x = left + i;
+                const i32 row = size.y - bottom - height + j;
+                if (x < 0 || x >= size.x || row < 0 || row >= size.y)
+                {
+                    continue;
+                }
+                // White over black at this coverage, blended in linear light and stored as sRGB; alpha blends the same way.
+                const float coverage = atlas[static_cast<u64>(p.y0 + j) * k_atlas_size + p.x0 + i] / 255.0f;
+                const u8 encoded = EncodeSrgb8(coverage);
+                expected.Set(x, row, Rgba8{encoded, encoded, encoded, ToUnorm8(coverage * coverage + 1.0f - coverage)});
+            }
+        }
+    }
+    Canvas::DrawList list;
+    list.SetRenderTarget(*g_context);
+    list.Clear(ToFloat(k_black));
+    text->Render(list);
+    list.Execute();
+    ExpectCanvas("'F' and 'g' are their glyphs of the atlas, one texel to a pixel, upright", *g_context, expected, 2);
+
+    // The next frame holds only what was drawn after BeginFrame.
+    text->BeginFrame();
+    list.SetRenderTarget(*g_context);
+    list.Clear(ToFloat(k_black));
+    text->Render(list);
+    list.Execute();
+    ExpectCanvas("the next frame holds no text after BeginFrame", *g_context, Image(size.x, size.y, k_black), 0);
+    PopScope(device, "the text cases");
+}
+
+// The cube map renderer looking along each axis. Each 2x2 face has its own color per texel, and the inverse
+// view-projection turns the target's NDC into directions within 30 degrees of the axis, so each case sees one face whole.
+// Which texel lands where follows the cube map face table of WebGPU, OpenGL and Vulkan alike.
+void CubemapCases()
+{
+    const WGPUDevice device = Device(*g_context);
+    PushScope(device);
+    auto result = Canvas::CubemapRenderer::Create(Opal::Ref<Canvas::Context>(g_context));
+    Check(result.HasValue(), "CubemapRenderer is created from its baked shader");
+    if (!result.HasValue())
+    {
+        PopScope(device, "the cube map cases");
+        return;
+    }
+    auto* sky = new Canvas::CubemapRenderer(std::move(result.GetValue()));
+
+    constexpr i32 k_face = 2;
+    const auto texel = [](i32 face, i32 s, i32 t)
+    { return Rgba8{static_cast<u8>(face * 40 + 20), static_cast<u8>(s * 200 + 20), static_cast<u8>(t * 200 + 20), 255}; };
+    Bytes faces;
+    faces.Resize(6 * k_face * k_face * 4);
+    for (i32 face = 0; face < 6; ++face)
+    {
+        for (i32 t = 0; t < k_face; ++t)
+        {
+            for (i32 s = 0; s < k_face; ++s)
+            {
+                const Rgba8 color = texel(face, s, t);
+                u8* pixel = faces.GetData() + ((static_cast<u64>(face) * k_face + t) * k_face + s) * 4;
+                pixel[0] = color.r;
+                pixel[1] = color.g;
+                pixel[2] = color.b;
+                pixel[3] = color.a;
+            }
+        }
+    }
+    Canvas::TextureDesc desc = MakeTextureDesc(k_face, k_face, Canvas::Format::RGBA8);
+    desc.type = Canvas::TextureType::CubeMap;
+    desc.min_filter = Canvas::TextureFilter::Nearest;
+    desc.mag_filter = Canvas::TextureFilter::Nearest;
+    auto cube = Canvas::Texture::Create(desc, View(faces), "cube faces");
+    Check(cube.HasValue(), "a 2x2 cube map with a color per texel");
+    if (!cube.HasValue())
+    {
+        PopScope(device, "the cube map cases");
+        return;
+    }
+    auto* cube_texture = new Canvas::Texture(std::move(cube.GetValue()));
+    sky->SetCubemap(*cube_texture);
+
+    // Looking along each axis, with x and y of NDC along two directions across it.
+    struct View
+    {
+        const char* name;
+        float axis[3];
+        float across_x[3];
+        float across_y[3];
+    };
+    constexpr View k_views[] = {
+        {"+X", {1, 0, 0}, {0, 0, -1}, {0, 1, 0}},  {"-X", {-1, 0, 0}, {0, 0, 1}, {0, 1, 0}}, {"+Y", {0, 1, 0}, {1, 0, 0}, {0, 0, -1}},
+        {"-Y", {0, -1, 0}, {1, 0, 0}, {0, 0, 1}}, {"+Z", {0, 0, 1}, {1, 0, 0}, {0, 1, 0}},  {"-Z", {0, 0, -1}, {-1, 0, 0}, {0, 1, 0}},
+    };
+    for (const View& view : k_views)
+    {
+        Rndr::Matrix4x4f inverse_vp(1.0f);
+        for (i32 i = 0; i < 3; ++i)
+        {
+            inverse_vp.elements[i][0] = 0.5f * view.across_x[i];
+            inverse_vp.elements[i][1] = 0.5f * view.across_y[i];
+            inverse_vp.elements[i][2] = view.axis[i];
+            inverse_vp.elements[i][3] = 0;
+        }
+        Canvas::RenderTarget* target = NewTarget(false, view.name);
+        Canvas::DrawList list;
+        list.SetRenderTarget(*target);
+        list.Clear(ToFloat(k_black));
+        sky->Render(list, inverse_vp);
+        list.Execute();
+
+        Image expected(k_size, k_size, k_black);
+        for (i32 row = 0; row < k_size; ++row)
+        {
+            for (i32 x = 0; x < k_size; ++x)
+            {
+                float d[3];
+                for (i32 i = 0; i < 3; ++i)
+                {
+                    d[i] = 0.5f * expected.CenterX(x) * view.across_x[i] + 0.5f * expected.CenterY(row) * view.across_y[i] + view.axis[i];
+                }
+                const float ax = std::fabs(d[0]);
+                const float ay = std::fabs(d[1]);
+                const float az = std::fabs(d[2]);
+                i32 face = 0;
+                float sc = 0;
+                float tc = 0;
+                float ma = 0;
+                if (ax >= ay && ax >= az)
+                {
+                    face = d[0] > 0 ? 0 : 1;
+                    sc = d[0] > 0 ? -d[2] : d[2];
+                    tc = -d[1];
+                    ma = ax;
+                }
+                else if (ay >= az)
+                {
+                    face = d[1] > 0 ? 2 : 3;
+                    sc = d[0];
+                    tc = d[1] > 0 ? d[2] : -d[2];
+                    ma = ay;
+                }
+                else
+                {
+                    face = d[2] > 0 ? 4 : 5;
+                    sc = d[2] > 0 ? d[0] : -d[0];
+                    tc = -d[1];
+                    ma = az;
+                }
+                const i32 s = (sc / ma + 1.0f) * 0.5f < 0.5f ? 0 : 1;
+                const i32 t = (tc / ma + 1.0f) * 0.5f < 0.5f ? 0 : 1;
+                expected.Set(x, row, texel(face, s, t));
+            }
+        }
+        char what[96];
+        std::snprintf(what, sizeof(what), "looking along %s shows that face, each texel where the face table puts it", view.name);
+        // The name outlives the read: it is copied into a string kept for the page's lifetime.
+        ExpectTarget((new Opal::StringUtf8(what))->GetData(), *target, expected);
+    }
+    PopScope(device, "the cube map cases");
+}
+
 void ComputeCases()
 {
     namespace Compute = Rndr::Test::Baked::WebCanvasCompute;
@@ -1805,6 +2040,8 @@ int main()
         MipCases();
         ComputeCases();
         RendererCases();
+        TextCases();
+        CubemapCases();
     }
     else
     {

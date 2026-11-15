@@ -1,11 +1,18 @@
 #include "../../include/rndr/canvas/renderers/bitmap-text-renderer.hpp"
 
-#include "opal/paths.h"
+#include "rndr/canvas/check.hpp"
 #include "rndr/canvas/context.hpp"
-#include "rndr/canvas/gl-result.hpp"
-#include "rndr/projections.hpp"
 #include "rndr/file.hpp"
 #include "rndr/log.hpp"
+#include "rndr/projections.hpp"
+
+// The web has no shader compiler: the shader is the one rndr_bake made of the same file, and its uniform and atlas are
+// set through the bake's slots. Everything else is shared.
+#if RNDR_WEB
+#include "bitmap-text-render.baked.hpp"
+#else
+#include "opal/paths.h"
+#endif
 
 Rndr::Canvas::BitmapTextRenderer::BitmapTextRenderer(BitmapTextRenderer&& other) noexcept
     : m_context(std::move(other.m_context)),
@@ -57,8 +64,12 @@ Opal::Expected<Rndr::Canvas::BitmapTextRenderer, Rndr::ErrorCode> Rndr::Canvas::
 
     RNDR_CANVAS_CHECK_EXPECTED(renderer.UpdateFontAtlas(), ResultType);
 
+#if RNDR_WEB
+    auto shader_result = Shader::FromBaked(Baked::BitmapTextRender::k_shader, "Bitmap Text Renderer");
+#else
     const Opal::StringUtf8 shader_path = Opal::Paths::Combine(RNDR_CORE_ASSETS_DIR, "shaders", "bitmap-text-render.slang").GetValue();
     auto shader_result = Shader::FromSource(shader_path, "Bitmap Text Renderer");
+#endif
     RNDR_CANVAS_CHECK_EXPECTED(shader_result.GetErrorOr(ErrorCode::Success), ResultType);
     renderer.m_shader = std::move(shader_result).GetValue();
 
@@ -118,6 +129,7 @@ Rndr::ErrorCode Rndr::Canvas::BitmapTextRenderer::UpdateFontAtlas()
         pixel = val > 255 ? 255 : val & 0x000000ff;
     }
 
+#if !RNDR_WEB
     // Useful for debugging to dump rasterized atlas
     const auto bitmap_result =
         Rndr::Bitmap::Create(k_atlas_width, k_atlas_height, 1, Rndr::PixelFormat::R8_UNORM, 1, Opal::AsWritableBytes(m_atlas_data));
@@ -125,6 +137,7 @@ Rndr::ErrorCode Rndr::Canvas::BitmapTextRenderer::UpdateFontAtlas()
     {
         Rndr::File::SaveImage(bitmap_result.GetValue(), "atlas.png");
     }
+#endif
 
     const TextureDesc k_texture_desc{
         .width = k_atlas_width, .height = k_atlas_height, .type = TextureType::Texture2D, .format = Format::R8};
@@ -236,10 +249,16 @@ void Rndr::Canvas::BitmapTextRenderer::Render(DrawList& draw_list)
 {
     const f32 width = static_cast<f32>(m_context->GetWidth());
     const f32 height = static_cast<f32>(m_context->GetHeight());
+#if RNDR_WEB
+    const Baked::BitmapTextRender::Globals globals{OrthographicWebGPU(0, width, 0, height, -1.0f, 1.0f)};
+    (void)m_brush.Set(Baked::BitmapTextRender::k_globals, globals);
+    (void)m_brush.Set(Baked::BitmapTextRender::k_glyph_atlas, m_glyph_atlas);
+#else
     const Matrix4x4f mvp = OrthographicOpenGL(0, width, 0, height, -1.0f, 1.0f);
 
     (void)m_brush.SetUniform("mvp", mvp);
     m_brush.SetTexture("glyph_atlas", m_glyph_atlas);
+#endif
 
     draw_list.Draw(m_mesh, m_brush);
 }

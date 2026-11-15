@@ -212,6 +212,9 @@ A browser has no filesystem. Emscripten gives an in-memory one that is reset on 
 
 `RNDR_CORE_ASSETS_DIR` is a host path baked in at compile time, and the web build points it at a virtual path.
 
+The first is in, with step 7 of the Web Canvas: `RNDR_CORE_ASSETS_DIR` is `/rndr-assets` on the web, and a program's
+module packs what it reads there with `PreloadAssets` in `rndr.rules.cpp`, file by file, since `assets/` is 1.3 GB.
+
 ### 9. Threading
 
 The first build is single threaded. Outside Forge the only threads are in the audio device backends, and audio is out
@@ -1088,6 +1091,45 @@ Steps:
 7. **Bitmap text and cube map renderers.** The font reaches the page through `--preload-file`, under the virtual
    `RNDR_CORE_ASSETS_DIR` of hard part 8. Cases render a known string and compare its coverage with the atlas, and
    sample each cube face by looking along each axis.
+
+   **Done, 2026-11-15.**
+   - **The renderers.** `bitmap-text-renderer.cpp` and `cubemap-renderer.cpp` are shared now, as shape and grid are.
+     They branch where the shader is made, from `BitmapTextRender` and `CanvasCubemap`, and where the uniform and the
+     texture are set, through the bake's slots.
+     - The text projects with `OrthographicWebGPU`.
+     - The cube map takes the inverse view-projection from the caller, of the WebGPU pair. A private `BindCubemap`
+       holds the one branch its four binding sites share.
+     - The text renderer no longer writes `atlas.png` on the web, where the file would only fill the in-memory file
+       system. The desktop still writes it.
+   - **Assets.**
+     - On the web, `RNDR_CORE_ASSETS_DIR` is `/rndr-assets` in emscripten's in-memory file system.
+     - `PreloadAssets(m, {...})` in the rules packs single files from `assets/` to the same path there.
+       `web_canvas_test` packs the font, and `web_canvas_sample` packs the font and the sky.
+     - Each file is one `--preload-file=<host>@<virtual>` argument. Passed as two, builder dropped the repeated flag,
+       and the second path went to the link as an input.
+     - The `.data` file is still untracked by builder, as its section below says. A changed asset does not link again.
+   - **`web_canvas_test` grew to 204 checks** and passes in Debug at 1x and 2x and in Release.
+     - **Text.**
+       - A font that was not preloaded reports `FileNotFound`.
+       - At 24 px, with one sample a texel, the test packs OpenSans as the renderer does, with stb_truetype. It then
+         expects F and g on the canvas as their atlas rectangles copied one texel to a pixel. Each pixel is white over
+         black at the texel's coverage, blended in linear light and stored as sRGB, within 2.
+       - F shows a flip either way, and g reaches below the baseline. The positions have fractions, which the renderer
+         floors.
+       - The next frame after `BeginFrame` holds no text.
+     - **Cube map.**
+       - The cube map is 2x2 a face, nearest-filtered, with its own color per texel.
+       - Each of the six views looks along an axis, with NDC spread 30 degrees across it. Every pixel is expected at
+         the texel that the cube face table gives for its direction. WebGPU, OpenGL and Vulkan share that table, and
+         `texture-file.cpp` fills faces by it too.
+   - **Mutations.**
+     - Three fail it:
+       - the glyph quads' bottom texture coordinate replaced by the top;
+       - the text brush without alpha blending;
+       - the cube map's matrix transposed, which fails four of the six views.
+     - Projecting the text with `OrthographicOpenGL` does not fail it, and should not: for z = 0 that matrix differs
+       from WebGPU's only in depth, and both keep y up.
+   - **The desktop is unchanged.** `[canvas]` passes, 27 cases, in builder's build and in CMake's `build/msvc-debug`.
 8. **PBR renderer.** The uniformity fix, the renderer without its assimp loader, and a mesh built in code.
    - A cube under one directional light is compared at chosen pixels with the shading worked out on the CPU, unlit and
      lit.

@@ -1,9 +1,15 @@
 #include "../../include/rndr/canvas/renderers/cubemap-renderer.hpp"
 
-#include "opal/paths.h"
-
+#include "rndr/canvas/check.hpp"
 #include "rndr/canvas/context.hpp"
-#include "rndr/canvas/gl-result.hpp"
+
+// The web has no shader compiler: the shader is the one rndr_bake made of the same file, and its uniform and texture are
+// set through the bake's slots. The caller's inverse view-projection has to be of WebGPU's projection there.
+#if RNDR_WEB
+#include "canvas-cubemap.baked.hpp"
+#else
+#include "opal/paths.h"
+#endif
 
 Opal::Expected<Rndr::Canvas::CubemapRenderer, Rndr::ErrorCode> Rndr::Canvas::CubemapRenderer::Create(Opal::Ref<Context> context)
 {
@@ -11,8 +17,12 @@ Opal::Expected<Rndr::Canvas::CubemapRenderer, Rndr::ErrorCode> Rndr::Canvas::Cub
     CubemapRenderer renderer;
     renderer.m_context = std::move(context);
 
+#if RNDR_WEB
+    auto shader_result = Shader::FromBaked(Baked::CanvasCubemap::k_shader, "Cube Map Renderer");
+#else
     const Opal::StringUtf8 shader_path = Opal::Paths::Combine(RNDR_CORE_ASSETS_DIR, "shaders", "canvas-cubemap.slang").GetValue();
     auto shader_result = Shader::FromSource(shader_path, "Cube Map Renderer");
+#endif
     RNDR_CANVAS_CHECK_EXPECTED(shader_result.GetErrorOr(ErrorCode::Success), ResultType);
     renderer.m_shader = std::move(shader_result).GetValue();
 
@@ -49,7 +59,7 @@ Rndr::Canvas::CubemapRenderer::CubemapRenderer(CubemapRenderer&& other) noexcept
     m_brush.RebindShader(m_shader);
     if (m_owned_cubemap.IsValid())
     {
-        m_brush.SetTexture("cubemap", m_owned_cubemap);
+        BindCubemap(m_owned_cubemap);
     }
 }
 
@@ -65,7 +75,7 @@ Rndr::Canvas::CubemapRenderer& Rndr::Canvas::CubemapRenderer::operator=(CubemapR
         m_brush.RebindShader(m_shader);
         if (m_owned_cubemap.IsValid())
         {
-            m_brush.SetTexture("cubemap", m_owned_cubemap);
+            BindCubemap(m_owned_cubemap);
         }
     }
     return *this;
@@ -84,7 +94,7 @@ void Rndr::Canvas::CubemapRenderer::Destroy()
 
 void Rndr::Canvas::CubemapRenderer::SetCubemap(const Texture& cubemap)
 {
-    m_brush.SetTexture("cubemap", cubemap);
+    BindCubemap(cubemap);
 }
 
 Rndr::ErrorCode Rndr::Canvas::CubemapRenderer::SetEquirectangular(const Opal::StringUtf8& file_path, i32 face_size, TextureDesc desc)
@@ -92,12 +102,26 @@ Rndr::ErrorCode Rndr::Canvas::CubemapRenderer::SetEquirectangular(const Opal::St
     auto cubemap_result = Texture::FromEquirectangular(file_path, face_size, desc);
     RNDR_CANVAS_CHECK(cubemap_result.GetErrorOr(ErrorCode::Success));
     m_owned_cubemap = std::move(cubemap_result).GetValue();
-    m_brush.SetTexture("cubemap", m_owned_cubemap);
+    BindCubemap(m_owned_cubemap);
     return ErrorCode::Success;
 }
 
 void Rndr::Canvas::CubemapRenderer::Render(DrawList& draw_list, const Matrix4x4f& inverse_vp)
 {
+#if RNDR_WEB
+    const Baked::CanvasCubemap::Globals globals{inverse_vp};
+    (void)m_brush.Set(Baked::CanvasCubemap::k_globals, globals);
+#else
     (void)m_brush.SetUniform("inverse_vp", inverse_vp);
+#endif
     draw_list.Draw(m_mesh, m_brush);
+}
+
+void Rndr::Canvas::CubemapRenderer::BindCubemap(const Texture& cubemap)
+{
+#if RNDR_WEB
+    (void)m_brush.Set(Baked::CanvasCubemap::k_cubemap, cubemap);
+#else
+    m_brush.SetTexture("cubemap", cubemap);
+#endif
 }

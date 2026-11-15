@@ -126,7 +126,8 @@ The web backend (`src/platform/web-*.cpp`) is not in `rndr_test`: `html5.h` need
 `test/shaders/bake-test.slang` from the structs `rndr_bake` generated and reads every field back from the GPU.
 `web_canvas_test`, with `--page web_canvas_test.html --scales 1`, is the web Canvas: what it writes into buffers, textures
 and render targets it reads back through `ReadAsync`. `builder run web_canvas_sample --platform=web` serves the
-web Canvas sample, the renderers that exist on the web through a fly camera. Canvas is on by default for the web, and there `Rndr` links
+web Canvas sample, the renderers that exist on the web through a fly camera. On the web `RNDR_CORE_ASSETS_DIR` is
+`/rndr-assets`, and a program reads only the files its module packs there with `PreloadAssets` in `rndr.rules.cpp`. Canvas is on by default for the web, and there `Rndr` links
 `src/canvas/web/pre.js`, which builder does not relink for: touch a source after editing it.
 
 ## Commits
