@@ -1138,11 +1138,17 @@ Steps:
 9. **Sample.** `web_canvas_sample`, from `samples/web-canvas`, draws all five renderers on one page and moves the
    camera with the input of step 4 of the order. Run by hand in a visible browser, as `web_window_sample` was.
 
-   **Started ahead of steps 7 and 8, 2026-11-15,** with the two renderers there are. The rest join it as they land.
-   - **What it draws.** The grid through a `FlyCamera`, whose Basic projection is the WebGPU pair. Over it, the shape
-     renderer draws a compass and one of each of its shapes. The compass is seen from above, x right and z down as the
-     grid's axes run, with an arrow along the camera's heading. The circle in the row pulses, so a stalled frame loop
-     shows.
+   **Started ahead of steps 7 and 8, 2026-11-15,** with the two renderers there were. Step 7's two joined it the same
+   day; PBR waits for step 8.
+   - **What it draws.**
+     - Through a `FlyCamera`, whose Basic projection is the WebGPU pair:
+       - the sky, `Panorama_Sky_04` made into a cube map with mip levels, under a view without its translation;
+       - the grid.
+     - Over them, the shape renderer draws a compass and one of each of its shapes. The compass is seen from above, x
+       right and z down as the grid's axes run, with an arrow along the camera's heading. The circle in the row pulses,
+       so a stalled frame loop shows.
+     - The text renderer draws a title, the frame rate, the position and the speed on a dark panel, at 18 px times the
+       device pixel ratio.
    - **Input.**
      - W, A, S and D move, and the arrow keys turn.
      - Dragging with any mouse button looks around.
@@ -1159,6 +1165,8 @@ Steps:
      - Three notches of the wheel took the speed from 8 to 16.
      - At 600 x 700 and a ratio of 2, the canvas reconfigured to 1200 x 1024 with the right aspect.
      - No console errors.
+     - With the sky and the text, the sky stood upright, its clouds above the horizon and their reflection below as in
+       the panorama, and turned with a drag. The text read cleanly on its panel.
      - Not yet run in a visible window of the default browser.
 
 Not covered:

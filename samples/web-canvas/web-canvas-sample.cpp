@@ -1,6 +1,6 @@
-// Canvas in a browser: the grid seen through a fly camera, and the shape renderer drawing a compass and a row of every
-// shape it has over it. W, A, S and D move, the arrow keys turn, dragging with a mouse button looks around, and the wheel
-// changes the speed. See the Web Canvas section of docs/canvas-web-roadmap.md.
+// Canvas in a browser: a sky and the grid seen through a fly camera, and over them the shape renderer's compass and a row
+// of every shape it has, and the text renderer's title and stats. W, A, S and D move, the arrow keys turn, dragging with a
+// mouse button looks around, and the wheel changes the speed. See the Web Canvas section of docs/canvas-web-roadmap.md.
 
 #include <cmath>
 #include <cstdio>
@@ -13,6 +13,8 @@
 #include "rndr/application.hpp"
 #include "rndr/canvas/context.hpp"
 #include "rndr/canvas/draw-list.hpp"
+#include "rndr/canvas/renderers/bitmap-text-renderer.hpp"
+#include "rndr/canvas/renderers/cubemap-renderer.hpp"
 #include "rndr/canvas/renderers/grid-renderer.hpp"
 #include "rndr/canvas/renderers/shape-renderer.hpp"
 #include "rndr/colors.hpp"
@@ -57,17 +59,34 @@ public:
     {
     }
 
-    /** @return False when a renderer could not be created, which the log explains. */
+    /** @return False when a renderer could not be created or the sky not loaded, which the log explains. */
     bool Start()
     {
-        auto grid = Rndr::Canvas::GridRenderer::Create(Opal::Ref<Rndr::Canvas::Context>(m_context));
-        auto shapes = Rndr::Canvas::ShapeRenderer::Create(Opal::Ref<Rndr::Canvas::Context>(m_context));
-        if (!grid.HasValue() || !shapes.HasValue())
+        using ContextRef = Opal::Ref<Rndr::Canvas::Context>;
+        Rndr::Canvas::BitmapTextRendererDesc text_desc;
+        text_desc.font_file_path = Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/OpenSans.ttf");
+        text_desc.font_size = 18.0f * static_cast<Rndr::f32>(emscripten_get_device_pixel_ratio());
+        auto sky = Rndr::Canvas::CubemapRenderer::Create(ContextRef(m_context));
+        auto grid = Rndr::Canvas::GridRenderer::Create(ContextRef(m_context));
+        auto shapes = Rndr::Canvas::ShapeRenderer::Create(ContextRef(m_context));
+        auto text = Rndr::Canvas::BitmapTextRenderer::Create(ContextRef(m_context), text_desc);
+        if (!sky.HasValue() || !grid.HasValue() || !shapes.HasValue() || !text.HasValue())
         {
             return false;
         }
+        m_sky = std::move(sky.GetValue());
         m_grid = std::move(grid.GetValue());
         m_shapes = std::move(shapes.GetValue());
+        m_text = std::move(text.GetValue());
+
+        // The sky is turned into a cube map on the CPU, and its mip levels made on the GPU.
+        Rndr::Canvas::TextureDesc sky_desc;
+        sky_desc.use_mips = true;
+        if (m_sky.SetEquirectangular(Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/Panorama_Sky_04-512x512.png"), 0, sky_desc) !=
+            Rndr::ErrorCode::Success)
+        {
+            return false;
+        }
 
         m_app->on_window_resize.Bind(
             [this](const Rndr::GenericWindow&, int width, int height)
@@ -92,10 +111,22 @@ public:
         Rndr::Canvas::DrawList list;
         list.SetRenderTarget(m_context);
         list.Clear(k_clear_color, 1.0f);
+        // The sky is infinitely far, so it turns with the camera and never moves with it.
+        Rndr::Matrix4x4f rotation = m_camera.FromWorldToCamera();
+        rotation.elements[0][3] = 0;
+        rotation.elements[1][3] = 0;
+        rotation.elements[2][3] = 0;
+        const auto inverse_vp = Opal::Inverse(m_camera.FromCameraToNDC() * rotation);
+        if (inverse_vp.HasValue())
+        {
+            m_sky.Render(list, inverse_vp.GetValue());
+        }
         m_grid.Render(list, m_camera.FromWorldToCamera(), m_camera.FromCameraToNDC());
         m_shapes.BeginFrame();
+        m_text.BeginFrame();
         DrawOverlay();
         m_shapes.Render(list);
+        m_text.Render(list);
         list.Execute();
         m_context.Present();
 
@@ -114,11 +145,21 @@ private:
         m_camera.Tick(delta_seconds);
     }
 
-    /** The compass in the lower-left corner, a row of every shape beside it, and a crosshair while looking around. */
+    /** The title and stats in the top-left corner, the compass in the lower-left, a row of every shape beside it, and a crosshair while looking around. */
     void DrawOverlay()
     {
         const Rndr::f32 scale = static_cast<Rndr::f32>(emscripten_get_device_pixel_ratio());
         const Rndr::Vector2i size = m_window.GetSize();
+
+        const Rndr::f32 top = static_cast<Rndr::f32>(size.y);
+        m_shapes.DrawRect(Rndr::Point2f(4 * scale, top - 60 * scale), Rndr::Vector2f(380 * scale, 56 * scale), k_panel_color);
+        m_text.DrawText("rndr Canvas on WebGPU", Rndr::Vector2f(12 * scale, top - 26 * scale), Rndr::Colors::k_white);
+        const Rndr::Point3f position = m_camera.GetPosition();
+        char stats[128];
+        std::snprintf(stats, sizeof(stats), "%.0f fps   camera %.1f, %.1f, %.1f   speed %.0f", static_cast<double>(m_fps.GetFramesPerSecond()),
+                      static_cast<double>(position.x), static_cast<double>(position.y), static_cast<double>(position.z),
+                      static_cast<double>(m_move_speed));
+        m_text.DrawText(Opal::StringUtf8(stats), Rndr::Vector2f(12 * scale, top - 50 * scale), k_ring_color);
 
         // Seen from above: world x to the right, world z down, as the grid's red and blue axes run.
         const Rndr::Point2f center(64 * scale, 64 * scale);
@@ -259,8 +300,10 @@ private:
     Opal::ScopePtr<Rndr::Application> m_app;
     Rndr::GenericWindow& m_window;
     Rndr::Canvas::Context m_context;
+    Rndr::Canvas::CubemapRenderer m_sky;
     Rndr::Canvas::GridRenderer m_grid;
     Rndr::Canvas::ShapeRenderer m_shapes;
+    Rndr::Canvas::BitmapTextRenderer m_text;
     Rndr::FlyCamera m_camera;
     Rndr::FramesPerSecondCounter m_fps{0.5f};
     HeldKeys m_keys;

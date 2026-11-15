@@ -444,6 +444,7 @@ BUILDER_MODULE(WebCanvasSample, m, t)
 {
     m.sources.Add("samples/web-canvas/web-canvas-sample.cpp");
     m.private_deps = {"Rndr"};
+    PreloadAssets(m, {"OpenSans.ttf", "Panorama_Sky_04-512x512.png"});
 }
 
 BUILDER_TARGET(rndr, t, c)
