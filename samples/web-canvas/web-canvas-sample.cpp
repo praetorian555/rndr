@@ -1,6 +1,7 @@
-// Canvas in a browser: a sky and the grid seen through a fly camera, and over them the shape renderer's compass and a row
-// of every shape it has, and the text renderer's title and stats. W, A, S and D move, the arrow keys turn, dragging with a
-// mouse button looks around, and the wheel changes the speed. See the Web Canvas section of docs/canvas-web-roadmap.md.
+// Canvas in a browser, all five renderers: a sky, PBR shapes under a sun and a circling light, and the grid, seen through
+// a fly camera, and over them the shape renderer's compass and a row of every shape it has, and the text renderer's title
+// and stats. W, A, S and D move, the arrow keys turn, dragging with a mouse button looks around, and the wheel changes the
+// speed. See the Web Canvas section of docs/canvas-web-roadmap.md.
 
 #include <cmath>
 #include <cstdio>
@@ -16,7 +17,9 @@
 #include "rndr/canvas/renderers/bitmap-text-renderer.hpp"
 #include "rndr/canvas/renderers/cubemap-renderer.hpp"
 #include "rndr/canvas/renderers/grid-renderer.hpp"
+#include "rndr/canvas/renderers/pbr-renderer.hpp"
 #include "rndr/canvas/renderers/shape-renderer.hpp"
+#include "rndr/canvas/texture.hpp"
 #include "rndr/colors.hpp"
 #include "rndr/fly-camera.hpp"
 #include "rndr/frames-per-second-counter.hpp"
@@ -70,7 +73,10 @@ public:
         auto grid = Rndr::Canvas::GridRenderer::Create(ContextRef(m_context));
         auto shapes = Rndr::Canvas::ShapeRenderer::Create(ContextRef(m_context));
         auto text = Rndr::Canvas::BitmapTextRenderer::Create(ContextRef(m_context), text_desc);
-        if (!sky.HasValue() || !grid.HasValue() || !shapes.HasValue() || !text.HasValue())
+        auto pbr = Rndr::Canvas::PbrRenderer::Create(ContextRef(m_context));
+        const Rndr::Canvas::TextureDesc checker_desc{.wrap_u = Rndr::Canvas::TextureWrap::Repeat, .wrap_v = Rndr::Canvas::TextureWrap::Repeat};
+        auto checker = Rndr::Canvas::Texture::FromFile(Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/default-texture.png"), checker_desc, true);
+        if (!sky.HasValue() || !grid.HasValue() || !shapes.HasValue() || !text.HasValue() || !pbr.HasValue() || !checker.HasValue())
         {
             return false;
         }
@@ -78,6 +84,8 @@ public:
         m_grid = std::move(grid.GetValue());
         m_shapes = std::move(shapes.GetValue());
         m_text = std::move(text.GetValue());
+        m_pbr = std::move(pbr.GetValue());
+        m_checker = std::move(checker.GetValue());
 
         // The sky is turned into a cube map on the CPU, and its mip levels made on the GPU.
         Rndr::Canvas::TextureDesc sky_desc;
@@ -121,6 +129,8 @@ public:
         {
             m_sky.Render(list, inverse_vp.GetValue());
         }
+        DrawScene();
+        m_pbr.Render(list);
         m_grid.Render(list, m_camera.FromWorldToCamera(), m_camera.FromCameraToNDC());
         m_shapes.BeginFrame();
         m_text.BeginFrame();
@@ -135,6 +145,37 @@ public:
     }
 
 private:
+    /** A green cube, a checkered sphere, and a row of white spheres from rough to smooth and from dielectric to metal. */
+    void DrawScene()
+    {
+        m_pbr.BeginFrame();
+        m_pbr.SetViewProjection(m_camera.FromCameraToNDC() * m_camera.FromWorldToCamera());
+        m_pbr.SetCameraPosition(m_camera.GetPosition());
+        m_pbr.AddDirectionalLight(Rndr::Vector3f(0.4f, 1.0f, 0.6f), Rndr::Vector4f(1.0f, 0.95f, 0.85f, 1.0f));
+        const Rndr::f32 angle = m_seconds * 0.8f;
+        m_pbr.AddPointLight(Rndr::Point3f(6.0f * std::cos(angle), 3.0f, 6.0f * std::sin(angle)), Rndr::Vector4f(1.0f, 0.4f, 0.2f, 1.0f));
+
+        Rndr::Canvas::PbrMaterialDesc green{.material_name = "Green", .albedo_color = Rndr::Colors::k_green};
+        (void)m_pbr.DrawCube(Opal::Translate(Rndr::Vector3f{-2.5f, 1.0f, 0.0f}) * Opal::RotateY(m_seconds * 20.0f), green);
+
+        Rndr::Canvas::PbrMaterialDesc checkered{.material_name = "Checkered",
+                                                .albedo_texture = Opal::Ref<const Rndr::Canvas::Texture>(m_checker)};
+        (void)m_pbr.DrawSphere(Opal::Translate(Rndr::Vector3f{2.5f, 1.0f, 0.0f}), checkered, 2.0f, 2.0f);
+
+        constexpr Rndr::i32 k_count = 5;
+        for (Rndr::i32 i = 0; i < k_count; ++i)
+        {
+            const Rndr::f32 t = static_cast<Rndr::f32>(i) / (k_count - 1);
+            Rndr::Canvas::PbrMaterialDesc material{.material_name = "Row",
+                                                   .albedo_color = Rndr::Vector4f(0.9f, 0.9f, 0.9f, 1.0f),
+                                                   .roughness = Rndr::Vector4f(1.0f - 0.9f * t, 1.0f - 0.9f * t, 0.0f, 0.0f),
+                                                   .metallic_factor = t};
+            const Rndr::Matrix4x4f transform = Opal::Translate(Rndr::Vector3f{(static_cast<Rndr::f32>(i) - 2.0f) * 1.6f, 0.6f, -4.0f}) *
+                                               Opal::Scale(0.6f);
+            (void)m_pbr.DrawSphere(transform, material);
+        }
+    }
+
     void MoveCamera(Rndr::f32 delta_seconds)
     {
         const auto axis = [](bool positive, bool negative) { return (positive ? 1.0f : 0.0f) - (negative ? 1.0f : 0.0f); };
@@ -301,6 +342,8 @@ private:
     Rndr::GenericWindow& m_window;
     Rndr::Canvas::Context m_context;
     Rndr::Canvas::CubemapRenderer m_sky;
+    Rndr::Canvas::Texture m_checker;
+    Rndr::Canvas::PbrRenderer m_pbr;
     Rndr::Canvas::GridRenderer m_grid;
     Rndr::Canvas::ShapeRenderer m_shapes;
     Rndr::Canvas::BitmapTextRenderer m_text;

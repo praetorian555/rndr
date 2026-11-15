@@ -1192,11 +1192,15 @@ Steps:
 9. **Sample.** `web_canvas_sample`, from `samples/web-canvas`, draws all five renderers on one page and moves the
    camera with the input of step 4 of the order. Run by hand in a visible browser, as `web_window_sample` was.
 
-   **Started ahead of steps 7 and 8, 2026-11-15,** with the two renderers there were. Step 7's two joined it the same
-   day; PBR waits for step 8.
+   **Started ahead of steps 7 and 8, 2026-11-15,** with the two renderers there were. Step 7's two and step 8's PBR
+   joined it the same day, so it draws all five.
    - **What it draws.**
      - Through a `FlyCamera`, whose Basic projection is the WebGPU pair:
        - the sky, `Panorama_Sky_04` made into a cube map with mip levels, under a view without its translation;
+       - with PBR, under a sun and an orange point light that circles the scene:
+         - a green cube that turns;
+         - a sphere checkered with `default-texture.png`;
+         - a row of five white spheres, from rough and dielectric to smooth and metal;
        - the grid.
      - Over them, the shape renderer draws a compass and one of each of its shapes. The compass is seen from above, x
        right and z down as the grid's axes run, with an arrow along the camera's heading. The circle in the row pulses,
@@ -1221,6 +1225,11 @@ Steps:
      - No console errors.
      - With the sky and the text, the sky stood upright, its clouds above the horizon and their reflection below as in
        the panorama, and turned with a drag. The text read cleanly on its panel.
+     - With PBR:
+       - the cube was lit on its faces toward the sun;
+       - the checker wrapped the sphere twice;
+       - the smooth metal spheres of the row showed highlights that the rough ones did not;
+       - the sample kept up with the pane's `requestAnimationFrame`, 21 a second while the pane had no focus.
      - Not yet run in a visible window of the default browser.
 
 Not covered:
