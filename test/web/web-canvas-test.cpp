@@ -1574,6 +1574,53 @@ void MipCases()
     PopScope(device, "the mip cases");
 }
 
+// Arithmetic for colors and vectors worked out on the CPU.
+
+struct F3
+{
+    float x = 0;
+    float y = 0;
+    float z = 0;
+};
+
+F3 operator+(F3 a, F3 b)
+{
+    return {a.x + b.x, a.y + b.y, a.z + b.z};
+}
+F3 operator-(F3 a, F3 b)
+{
+    return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+F3 operator*(F3 a, float s)
+{
+    return {a.x * s, a.y * s, a.z * s};
+}
+F3 operator*(F3 a, F3 b)
+{
+    return {a.x * b.x, a.y * b.y, a.z * b.z};
+}
+float Dot(F3 a, F3 b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+F3 Normalize(F3 a)
+{
+    return a * (1.0f / std::sqrt(Dot(a, a)));
+}
+float Saturate(float value)
+{
+    return value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
+}
+float Clamp(float value, float low, float high)
+{
+    return value < low ? low : (value > high ? high : value);
+}
+
+Rgba8 ToRgba8(F3 color, float alpha)
+{
+    return Rgba8{ToUnorm8(color.x), ToUnorm8(color.y), ToUnorm8(color.z), ToUnorm8(alpha)};
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The shape and grid renderers, on the WebGPU projection. ShapeRenderer projects window pixels from the lower-left
 // corner over the whole context, so its cases draw on the canvas, where the pixel in row r of a canvas H high has its
@@ -1660,8 +1707,9 @@ void RendererCases()
         ExpectCanvas("the next frame holds only what was drawn after BeginFrame", *g_context, next, 1);
     }
 
-    // The grid from above, orthographic, 4 pixels to a unit: the Z axis down the middle in blue, the X axis across it in
-    // red. Away from the lines, at a quarter of a unit and more, the grid's alpha is 0 and the clear stays.
+    // The grid from above, orthographic, over black, against canvas-grid.slang's fragment worked out on the CPU. Near, at
+    // 32 pixels a unit, the X and Z axes and a line of each direction are each wider than a pixel. Far, at half a pixel
+    // a unit, the lines fade to the grid's average coverage, so away from the axes every pixel is the same.
     auto grid_result = Canvas::GridRenderer::Create(Opal::Ref<Canvas::Context>(g_context));
     Check(grid_result.HasValue(), "GridRenderer is created from its baked shader");
     if (grid_result.HasValue())
@@ -1669,9 +1717,6 @@ void RendererCases()
         auto* grid = new Canvas::GridRenderer(std::move(grid_result.GetValue()));
         constexpr i32 k_width = 64;
         constexpr i32 k_height = 48;
-        Canvas::RenderTargetDesc desc;
-        desc.AddColor(k_width, k_height, Canvas::Format::RGBA8).SetDepthStencil(k_width, k_height, Canvas::Format::D32F);
-        auto* target = new Canvas::RenderTarget(std::move(Canvas::RenderTarget::Create(desc, "grid target").GetValue()));
         // Looking down from y = 10: view x is world x, view y is world -z, and the ground is 10 in front.
         Rndr::Matrix4x4f view(1.0f);
         view.elements[1][1] = 0;
@@ -1679,35 +1724,71 @@ void RendererCases()
         view.elements[2][1] = 1;
         view.elements[2][2] = 0;
         view.elements[2][3] = -10;
-        const Rndr::Matrix4x4f projection = Rndr::OrthographicWebGPU(-8, 8, -6, 6, 1, 100);
-        list.SetRenderTarget(*target);
-        list.Clear(ToFloat(k_black), 1.0f);
-        grid->Render(list, view, projection);
-        list.Execute();
 
-        Image expected(k_width, k_height, k_black);
-        for (i32 row = 0; row < k_height; ++row)
+        const auto smoothstep = [](float edge0, float edge1, float x)
         {
-            for (i32 x = 0; x < k_width; ++x)
+            const float t = Saturate((x - edge0) / (edge1 - edge0));
+            return t * t * (3.0f - 2.0f * t);
+        };
+        const auto coverage = [&smoothstep](float distance, float deriv, float width)
+        {
+            const float draw = std::fmin(std::fmax(width, deriv), 0.5f);
+            const float aa = std::fmax(deriv, 0.000001f) * 1.5f;
+            return (1.0f - smoothstep(draw - aa, draw + aa, distance)) * Saturate(width / draw);
+        };
+        const auto line = [&coverage](float u, float deriv)
+        {
+            const float distance = 1.0f - std::fabs((u - std::floor(u)) * 2.0f - 1.0f);
+            const float c = coverage(distance, deriv, 0.02f);
+            return c + (0.02f - c) * Saturate(deriv * 2.0f - 1.0f);
+        };
+        struct GridView
+        {
+            const char* what;
+            float left;
+            float right;
+            float bottom;
+            float top;
+        };
+        constexpr GridView k_views[] = {
+            {"the grid near: both axes and a line each way, without a dark edge", -0.5f, 1.5f, -0.25f, 1.25f},
+            {"the grid far: its lines faded to their average, not aliased", -64.0f, 64.0f, -48.0f, 48.0f},
+        };
+        for (const GridView& grid_view : k_views)
+        {
+            Canvas::RenderTargetDesc desc;
+            desc.AddColor(k_width, k_height, Canvas::Format::RGBA8).SetDepthStencil(k_width, k_height, Canvas::Format::D32F);
+            auto* target = new Canvas::RenderTarget(std::move(Canvas::RenderTarget::Create(desc, "grid target").GetValue()));
+            list.SetRenderTarget(*target);
+            list.Clear(ToFloat(k_black), 1.0f);
+            grid->Render(list, view, Rndr::OrthographicWebGPU(grid_view.left, grid_view.right, grid_view.bottom, grid_view.top, 1, 100));
+            list.Execute();
+
+            const float du = (grid_view.right - grid_view.left) / k_width;
+            const float dv = (grid_view.top - grid_view.bottom) / k_height;
+            Image expected(k_width, k_height, k_black);
+            for (i32 row = 0; row < k_height; ++row)
             {
-                const bool z_axis = x == 31 || x == 32;
-                const bool x_axis = row == 23 || row == 24;
-                const bool between_lines = (x % 4 == 1 || x % 4 == 2) && (row % 4 == 1 || row % 4 == 2);
-                if (z_axis)
+                for (i32 x = 0; x < k_width; ++x)
                 {
-                    expected.Set(x, row, k_blue);
-                }
-                else if (x_axis)
-                {
-                    expected.Set(x, row, k_red);
-                }
-                else if (!between_lines)
-                {
-                    expected.DontCare(x, row);
+                    const float u = grid_view.left + (static_cast<float>(x) + 0.5f) * du;
+                    const float v = -(grid_view.top - (static_cast<float>(row) + 0.5f) * dv);
+                    const float line_u = line(u, du);
+                    const float lines = line_u + (1.0f - line_u) * line(v, dv);
+                    // White lines, then the red X axis and the blue Z axis over them, premultiplied; blended over black.
+                    F3 color{lines, lines, lines};
+                    float alpha = lines;
+                    const float x_axis = coverage(std::fabs(v) * 2.0f, dv, 0.04f);
+                    color = F3{1, 0, 0} * x_axis + color * (1.0f - x_axis);
+                    alpha = x_axis + alpha * (1.0f - x_axis);
+                    const float z_axis = coverage(std::fabs(u) * 2.0f, du, 0.04f);
+                    color = F3{0, 0, 1} * z_axis + color * (1.0f - z_axis);
+                    alpha = z_axis + alpha * (1.0f - z_axis);
+                    expected.Set(x, row, ToRgba8(color, alpha * alpha + 1.0f - alpha));
                 }
             }
+            ExpectTarget(grid_view.what, *target, expected, 2);
         }
-        ExpectTarget("the grid from above: its axes, and the clear between its lines", *target, expected);
     }
     PopScope(device, "the renderer cases");
 }
@@ -1951,46 +2032,6 @@ constexpr i32 k_pbr_size = 16;
 constexpr float k_pbr_half = 0.6f;
 constexpr float k_pi = 3.14159265358979f;
 
-struct F3
-{
-    float x = 0;
-    float y = 0;
-    float z = 0;
-};
-
-F3 operator+(F3 a, F3 b)
-{
-    return {a.x + b.x, a.y + b.y, a.z + b.z};
-}
-F3 operator-(F3 a, F3 b)
-{
-    return {a.x - b.x, a.y - b.y, a.z - b.z};
-}
-F3 operator*(F3 a, float s)
-{
-    return {a.x * s, a.y * s, a.z * s};
-}
-F3 operator*(F3 a, F3 b)
-{
-    return {a.x * b.x, a.y * b.y, a.z * b.z};
-}
-float Dot(F3 a, F3 b)
-{
-    return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-F3 Normalize(F3 a)
-{
-    return a * (1.0f / std::sqrt(Dot(a, a)));
-}
-float Saturate(float value)
-{
-    return value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
-}
-float Clamp(float value, float low, float high)
-{
-    return value < low ? low : (value > high ? high : value);
-}
-
 struct PbrLight
 {
     F3 vector;
@@ -2050,11 +2091,6 @@ F3 ShadePbr(const PbrPixel& pixel, F3 position, F3 camera, const PbrLight* light
     const F3 emissive{std::pow(pixel.emissive.x, 2.2f), std::pow(pixel.emissive.y, 2.2f), std::pow(pixel.emissive.z, 2.2f)};
     const F3 total = emissive + color;
     return {std::pow(total.x, 1.0f / 2.2f), std::pow(total.y, 1.0f / 2.2f), std::pow(total.z, 1.0f / 2.2f)};
-}
-
-Rgba8 ToRgba8(F3 color, float alpha)
-{
-    return Rgba8{ToUnorm8(color.x), ToUnorm8(color.y), ToUnorm8(color.z), ToUnorm8(alpha)};
 }
 
 Canvas::Texture* NewTexel(Rgba8 texel, const char* name)

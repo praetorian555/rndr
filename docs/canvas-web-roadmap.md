@@ -1084,6 +1084,22 @@ Steps:
        16-sided circle. Then the next frame after `BeginFrame` holds only its own rectangle.
      - The grid is seen from above with `OrthographicWebGPU`, 4 pixels to a unit. The test checks its blue Z and red
        X axes, and the clear between its lines, where the grid's alpha is 0.
+     - **Later, 2026-11-15: the grid's shader was rewritten, and these cases with it.**
+       - **The dark edges.** The old fragment wrote a line's soft edge as gray at full alpha, so every line had a dark
+         edge, and a black band formed where the lines crowded together at the horizon.
+       - **The aliasing.** The axes were hard-edged, and the lines kept their pattern at any distance, where it broke
+         into moiré.
+       - **The new shader** follows Ben Golus's "pristine grid":
+         - a line has one color and puts its coverage in alpha;
+         - a line thinner than a pixel is dimmed to match;
+         - where a cell nears a pixel, the lines fade to their average;
+         - the axes are anti-aliased the same way.
+       - **The cases** work the fragment out on the CPU for every pixel, within 2. The near view, at 32 pixels a unit,
+         holds both axes and a line each way, each wider than a pixel. The far view, at half a pixel a unit, has the
+         lines at their uniform average.
+       - **Mutations.** The old shader fails both views. Without the fade to the average, the far view fails.
+       - `web_canvas_test` has 231 checks after this, and passes in Debug at 1x and 2x and in Release. `[canvas]` compiles
+         the shader on OpenGL in both desktop builds.
    - **Four mutations fail it:**
      - the orthographic pair keeping Vulkan's flip, which also fails the desktop case;
      - the grid's view and projection swapped;

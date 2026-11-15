@@ -541,6 +541,11 @@ text.UpdateFontSize(48.0f);
 
 Renders an infinite ground-plane grid with colored axis lines (X in red, Z in blue).
 
+The lines are anti-aliased after Ben Golus's "pristine grid". A line keeps one color and puts its coverage of the pixel
+in alpha, so its edges blend into whatever is behind the grid. A line thinner than a pixel is drawn a pixel wide and
+dimmed to match. Where a grid cell shrinks toward a pixel, toward the horizon, the lines fade to their average coverage
+instead of breaking into moiré. The axes dim with distance the same way.
+
 ```cpp
 auto grid = Canvas::GridRenderer::Create(context).GetValue();
 
