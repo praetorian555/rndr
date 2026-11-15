@@ -2136,6 +2136,10 @@ F3 ShadePbr(const PbrPixel& pixel, F3 position, F3 camera, const PbrLight* light
     for (i32 i = 0; i < light_count; ++i)
     {
         const F3 l = Normalize(lights[i].is_point ? lights[i].vector - position : lights[i].vector);
+        if (Dot(n, l) <= 0.0f)
+        {
+            continue;
+        }
         const F3 h = Normalize(l + v);
         const float n_dot_l = Clamp(Dot(n, l), 0.001f, 1.0f);
         const float n_dot_h = Saturate(Dot(n, h));
@@ -2303,6 +2307,10 @@ void PbrCases()
                             std::pow(emissive_linear.z, 1.0f / 2.2f)};
     ExpectPbr("lit without lights, the emissive sRGB texel decoded once", *pbr, with_emissive, k_lit, nullptr, 0,
               [&](F3) { return ToRgba8(emissive_shown, 1.0f); }, 1);
+
+    // A light behind the face, with nothing else, leaves it black.
+    const PbrLight k_back_light[] = {{{0.2f, 0.1f, -1.0f}, {1.0f, 1.0f, 1.0f}}};
+    ExpectPbr("lit only from behind, the face stays black", *pbr, plain, k_lit, k_back_light, 1, [&](F3) { return k_black; }, 1);
 
 
     Canvas::PbrMaterialDesc with_metallic_roughness;

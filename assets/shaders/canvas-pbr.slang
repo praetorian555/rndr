@@ -216,6 +216,12 @@ float3 CalculatePBRLightContribution(inout PbrInfo info, float3 light_dir, float
     float3 l = normalize(light_dir);
     float3 h = normalize(l + v);
 
+    // A light behind the surface adds nothing. Clamped to a small n_dot_l instead, its specular term, which divides by
+    // n_dot_l, would not vanish.
+    if (dot(n, l) <= 0.0)
+    {
+        return float3(0.0);
+    }
     info.n_dot_l = clamp(dot(n, l), 0.001, 1.0);
     info.n_dot_h = saturate(dot(n, h));
     info.l_dot_h = saturate(dot(l, h));
