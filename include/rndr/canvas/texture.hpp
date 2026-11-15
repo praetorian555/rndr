@@ -114,8 +114,8 @@ struct TextureDesc
     /** Minimum LOD value. */
     f32 min_lod = 0.0f;
 
-    /** Maximum LOD value. */
-    f32 max_lod = 0.0f;
+    /** Maximum LOD value. The default, as OpenGL's, reaches every mip level; 0 keeps sampling to the base level. */
+    f32 max_lod = 1000.0f;
 };
 
 /**

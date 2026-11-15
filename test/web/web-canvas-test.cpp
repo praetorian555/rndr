@@ -1571,6 +1571,30 @@ void MipCases()
                [array](Canvas::ReadCallback callback) { return array->ReadLayerAsync(1, 1, std::move(callback)); }, 1);
     ExpectRead("array layer 1, mip 2", BoxDown(layer1_mip1, 2, 2, false),
                [array](Canvas::ReadCallback callback) { return array->ReadLayerAsync(1, 2, std::move(callback)); }, 1);
+
+    // Sampled, a texture 64 texels across drawn over 8 pixels reads its level 3 with the desc's default level of detail
+    // clamp. With nearest filters each pixel is one texel of that level.
+    Bytes base;
+    Canvas::TextureDesc minified_desc = MakeTextureDesc(64, 64, Canvas::Format::RGBA8);
+    minified_desc.use_mips = true;
+    minified_desc.min_filter = Canvas::TextureFilter::Nearest;
+    minified_desc.mag_filter = Canvas::TextureFilter::Nearest;
+    minified_desc.mip_map_filter = Canvas::TextureFilter::Nearest;
+    base = Pattern(64 * 64 * 4, 83);
+    auto* minified = new Canvas::Texture(std::move(Canvas::Texture::Create(minified_desc, View(base), "minified").GetValue()));
+    Bytes level3 = BoxDown(BoxDown(BoxDown(base, 64, 64, false), 32, 32, false), 16, 16, false);
+    Canvas::RenderTarget* target = NewTarget(false, "minified target");
+    Canvas::Mesh* quad = NewQuad(-1, -1, 1, 1, 0.5f, "minified quad");
+    Canvas::Brush* brush = NewBrush(Canvas::BrushDesc{}, "minified", Constants(k_black, 2));
+    CheckCode(brush->Set(Baked::k_albedo, *minified), ErrorCode::Success, "binding the minified texture");
+    Canvas::DrawList list;
+    list.SetRenderTarget(*target);
+    list.Clear(ToFloat(k_black));
+    list.Draw(*quad, *brush);
+    list.Execute();
+    Image expected(k_size, k_size, k_black);
+    expected.bytes = std::move(level3);
+    ExpectTarget("a texture 64 texels across over 8 pixels samples its level 3", *target, expected, 1);
     PopScope(device, "the mip cases");
 }
 

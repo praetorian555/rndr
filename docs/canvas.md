@@ -207,6 +207,8 @@ desc.wrap_v = Canvas::TextureWrap::Repeat;
 desc.use_mips = true;
 
 auto texture = Canvas::Texture::FromFile("textures/brick.png", desc, true, "Brick").GetValue();
+// With use_mips, sampling reaches every level: max_lod defaults to 1000, as OpenGL's does. Set it to 0 to keep a
+// texture at its base level.
 
 // Create programmatically.
 Canvas::TextureDesc rt_desc;
