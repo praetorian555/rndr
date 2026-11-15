@@ -83,6 +83,7 @@ Rndr::Canvas::PbrRenderer::PbrRenderer(PbrRenderer&& other) noexcept
       m_shader(std::move(other.m_shader)),
       m_dummy_texture(std::move(other.m_dummy_texture)),
       m_draw_flags(other.m_draw_flags),
+      m_exposure(other.m_exposure),
       m_view_projection(other.m_view_projection),
       m_camera_position(other.m_camera_position),
       m_directional_lights(std::move(other.m_directional_lights)),
@@ -106,6 +107,7 @@ Rndr::Canvas::PbrRenderer& Rndr::Canvas::PbrRenderer::operator=(PbrRenderer&& ot
         m_shader = std::move(other.m_shader);
         m_dummy_texture = std::move(other.m_dummy_texture);
         m_draw_flags = other.m_draw_flags;
+        m_exposure = other.m_exposure;
         m_view_projection = other.m_view_projection;
         m_camera_position = other.m_camera_position;
         m_directional_lights = std::move(other.m_directional_lights);
@@ -349,6 +351,10 @@ void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
 
         const u32 dir_count = Opal::Min(static_cast<u32>(m_directional_lights.GetSize()), k_max_light_count);
         const u32 point_count = Opal::Min(static_cast<u32>(m_point_lights.GetSize()), k_max_light_count);
+        const Format target_format = draw_list.GetTargetColorFormat();
+        const bool target_stores_as_given =
+            target_format == Format::RGBA8 || target_format == Format::RGB8 || target_format == Format::EnumCount;
+        const u32 encode_srgb = target_stores_as_given ? 1 : 0;
 #if RNDR_WEB
         Baked::CanvasPbr::FrameConstants constants{};
         constants.view_projection = m_view_projection;
@@ -368,9 +374,13 @@ void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
             constants.point_light_colors[i] = m_point_lights[i].color;
         }
         constants.draw_flags = m_draw_flags;
+        constants.exposure = m_exposure;
+        constants.encode_srgb = encode_srgb;
         (void)brush.Set(Baked::CanvasPbr::k_frame_constants, constants);
 #else
         (void)brush.SetUniform("draw_flags", m_draw_flags);
+        (void)brush.SetUniform("exposure", m_exposure);
+        (void)brush.SetUniform("encode_srgb", encode_srgb);
 
         // Set per-frame uniforms on this batch's brush.
         (void)brush.SetUniform("view_projection", m_view_projection);

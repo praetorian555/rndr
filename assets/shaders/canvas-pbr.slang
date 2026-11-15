@@ -82,6 +82,10 @@ cbuffer FrameConstants
     float4 point_light_positions[k_max_light_count];
     float4 point_light_colors[k_max_light_count];
     uint draw_flags;
+    // Multiplies the lit color before the tone curve.
+    float exposure;
+    // 1 when the target stores what it is given, so the shader encodes to sRGB; 0 when the target encodes itself.
+    uint encode_srgb;
 };
 
 [shader("vertex")]
@@ -139,8 +143,26 @@ struct PbrInfo
 
 float4 SrgbToLinear(float4 in_srgb)
 {
-    float3 out_lin = pow(in_srgb.xyz, float3(2.2));
+    float3 c = in_srgb.rgb;
+    float3 out_lin = select(c <= float3(0.04045), c / 12.92, pow((c + 0.055) / 1.055, float3(2.4)));
     return float4(out_lin, in_srgb.a);
+}
+
+float3 LinearToSrgb(float3 c)
+{
+    return select(c <= float3(0.0031308), c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055);
+}
+
+// Krzysztof Narkowicz's fit of the ACES filmic curve: maps [0, inf) to [0, 1), keeping detail in highlights.
+float3 ToneMapAces(float3 x)
+{
+    return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
+}
+
+// Everything above is linear; the target, or this, encodes it for display.
+float4 Output(float3 linear_color, float alpha)
+{
+    return float4(encode_srgb != 0 ? LinearToSrgb(saturate(linear_color)) : linear_color, alpha);
 }
 
 // Disney diffuse BRDF.
@@ -334,7 +356,7 @@ float4 FragmentMain(VertexOutput pin)
 
     if ((draw_flags & k_flag_draw_unlit) != 0)
     {
-         return frag_albedo;
+        return Output(frag_albedo.rgb, frag_albedo.a);
     }
 
     // Normal.
@@ -347,7 +369,7 @@ float4 FragmentMain(VertexOutput pin)
     if ((draw_flags & k_flag_draw_normals) != 0)
     {
         float3 normal_as_color = (n + 1.0) / 2;
-        return float4(normal_as_color, frag_albedo.a);
+        return Output(normal_as_color, frag_albedo.a);
     }
 
     // Metallic-roughness.
@@ -387,8 +409,6 @@ float4 FragmentMain(VertexOutput pin)
         frag_emissive = emissive_sample.rgb;
     }
 
-    // Tone mapping (gamma correction).
-    color = pow(frag_emissive + color, float3(1.0 / 2.2));
-
-    return float4(color, frag_albedo.a);
+    color = ToneMapAces((frag_emissive + color) * exposure);
+    return Output(color, frag_albedo.a);
 }

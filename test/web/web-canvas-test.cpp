@@ -2117,8 +2117,37 @@ struct PbrPixel
     F3 emissive;
 };
 
-/** What canvas-pbr.slang's FragmentMain returns, lit, for a point of the face: its formulas, step by step. */
-F3 ShadePbr(const PbrPixel& pixel, F3 position, F3 camera, const PbrLight* lights, i32 light_count)
+/** The sRGB transfer functions and the ACES fit, as canvas-pbr.slang has them. */
+F3 DecodeSrgb(F3 c)
+{
+    const auto decode = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+    return {decode(c.x), decode(c.y), decode(c.z)};
+}
+
+F3 EncodeSrgb(F3 c)
+{
+    const auto encode = [](float v)
+    {
+        v = Saturate(v);
+        return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+    };
+    return {encode(c.x), encode(c.y), encode(c.z)};
+}
+
+F3 ToneMapAces(F3 x)
+{
+    const auto curve = [](float v) { return Saturate((v * (2.51f * v + 0.03f)) / (v * (2.43f * v + 0.59f) + 0.14f)); };
+    return {curve(x.x), curve(x.y), curve(x.z)};
+}
+
+/** What an RGBA8 target holds for a linear color the shader encodes on the way out. */
+Rgba8 Shown(F3 linear, float alpha)
+{
+    return ToRgba8(EncodeSrgb(linear), alpha);
+}
+
+/** canvas-pbr.slang's lit color for a point of the face, linear and tone mapped, before the output encoding: its formulas, step by step. */
+F3 ShadePbr(const PbrPixel& pixel, F3 position, F3 camera, const PbrLight* lights, i32 light_count, float exposure = 1.0f)
 {
     const float perceptual_roughness = Clamp(pixel.roughness, 0.04f, 1.0f);
     const float metallic = Saturate(pixel.metallic);
@@ -2160,9 +2189,8 @@ F3 ShadePbr(const PbrPixel& pixel, F3 position, F3 camera, const PbrLight* light
         color = color + lights[i].color * (diffuse + specular) * n_dot_l;
     }
     color = color * (pixel.ambient_occlusion < 0.01f ? 1.0f : pixel.ambient_occlusion);
-    const F3 emissive{std::pow(pixel.emissive.x, 2.2f), std::pow(pixel.emissive.y, 2.2f), std::pow(pixel.emissive.z, 2.2f)};
-    const F3 total = emissive + color;
-    return {std::pow(total.x, 1.0f / 2.2f), std::pow(total.y, 1.0f / 2.2f), std::pow(total.z, 1.0f / 2.2f)};
+    const F3 total = (DecodeSrgb(pixel.emissive) + color) * exposure;
+    return ToneMapAces(total);
 }
 
 Canvas::Texture* NewTexel(Rgba8 texel, const char* name, Canvas::Format format = Canvas::Format::RGBA8)
@@ -2177,14 +2205,16 @@ constexpr F3 k_pbr_camera{0, 0, 5};
 
 /**
  * Draw the cube with @p material into a new target and expect @p shade at each pixel of its face, black elsewhere. A
- * @p quad, which has to cover the same face, is drawn in place of the cube.
+ * @p quad, which has to cover the same face, is drawn in place of the cube. The target is RGBA8 unless @p format says
+ * otherwise.
  */
 template <typename Shade>
 void ExpectPbr(const char* what, Canvas::PbrRenderer& pbr, const Canvas::PbrMaterialDesc& material, u32 draw_flags, const PbrLight* lights,
-               i32 light_count, const Shade& shade, u8 tolerance, const Canvas::Mesh* quad = nullptr)
+               i32 light_count, const Shade& shade, u8 tolerance, const Canvas::Mesh* quad = nullptr,
+               Canvas::Format format = Canvas::Format::RGBA8)
 {
     Canvas::RenderTargetDesc desc;
-    desc.AddColor(k_pbr_size, k_pbr_size, Canvas::Format::RGBA8).SetDepthStencil(k_pbr_size, k_pbr_size, Canvas::Format::D32F);
+    desc.AddColor(k_pbr_size, k_pbr_size, format).SetDepthStencil(k_pbr_size, k_pbr_size, Canvas::Format::D32F);
     auto* target = new Canvas::RenderTarget(std::move(Canvas::RenderTarget::Create(desc, what).GetValue()));
 
     Rndr::Matrix4x4f view(1.0f);
@@ -2269,27 +2299,43 @@ void PbrCases()
     };
     const auto lit = [&](const PbrPixel& pixel, float alpha)
     {
-        return [&lights = k_lights, pixel, alpha](F3 position) { return ToRgba8(ShadePbr(pixel, position, k_pbr_camera, lights, 3), alpha); };
+        return [&lights = k_lights, pixel, alpha](F3 position) { return Shown(ShadePbr(pixel, position, k_pbr_camera, lights, 3), alpha); };
     };
     PbrPixel base;
     base.albedo = albedo;
 
-    ExpectPbr("unlit, the material's albedo", *pbr, plain, k_unlit, nullptr, 0, [&](F3) { return ToRgba8(albedo, 1.0f); }, 1);
+    ExpectPbr("unlit, the material's albedo", *pbr, plain, k_unlit, nullptr, 0, [&](F3) { return Shown(albedo, 1.0f); }, 1);
     ExpectPbr("lit by two directional lights and a point light", *pbr, plain, k_lit, k_lights, 3, lit(base, 1.0f), 2);
+
+    // An SRGBA8 target encodes what it is given, so the shader writes linear color and the bytes come out the same.
+    ExpectPbr("unlit into SRGBA8, the same as into RGBA8", *pbr, plain, k_unlit, nullptr, 0, [&](F3) { return Shown(albedo, 1.0f); }, 1,
+              nullptr, Canvas::Format::SRGBA8);
+    ExpectPbr("lit into SRGBA8, the same as into RGBA8", *pbr, plain, k_lit, k_lights, 3, lit(base, 1.0f), 2, nullptr,
+              Canvas::Format::SRGBA8);
+
+    // A light six times as bright: the tone curve keeps the face below white rather than clipping it.
+    const PbrLight k_bright_light[] = {{{0.3f, 0.4f, 1.0f}, {6.0f, 6.0f, 6.0f}}};
+    ExpectPbr("lit six times as bright, compressed below white", *pbr, plain, k_lit, k_bright_light, 1,
+              [&](F3 position) { return Shown(ShadePbr(base, position, k_pbr_camera, k_bright_light, 1), 1.0f); }, 2);
+
+    pbr->SetExposure(0.25f);
+    ExpectPbr("lit at a quarter of the exposure", *pbr, plain, k_lit, k_lights, 3,
+              [&](F3 position) { return Shown(ShadePbr(base, position, k_pbr_camera, k_lights, 3, 0.25f), 1.0f); }, 2);
+    pbr->SetExposure(1.0f);
 
     const Rgba8 albedo_texel{10, 200, 90, 255};
     Canvas::PbrMaterialDesc with_albedo;
     with_albedo.material_name = Opal::StringUtf8("albedo texture");
     with_albedo.albedo_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(albedo_texel, "albedo texel"));
     ExpectPbr("unlit, the albedo texture's texel rather than the color", *pbr, with_albedo, k_unlit, nullptr, 0,
-              [&](F3) { return albedo_texel; }, 1);
+              [&](F3) { return Shown(F3{albedo_texel.r / 255.0f, albedo_texel.g / 255.0f, albedo_texel.b / 255.0f}, 1.0f); }, 1);
 
     Canvas::PbrMaterialDesc with_opacity;
     with_opacity.material_name = Opal::StringUtf8("opacity texture");
     with_opacity.albedo_color = plain.albedo_color;
     with_opacity.opacity_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(Rgba8{0, 0, 0, 128}, "opacity texel"));
     ExpectPbr("unlit, the opacity texture's alpha", *pbr, with_opacity, k_unlit, nullptr, 0,
-              [&](F3) { return ToRgba8(albedo, 128 / 255.0f); }, 1);
+              [&](F3) { return Shown(albedo, 128 / 255.0f); }, 1);
 
     // An emissive texture is an sRGB color texture: the sampler decodes it once, and the shader only encodes the result.
     const Rgba8 emissive_texel{40, 160, 220, 255};
@@ -2303,10 +2349,9 @@ void PbrCases()
         return encoded <= 0.04045f ? encoded / 12.92f : std::pow((encoded + 0.055f) / 1.055f, 2.4f);
     };
     const F3 emissive_linear{decoded(emissive_texel.r), decoded(emissive_texel.g), decoded(emissive_texel.b)};
-    const F3 emissive_shown{std::pow(emissive_linear.x, 1.0f / 2.2f), std::pow(emissive_linear.y, 1.0f / 2.2f),
-                            std::pow(emissive_linear.z, 1.0f / 2.2f)};
+    const F3 emissive_shown = ToneMapAces(emissive_linear);
     ExpectPbr("lit without lights, the emissive sRGB texel decoded once", *pbr, with_emissive, k_lit, nullptr, 0,
-              [&](F3) { return ToRgba8(emissive_shown, 1.0f); }, 1);
+              [&](F3) { return Shown(emissive_shown, 1.0f); }, 1);
 
     // A light behind the face, with nothing else, leaves it black.
     const PbrLight k_back_light[] = {{{0.2f, 0.1f, -1.0f}, {1.0f, 1.0f, 1.0f}}};
@@ -2344,10 +2389,10 @@ void PbrCases()
     tilted.normal =
         Normalize(F3{normal_texel.r / 255.0f * 2 - 1, normal_texel.g / 255.0f * 2 - 1, normal_texel.b / 255.0f * 2 - 1});
     ExpectPbr("as normals, the normal texture's normal in world space", *pbr, with_normal, k_normals, nullptr, 0,
-              [&](F3) { return ToRgba8((tilted.normal + F3{1, 1, 1}) * 0.5f, 1.0f); }, 1);
+              [&](F3) { return Shown((tilted.normal + F3{1, 1, 1}) * 0.5f, 1.0f); }, 1);
     const PbrLight k_side_light[] = {{{1.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}}};
     ExpectPbr("lit from +X, the tilted normal turned toward the light", *pbr, with_normal, k_lit, k_side_light, 1,
-              [&](F3 position) { return ToRgba8(ShadePbr(tilted, position, k_pbr_camera, k_side_light, 1), 1.0f); }, 2);
+              [&](F3 position) { return Shown(ShadePbr(tilted, position, k_pbr_camera, k_side_light, 1), 1.0f); }, 2);
 
     // The same face as a quad whose texture coordinates are its position turned 30 degrees, so that its tangent is
     // (cos, -sin) and its bitangent (sin, cos) in the plane: a frame that is not the identity, which a map multiplied by
@@ -2384,9 +2429,9 @@ void PbrCases()
         PbrPixel turned = base;
         turned.normal = Normalize(tangent * map.x + bitangent * map.y + F3{0, 0, 1} * map.z);
         ExpectPbr("as normals, the map taken out of a turned frame", *pbr, with_normal, k_normals, nullptr, 0,
-                  [&](F3) { return ToRgba8((turned.normal + F3{1, 1, 1}) * 0.5f, 1.0f); }, 1, turned_quad);
+                  [&](F3) { return Shown((turned.normal + F3{1, 1, 1}) * 0.5f, 1.0f); }, 1, turned_quad);
         ExpectPbr("lit from +X, the normal of the turned frame", *pbr, with_normal, k_lit, k_side_light, 1,
-                  [&](F3 position) { return ToRgba8(ShadePbr(turned, position, k_pbr_camera, k_side_light, 1), 1.0f); }, 2, turned_quad);
+                  [&](F3 position) { return Shown(ShadePbr(turned, position, k_pbr_camera, k_side_light, 1), 1.0f); }, 2, turned_quad);
     }
 
     // A flat normal map from a file, as LoadModel loads one: as data, so (128, 128, 255) reads as it is and the normal
@@ -2410,7 +2455,7 @@ void PbrCases()
             with_flat.normal_texture = Opal::Ref<const Canvas::Texture>(*flat_map);
             const F3 flat = Normalize(F3{128 / 255.0f * 2 - 1, 128 / 255.0f * 2 - 1, 1});
             ExpectPbr("as normals, a flat normal map from a file faces straight out", *pbr, with_flat, k_normals, nullptr, 0,
-                      [&](F3) { return ToRgba8((flat + F3{1, 1, 1}) * 0.5f, 1.0f); }, 1);
+                      [&](F3) { return Shown((flat + F3{1, 1, 1}) * 0.5f, 1.0f); }, 1);
         }
     }
     else

@@ -211,6 +211,13 @@ public:
      */
     void SetRenderTarget(const Context& context);
 
+    /**
+     * @return The color format of the target that commands recorded now draw into: the first color attachment of the
+     *         last render target set, or the last context's color format. Format::EnumCount before any target is set,
+     *         or for a render target without color.
+     */
+    [[nodiscard]] Format GetTargetColorFormat() const { return m_target_color_format; }
+
     /** Clear color, depth, and stencil attachments of the currently bound render target. */
     void Clear(const Vector4f& color, f32 depth = 1.0f, i32 stencil = 0);
 
@@ -388,6 +395,7 @@ private:
                     i32 dst_x, i32 dst_y, i32 dst_width, i32 dst_height, TextureFilter filter);
 
     Opal::DynamicArray<Impl::CommandVariant> m_commands;
+    Format m_target_color_format = Format::EnumCount;
 };
 
 }  // namespace Rndr::Canvas

@@ -147,6 +147,12 @@ public:
     void AddDirectionalLight(const Vector3f& direction, const Vector4f& color);
     void AddPointLight(const Point3f& position, const Vector4f& color);
 
+    /**
+     * Scale the lit color before the tone curve. 1 by default; raise it for a dim scene, lower it for a bright one.
+     * @param exposure Multiplier on the color, emissive included.
+     */
+    void SetExposure(f32 exposure) { m_exposure = exposure; }
+
     void DrawAsUnlit() { m_draw_flags = 0; m_draw_flags = 1; }
     void DrawAsLit() { m_draw_flags = 0; }
     void DrawAsNormals() { m_draw_flags = 0; m_draw_flags = 2; }
@@ -203,7 +209,12 @@ public:
      */
     [[nodiscard]] ErrorCode DrawModel(const Opal::StringUtf8& key, const PbrModel& model, const Matrix4x4f& transform);
 
-    /** Record all draw commands into the draw list. */
+    /**
+     * Record all draw commands into the draw list. Lit color is scaled by the exposure and tone mapped with ACES. The
+     * output is linear for a target that encodes to sRGB itself (SRGBA8, SRGB8) or holds floats, and encoded to sRGB by
+     * the shader for an RGBA8 or RGB8 target, the default context's included. The target is the one the draw list has
+     * set when this is called.
+     */
     void Render(DrawList& draw_list);
 
 private:
@@ -267,6 +278,7 @@ private:
     Shader m_shader;
     Texture m_dummy_texture;
     u32 m_draw_flags = 0;
+    f32 m_exposure = 1.0f;
 
     Matrix4x4f m_view_projection;
     Point3f m_camera_position;

@@ -486,6 +486,8 @@ Available shapes:
 
 Physically-based 3D renderer with directional and point lights. Uses a single shader with a `material_flags` bitmask to select which textures to sample, avoiding shader permutations. Instances sharing the same geometry and texture set are batched into a single instanced draw call via an SSBO.
 
+The shader works in linear color. Lit color is scaled by the exposure (`SetExposure`, 1 by default) and tone mapped with Krzysztof Narkowicz's fit of the ACES filmic curve, so bright light rolls off instead of clipping. The output is then encoded for the target the draw list has set when `Render` is called: an RGBA8 or RGB8 target, the default context's included, gets sRGB encoded by the shader; an SRGBA8 or SRGB8 target encodes on its own and gets linear color; a float target gets linear color. The unlit and normals views go through the same encoding. A light whose direction lies behind the surface adds nothing.
+
 ```cpp
 auto pbr = Canvas::PbrRenderer::Create(context).GetValue();
 

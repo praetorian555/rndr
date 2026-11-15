@@ -28,6 +28,7 @@ void Rndr::Canvas::DrawList::SetRenderTarget(const RenderTarget& target)
     Impl::SetRenderTargetCommand cmd;
     cmd.target = &target;
     m_commands.PushBack(std::move(cmd));
+    m_target_color_format = target.GetColorAttachmentCount() > 0 ? target.GetColorAttachment(0).GetDesc().format : Format::EnumCount;
 }
 
 void Rndr::Canvas::DrawList::SetRenderTarget(const Context& context)
@@ -35,6 +36,7 @@ void Rndr::Canvas::DrawList::SetRenderTarget(const Context& context)
     Impl::SetContextCommand cmd;
     cmd.context = &context;
     m_commands.PushBack(std::move(cmd));
+    m_target_color_format = context.GetColorFormat();
 }
 
 void Rndr::Canvas::DrawList::Clear(const Vector4f& color, f32 depth, i32 stencil)
