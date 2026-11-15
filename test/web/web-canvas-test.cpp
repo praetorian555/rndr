@@ -26,6 +26,7 @@
 #include "rndr/canvas/renderers/bitmap-text-renderer.hpp"
 #include "rndr/canvas/renderers/cubemap-renderer.hpp"
 #include "rndr/canvas/renderers/grid-renderer.hpp"
+#include "rndr/canvas/renderers/pbr-renderer.hpp"
 #include "rndr/canvas/renderers/shape-renderer.hpp"
 #include "rndr/canvas/shader.hpp"
 #include "rndr/canvas/texture.hpp"
@@ -1942,6 +1943,281 @@ void CubemapCases()
     PopScope(device, "the cube map cases");
 }
 
+// The PBR renderer: a cube scaled by 1.2, seen face-on through an orthographic projection from z = 5, so that its +Z face
+// covers the pixels whose centers lie within 0.6 of the middle of a 16x16 target and nothing else does. Each pixel of the
+// face is worked out on the CPU with the shader's own formulas, from the material, the lights and the camera.
+
+constexpr i32 k_pbr_size = 16;
+constexpr float k_pbr_half = 0.6f;
+constexpr float k_pi = 3.14159265358979f;
+
+struct F3
+{
+    float x = 0;
+    float y = 0;
+    float z = 0;
+};
+
+F3 operator+(F3 a, F3 b)
+{
+    return {a.x + b.x, a.y + b.y, a.z + b.z};
+}
+F3 operator-(F3 a, F3 b)
+{
+    return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+F3 operator*(F3 a, float s)
+{
+    return {a.x * s, a.y * s, a.z * s};
+}
+F3 operator*(F3 a, F3 b)
+{
+    return {a.x * b.x, a.y * b.y, a.z * b.z};
+}
+float Dot(F3 a, F3 b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+F3 Normalize(F3 a)
+{
+    return a * (1.0f / std::sqrt(Dot(a, a)));
+}
+float Saturate(float value)
+{
+    return value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
+}
+float Clamp(float value, float low, float high)
+{
+    return value < low ? low : (value > high ? high : value);
+}
+
+struct PbrLight
+{
+    F3 vector;
+    F3 color;
+    bool is_point = false;
+};
+
+struct PbrPixel
+{
+    F3 albedo;
+    float roughness = 0.6f;
+    float metallic = 0.2f;
+    F3 normal{0, 0, 1};
+    float ambient_occlusion = 1.0f;
+    F3 emissive;
+};
+
+/** What canvas-pbr.slang's FragmentMain returns, lit, for a point of the face: its formulas, step by step. */
+F3 ShadePbr(const PbrPixel& pixel, F3 position, F3 camera, const PbrLight* lights, i32 light_count)
+{
+    const float perceptual_roughness = Clamp(pixel.roughness, 0.04f, 1.0f);
+    const float metallic = Saturate(pixel.metallic);
+    const float alpha_roughness = perceptual_roughness * perceptual_roughness;
+    const F3 f0{0.04f, 0.04f, 0.04f};
+    const F3 diffuse_color = pixel.albedo * (1.0f - 0.04f) * (1.0f - metallic);
+    const F3 specular_color = f0 + (pixel.albedo - f0) * metallic;
+    const float reflectance = std::fmax(std::fmax(specular_color.x, specular_color.y), specular_color.z);
+    const float reflectance90 = Saturate(reflectance * 25.0f);
+    const F3 n = pixel.normal;
+    const F3 v = Normalize(camera - position);
+    const float n_dot_v = Clamp(std::fabs(Dot(n, v)), 0.001f, 1.0f);
+
+    F3 color;
+    for (i32 i = 0; i < light_count; ++i)
+    {
+        const F3 l = Normalize(lights[i].is_point ? lights[i].vector - position : lights[i].vector);
+        const F3 h = Normalize(l + v);
+        const float n_dot_l = Clamp(Dot(n, l), 0.001f, 1.0f);
+        const float n_dot_h = Saturate(Dot(n, h));
+        const float l_dot_h = Saturate(Dot(l, h));
+        const float v_dot_h = Saturate(Dot(v, h));
+        const F3 fresnel = specular_color + (F3{reflectance90, reflectance90, reflectance90} - specular_color) * std::pow(Saturate(1.0f - v_dot_h), 5.0f);
+        const float r_sqr = alpha_roughness * alpha_roughness;
+        const float attenuation_l = 2.0f * n_dot_l / (n_dot_l + std::sqrt(r_sqr + (1.0f - r_sqr) * n_dot_l * n_dot_l));
+        const float attenuation_v = 2.0f * n_dot_v / (n_dot_v + std::sqrt(r_sqr + (1.0f - r_sqr) * n_dot_v * n_dot_v));
+        const float geometric = attenuation_l * attenuation_v;
+        const float f = (n_dot_h * r_sqr - n_dot_h) * n_dot_h + 1.0f;
+        const float distribution = r_sqr / (k_pi * f * f);
+        const float f90 = 2.0f * l_dot_h * l_dot_h * alpha_roughness - 0.5f;
+        const F3 burley = diffuse_color * (1.0f / k_pi) * ((1.0f + f90 * std::pow(1.0f - n_dot_l, 5.0f)) * (1.0f + f90 * std::pow(1.0f - n_dot_v, 5.0f)));
+        const F3 one{1, 1, 1};
+        const F3 diffuse = (one - fresnel) * burley;
+        const F3 specular = fresnel * (geometric * distribution / (4.0f * n_dot_l * n_dot_v));
+        color = color + lights[i].color * (diffuse + specular) * n_dot_l;
+    }
+    color = color * (pixel.ambient_occlusion < 0.01f ? 1.0f : pixel.ambient_occlusion);
+    const F3 emissive{std::pow(pixel.emissive.x, 2.2f), std::pow(pixel.emissive.y, 2.2f), std::pow(pixel.emissive.z, 2.2f)};
+    const F3 total = emissive + color;
+    return {std::pow(total.x, 1.0f / 2.2f), std::pow(total.y, 1.0f / 2.2f), std::pow(total.z, 1.0f / 2.2f)};
+}
+
+Rgba8 ToRgba8(F3 color, float alpha)
+{
+    return Rgba8{ToUnorm8(color.x), ToUnorm8(color.y), ToUnorm8(color.z), ToUnorm8(alpha)};
+}
+
+Canvas::Texture* NewTexel(Rgba8 texel, const char* name)
+{
+    const u8 bytes[4] = {texel.r, texel.g, texel.b, texel.a};
+    return new Canvas::Texture(std::move(Canvas::Texture::Create(MakeTextureDesc(1, 1, Canvas::Format::RGBA8),
+                                                                 Opal::ArrayView<const u8>(bytes, 4), name)
+                                             .GetValue()));
+}
+
+constexpr F3 k_pbr_camera{0, 0, 5};
+
+/** Draw the cube with @p material into a new target and expect @p shade at each pixel of its face, black elsewhere. */
+template <typename Shade>
+void ExpectPbr(const char* what, Canvas::PbrRenderer& pbr, const Canvas::PbrMaterialDesc& material, u32 draw_flags, const PbrLight* lights,
+               i32 light_count, const Shade& shade, u8 tolerance)
+{
+    Canvas::RenderTargetDesc desc;
+    desc.AddColor(k_pbr_size, k_pbr_size, Canvas::Format::RGBA8).SetDepthStencil(k_pbr_size, k_pbr_size, Canvas::Format::D32F);
+    auto* target = new Canvas::RenderTarget(std::move(Canvas::RenderTarget::Create(desc, what).GetValue()));
+
+    Rndr::Matrix4x4f view(1.0f);
+    view.elements[2][3] = -k_pbr_camera.z;
+    Rndr::Matrix4x4f model(1.0f);
+    model.elements[0][0] = 2 * k_pbr_half;
+    model.elements[1][1] = 2 * k_pbr_half;
+    model.elements[2][2] = 2 * k_pbr_half;
+    pbr.BeginFrame();
+    pbr.SetViewProjection(Rndr::OrthographicWebGPU(-1, 1, -1, 1, 0.1f, 20.0f) * view);
+    pbr.SetCameraPosition(Rndr::Point3f(k_pbr_camera.x, k_pbr_camera.y, k_pbr_camera.z));
+    pbr.SetDrawFlags(draw_flags);
+    for (i32 i = 0; i < light_count; ++i)
+    {
+        const Rndr::Vector4f color(lights[i].color.x, lights[i].color.y, lights[i].color.z, 1.0f);
+        if (lights[i].is_point)
+        {
+            pbr.AddPointLight(Rndr::Point3f(lights[i].vector.x, lights[i].vector.y, lights[i].vector.z), color);
+        }
+        else
+        {
+            pbr.AddDirectionalLight(Rndr::Vector3f(lights[i].vector.x, lights[i].vector.y, lights[i].vector.z), color);
+        }
+    }
+    CheckCode(pbr.DrawCube(model, material), ErrorCode::Success, what);
+    Canvas::DrawList list;
+    list.SetRenderTarget(*target);
+    list.Clear(ToFloat(k_black), 1.0f);
+    pbr.Render(list);
+    list.Execute();
+
+    Image expected(k_pbr_size, k_pbr_size, k_black);
+    for (i32 row = 0; row < k_pbr_size; ++row)
+    {
+        for (i32 x = 0; x < k_pbr_size; ++x)
+        {
+            const float cx = expected.CenterX(x);
+            const float cy = expected.CenterY(row);
+            if (std::fabs(cx) < k_pbr_half && std::fabs(cy) < k_pbr_half)
+            {
+                expected.Set(x, row, shade(F3{cx, cy, k_pbr_half}));
+            }
+        }
+    }
+    ExpectTarget(what, *target, expected, tolerance);
+}
+
+void PbrCases()
+{
+    const WGPUDevice device = Device(*g_context);
+    PushScope(device);
+    auto result = Canvas::PbrRenderer::Create(Opal::Ref<Canvas::Context>(g_context));
+    Check(result.HasValue(), "PbrRenderer is created from its baked shader");
+    if (!result.HasValue())
+    {
+        PopScope(device, "the PBR cases");
+        return;
+    }
+    auto* pbr = new Canvas::PbrRenderer(std::move(result.GetValue()));
+    CheckFails(pbr->LoadModel(Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/model.gltf")), ErrorCode::FeatureNotSupported,
+               "LoadModel without assimp");
+
+    constexpr u32 k_lit = 0;
+    constexpr u32 k_unlit = 1;
+    constexpr u32 k_normals = 2;
+    const F3 albedo{0.8f, 0.4f, 0.2f};
+    Canvas::PbrMaterialDesc plain;
+    plain.material_name = Opal::StringUtf8("plain");
+    plain.albedo_color = Rndr::Vector4f(albedo.x, albedo.y, albedo.z, 1.0f);
+    // Two directional lights and a point light, so that each array of the frame's constants is read past its first.
+    const PbrLight k_lights[] = {
+        {{0.3f, 0.4f, 1.0f}, {1.0f, 0.9f, 0.8f}},
+        {{-0.5f, 0.2f, 0.6f}, {0.2f, 0.3f, 0.5f}},
+        {{0.5f, -0.3f, 2.0f}, {0.6f, 0.6f, 0.6f}, true},
+    };
+    const auto lit = [&](const PbrPixel& pixel, float alpha)
+    {
+        return [&lights = k_lights, pixel, alpha](F3 position) { return ToRgba8(ShadePbr(pixel, position, k_pbr_camera, lights, 3), alpha); };
+    };
+    PbrPixel base;
+    base.albedo = albedo;
+
+    ExpectPbr("unlit, the material's albedo", *pbr, plain, k_unlit, nullptr, 0, [&](F3) { return ToRgba8(albedo, 1.0f); }, 1);
+    ExpectPbr("lit by two directional lights and a point light", *pbr, plain, k_lit, k_lights, 3, lit(base, 1.0f), 2);
+
+    const Rgba8 albedo_texel{10, 200, 90, 255};
+    Canvas::PbrMaterialDesc with_albedo;
+    with_albedo.material_name = Opal::StringUtf8("albedo texture");
+    with_albedo.albedo_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(albedo_texel, "albedo texel"));
+    ExpectPbr("unlit, the albedo texture's texel rather than the color", *pbr, with_albedo, k_unlit, nullptr, 0,
+              [&](F3) { return albedo_texel; }, 1);
+
+    Canvas::PbrMaterialDesc with_opacity;
+    with_opacity.material_name = Opal::StringUtf8("opacity texture");
+    with_opacity.albedo_color = plain.albedo_color;
+    with_opacity.opacity_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(Rgba8{0, 0, 0, 128}, "opacity texel"));
+    ExpectPbr("unlit, the opacity texture's alpha", *pbr, with_opacity, k_unlit, nullptr, 0,
+              [&](F3) { return ToRgba8(albedo, 128 / 255.0f); }, 1);
+
+    const Rgba8 emissive_texel{40, 160, 220, 255};
+    Canvas::PbrMaterialDesc with_emissive;
+    with_emissive.material_name = Opal::StringUtf8("emissive texture");
+    with_emissive.emissive_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(emissive_texel, "emissive texel"));
+    ExpectPbr("lit without lights, the emissive texture's texel", *pbr, with_emissive, k_lit, nullptr, 0,
+              [&](F3) { return Rgba8{emissive_texel.r, emissive_texel.g, emissive_texel.b, 255}; }, 1);
+
+    Canvas::PbrMaterialDesc with_metallic_roughness;
+    with_metallic_roughness.material_name = Opal::StringUtf8("metallic-roughness texture");
+    with_metallic_roughness.albedo_color = plain.albedo_color;
+    with_metallic_roughness.metallic_roughness_texture =
+        Opal::Ref<const Canvas::Texture>(*NewTexel(Rgba8{0, 77, 230, 255}, "metallic-roughness texel"));
+    PbrPixel metal = base;
+    metal.roughness = 77 / 255.0f;
+    metal.metallic = 230 / 255.0f;
+    ExpectPbr("lit, roughness and metalness from the texture's green and blue", *pbr, with_metallic_roughness, k_lit, k_lights, 3,
+              lit(metal, 1.0f), 2);
+
+    Canvas::PbrMaterialDesc with_occlusion;
+    with_occlusion.material_name = Opal::StringUtf8("ambient occlusion texture");
+    with_occlusion.albedo_color = plain.albedo_color;
+    with_occlusion.ambient_occlusion_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(Rgba8{128, 0, 0, 255}, "occlusion texel"));
+    PbrPixel occluded = base;
+    occluded.ambient_occlusion = 128 / 255.0f;
+    ExpectPbr("lit, darkened by the occlusion texture's red", *pbr, with_occlusion, k_lit, k_lights, 3, lit(occluded, 1.0f), 2);
+
+    // A normal tilted 45 degrees toward +X in tangent space. On the +Z face the tangent is +X and the bitangent +Y, as
+    // OpenGL derives them, so the normal in world space is the same; a frame turned the other way would face it away
+    // from a light along +X.
+    const Rgba8 normal_texel{218, 128, 218, 255};
+    Canvas::PbrMaterialDesc with_normal;
+    with_normal.material_name = Opal::StringUtf8("normal texture");
+    with_normal.albedo_color = plain.albedo_color;
+    with_normal.normal_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(normal_texel, "normal texel"));
+    PbrPixel tilted = base;
+    tilted.normal =
+        Normalize(F3{normal_texel.r / 255.0f * 2 - 1, normal_texel.g / 255.0f * 2 - 1, normal_texel.b / 255.0f * 2 - 1});
+    ExpectPbr("as normals, the normal texture's normal in world space", *pbr, with_normal, k_normals, nullptr, 0,
+              [&](F3) { return ToRgba8((tilted.normal + F3{1, 1, 1}) * 0.5f, 1.0f); }, 1);
+    const PbrLight k_side_light[] = {{{1.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}}};
+    ExpectPbr("lit from +X, the tilted normal turned toward the light", *pbr, with_normal, k_lit, k_side_light, 1,
+              [&](F3 position) { return ToRgba8(ShadePbr(tilted, position, k_pbr_camera, k_side_light, 1), 1.0f); }, 2);
+    PopScope(device, "the PBR cases");
+}
+
 void ComputeCases()
 {
     namespace Compute = Rndr::Test::Baked::WebCanvasCompute;
@@ -2042,6 +2318,7 @@ int main()
         RendererCases();
         TextCases();
         CubemapCases();
+        PbrCases();
     }
     else
     {

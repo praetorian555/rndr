@@ -12,9 +12,16 @@
 #include "opal/math-base.h"
 #include "opal/paths.h"
 
+#include "rndr/canvas/check.hpp"
 #include "rndr/canvas/context.hpp"
-#include "rndr/canvas/gl-result.hpp"
 #include "rndr/log.hpp"
+
+// The web has no shader compiler: the shader is the one rndr_bake made of the same file, and the frame's constants, the
+// instances and the textures are set through the bake's slots. The caller's view-projection has to be of WebGPU's
+// projection there.
+#if RNDR_WEB
+#include "canvas-pbr.baked.hpp"
+#endif
 
 // BatchKey ==================================================================
 
@@ -52,8 +59,12 @@ Opal::Expected<Rndr::Canvas::PbrRenderer, Rndr::ErrorCode> Rndr::Canvas::PbrRend
     PbrRenderer renderer;
     renderer.m_context = std::move(context);
 
+#if RNDR_WEB
+    auto shader_result = Shader::FromBaked(Baked::CanvasPbr::k_shader, "PBR Renderer");
+#else
     const Opal::StringUtf8 shader_path = Opal::Paths::Combine(RNDR_CORE_ASSETS_DIR, "shaders", "canvas-pbr.slang").GetValue();
     auto shader_result = Shader::FromSource(shader_path, "PBR Renderer");
+#endif
     RNDR_CANVAS_CHECK_EXPECTED(shader_result.GetErrorOr(ErrorCode::Success), ResultType);
     renderer.m_shader = std::move(shader_result).GetValue();
 
@@ -299,6 +310,17 @@ Rndr::ErrorCode Rndr::Canvas::PbrRenderer::AddDrawEntry(const Opal::StringUtf8& 
 
 void Rndr::Canvas::PbrRenderer::BindTextures(Brush& brush, const BatchKey& key)
 {
+#if RNDR_WEB
+    namespace Pbr = Baked::CanvasPbr;
+    static constexpr TextureSlot k_texture_slots[] = {
+        Pbr::k_albedo_texture, Pbr::k_emissive_texture,          Pbr::k_metallic_roughness_texture,
+        Pbr::k_normal_texture, Pbr::k_ambient_occlusion_texture, Pbr::k_opacity_texture,
+    };
+    for (i32 i = 0; i < 6; ++i)
+    {
+        (void)brush.Set(k_texture_slots[i], key.textures[i] != nullptr ? *key.textures[i] : m_dummy_texture);
+    }
+#else
     static constexpr const char* k_texture_names[] = {
         "albedo_texture", "emissive_texture",          "metallic_roughness_texture",
         "normal_texture", "ambient_occlusion_texture", "opacity_texture",
@@ -307,6 +329,7 @@ void Rndr::Canvas::PbrRenderer::BindTextures(Brush& brush, const BatchKey& key)
     {
         brush.SetTexture(k_texture_names[i], key.textures[i] != nullptr ? *key.textures[i] : m_dummy_texture);
     }
+#endif
 }
 
 void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
@@ -324,13 +347,35 @@ void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
 
         Brush& brush = batch_data.brush;
 
+        const u32 dir_count = Opal::Min(static_cast<u32>(m_directional_lights.GetSize()), k_max_light_count);
+        const u32 point_count = Opal::Min(static_cast<u32>(m_point_lights.GetSize()), k_max_light_count);
+#if RNDR_WEB
+        Baked::CanvasPbr::FrameConstants constants{};
+        constants.view_projection = m_view_projection;
+        constants.camera_position = Vector3f(m_camera_position.x, m_camera_position.y, m_camera_position.z);
+        constants.directional_light_count = dir_count;
+        for (u32 i = 0; i < dir_count; ++i)
+        {
+            const Vector3f& direction = m_directional_lights[i].direction;
+            constants.directional_light_directions[i] = Vector4f(direction.x, direction.y, direction.z, 0.0f);
+            constants.directional_light_colors[i] = m_directional_lights[i].color;
+        }
+        constants.point_light_count = point_count;
+        for (u32 i = 0; i < point_count; ++i)
+        {
+            const Point3f& position = m_point_lights[i].position;
+            constants.point_light_positions[i] = Vector4f(position.x, position.y, position.z, 0.0f);
+            constants.point_light_colors[i] = m_point_lights[i].color;
+        }
+        constants.draw_flags = m_draw_flags;
+        (void)brush.Set(Baked::CanvasPbr::k_frame_constants, constants);
+#else
         (void)brush.SetUniform("draw_flags", m_draw_flags);
 
         // Set per-frame uniforms on this batch's brush.
         (void)brush.SetUniform("view_projection", m_view_projection);
         (void)brush.SetUniform("camera_position", m_camera_position);
 
-        const u32 dir_count = Opal::Min(static_cast<u32>(m_directional_lights.GetSize()), k_max_light_count);
         (void)brush.SetUniform("directional_light_count", dir_count);
         for (u32 i = 0; i < dir_count; ++i)
         {
@@ -340,7 +385,6 @@ void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
             (void)brush.SetUniform("directional_light_colors", static_cast<i32>(i), m_directional_lights[i].color);
         }
 
-        const u32 point_count = Opal::Min(static_cast<u32>(m_point_lights.GetSize()), k_max_light_count);
         (void)brush.SetUniform("point_light_count", point_count);
         for (u32 i = 0; i < point_count; ++i)
         {
@@ -348,6 +392,7 @@ void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
             (void)brush.SetUniform("point_light_positions", static_cast<i32>(i), pos);
             (void)brush.SetUniform("point_light_colors", static_cast<i32>(i), m_point_lights[i].color);
         }
+#endif
 
         Canvas::Mesh* mesh = nullptr;
         if (auto external_it = m_external_geometry.Find(batch_key.geometry_key); external_it != m_external_geometry.end())
@@ -362,7 +407,11 @@ void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
 
         // Upload instance data to this batch's SSBO.
         (void)batch_data.instance_buffer.Update(Opal::AsBytes(batch_data.instances));
+#if RNDR_WEB
+        (void)brush.Set(Baked::CanvasPbr::k_instances, batch_data.instance_buffer);
+#else
         brush.SetBuffer("instances", batch_data.instance_buffer);
+#endif
 
         draw_list.DrawInstanced(*mesh, brush, static_cast<u32>(batch_data.instances.GetSize()));
     }

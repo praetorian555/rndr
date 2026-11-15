@@ -107,10 +107,11 @@ BUILDER_MODULE(Rndr, m, t)
     {
         // Shared by both: the render target and the mesh branch on RNDR_WEB, and the rest has nothing to branch on.
         m.sources.Add("src/canvas", {"render-target.cpp", "vertex-layout.cpp", "mesh.cpp", "texture-file.cpp", "bitmap.cpp", "draw-list.cpp",
-                                     "shape-renderer.cpp", "grid-renderer.cpp", "bitmap-text-renderer.cpp", "cubemap-renderer.cpp"});
+                                     "shape-renderer.cpp", "grid-renderer.cpp", "bitmap-text-renderer.cpp", "cubemap-renderer.cpp",
+                                     "pbr-renderer.cpp"});
         if (web)
         {
-            // WebGPU, so far all but the PBR renderer.
+            // WebGPU.
             m.sources.Add("src/canvas/web",
                           {"device.cpp", "context.cpp", "buffer.cpp", "texture.cpp", "shader.cpp", "brush.cpp", "draw-list.cpp"});
             // Public: the Canvas headers include webgpu.h on the web, and every program that links Rndr needs the port.
@@ -122,8 +123,7 @@ BUILDER_MODULE(Rndr, m, t)
         }
         else
         {
-            m.sources.Add("src/canvas", {"context.cpp", "buffer.cpp", "texture.cpp", "shader.cpp", "brush.cpp", "timestamp-query.cpp",
-                                         "pbr-renderer.cpp"});
+            m.sources.Add("src/canvas", {"context.cpp", "buffer.cpp", "texture.cpp", "shader.cpp", "brush.cpp", "timestamp-query.cpp"});
             m.libs.push_back("opengl32.lib");
         }
         m.public_defines.push_back("RNDR_CANVAS");
@@ -164,7 +164,7 @@ BUILDER_MODULE(Rndr, m, t)
     else if (t.platform.Is(Platform::Web))
     {
         m.sources.Add("src/platform", {"web-application.cpp", "web-window.cpp"});
-        // The built-in shaders, baked for the web Canvas, which has no shader compiler. The PBR renderer's is not read yet.
+        // The built-in shaders, baked for the web Canvas, which has no shader compiler.
         BakeShader(m, "assets/shaders/bitmap-text-render.slang", "Rndr::Canvas::Baked::BitmapTextRender");
         BakeShader(m, "assets/shaders/canvas-pbr.slang", "Rndr::Canvas::Baked::CanvasPbr");
         BakeShader(m, "assets/shaders/canvas-grid.slang", "Rndr::Canvas::Baked::CanvasGrid");

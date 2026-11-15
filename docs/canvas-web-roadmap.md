@@ -247,7 +247,8 @@ assets can be converted on the host.
    pinned Slang, since this ran on the Vulkan SDK's `slangc`.
 4. `Application`, window and input on the web. See the section below.
 5. The bake tool, then the renderers on top of it with the `Brush` rework. See [Bake tool](#bake-tool) and
-   [Web Canvas](#web-canvas) below.
+   [Web Canvas](#web-canvas) below. **Done, 2026-11-15,** but for running the sample in a visible window of the default
+   browser.
 6. Tests in a headless browser.
 7. Delete OpenGL, WGL and `glad`, and flip the build defaults.
 
@@ -1135,6 +1136,59 @@ Steps:
      lit.
    - Each texture flag is checked with a texture whose texel is known.
    - The desktop's `[canvas]` renderer case runs on the changed shader.
+
+   **Done, 2026-11-15.**
+   - **The shader.**
+     - `canvas-pbr.slang` samples all six textures at the top of `FragmentMain`, and works out the perturbed normal
+       there too, since its frame takes `ddx` and `ddy`. The flags then pick among the samples, outside any texture
+       call.
+     - The probe's copy built a pipeline. The real one now does on WebGPU, and still compiles and links on OpenGL.
+   - **Found: the normal map's frame turned over on WebGPU.**
+     - `CotangentFrame` builds the tangent and bitangent from `ddx` and `ddy` and drops the determinant. Dropping it
+       leaves both of them following the sign of the screen's y.
+     - OpenGL's `ddy` runs up and WebGPU's down. On the web both pointed the other way, and a normal map tilted
+       toward +X turned toward -X.
+     - The frame now multiplies both by the sign of the determinant, `dot(dp1, cross(dp2, n))`. That sign is +1 on
+       OpenGL for a surface facing the camera, so the desktop is unchanged, and -1 on WebGPU, which undoes the flip.
+   - **Found, and left as it is: `PerturbNormal` multiplies by the frame transposed.**
+     - `float3x3(t, b, n)` takes its arguments as rows in Slang, where GLSL's `mat3` took them as columns.
+       `mul(tbn, map)` therefore takes the map into tangent space rather than out of it.
+     - It is the same on both platforms, and an axis-aligned frame, as in the test, hides it.
+     - It changes how the helmet looks on the desktop, so it is a fix of its own.
+   - **The renderer.**
+     - `pbr-renderer.cpp` is shared. It branches where the shader is made, from `CanvasPbr`, and where it binds:
+       - the frame's constants upload whole as the bake's `FrameConstants`, rather than a field at a time;
+       - the instances go through `k_instances`;
+       - the six textures go through their slots.
+     - `LoadModel` reports `FeatureNotSupported` without assimp, as it already did, so the web has the renderer
+       without models.
+     - **Found: the dummy texture was not white.** It was made from `Colors::k_white`'s four floats, 16 bytes, of
+       which a 1x1 RGBA8 texture took the first 4 as (0, 0, 128, 63). It is now four bytes of 255. Nothing showed it,
+       since the flags never select a dummy's sample.
+   - **`web_canvas_test` grew to 225 checks** and passes in Debug at 1x and 2x and in Release. The cube, scaled by 1.2, is
+     seen face-on through an orthographic projection from z = 5. Each pixel of its +Z face in a 16x16 target is
+     compared with the shader's formulas worked out on the CPU, and black elsewhere.
+     - **Unlit:** the albedo.
+     - **Lit:** two directional lights and a point light, so that each light array is read past its first element
+       and the point lights sit past `FrameConstants`' padding.
+     - **One case per texture, each a 1x1 texel:**
+       - the albedo texel rather than the color;
+       - the opacity texel's alpha;
+       - the emissive texel with no lights;
+       - roughness and metalness from the green and blue;
+       - ambient occlusion from the red;
+       - a normal tilted 45 degrees toward +X, drawn as normals and then lit from +X.
+     - **`LoadModel`** reports `FeatureNotSupported`.
+     - **Tolerance:** 2 for lit pixels and 1 otherwise.
+   - **Three mutations fail it:**
+     - the determinant's sign dropped, which fails both normal cases;
+     - the point lights left out of the constants, which fails the three cases with lights;
+     - the shader as it was, whose pipeline WebGPU refuses with "'textureSample' must only be called from uniform
+       control flow".
+   - **Desktop:** `[canvas]` passes, 27 cases, in builder's build and in CMake's `build/msvc-debug`. Its renderer case
+     compiles and links the changed shader on OpenGL. `window_sample` builds, but has not been looked at with the
+     change.
+   - **Other pages:** `web_platform_test` and `web_bake_test` still pass.
 9. **Sample.** `web_canvas_sample`, from `samples/web-canvas`, draws all five renderers on one page and moves the
    camera with the input of step 4 of the order. Run by hand in a visible browser, as `web_window_sample` was.
 

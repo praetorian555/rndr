@@ -1,7 +1,8 @@
 // PBR shader for Canvas API.
 // Replaces pbr.vert + pbr.frag + pbr-shared.glsl + alpha-test.glsl.
-// Uses a material_flags field to dynamically decide which textures to sample,
-// eliminating the need for shader permutations.
+// Uses a material_flags field to decide which texture samples to use, eliminating
+// the need for shader permutations. Every texture is sampled whatever the flags,
+// since WGSL allows sampling and derivatives only in uniform control flow.
 //
 // Per-instance data lives in an SSBO. The vertex shader reads all fields and
 // passes material parameters to the fragment shader via flat-interpolated
@@ -242,8 +243,11 @@ float3x3 CotangentFrame(float3 n, float3 pos, float2 uv)
 
     float3 dp2perp = cross(dp2, n);
     float3 dp1perp = cross(n, dp1);
-    float3 t = dp2perp * duv1.x + dp1perp * duv2.x;
-    float3 b = dp2perp * duv1.y + dp1perp * duv2.y;
+    // The frame's sign follows the screen's y, which OpenGL's ddy runs up and WebGPU's down. Dividing by the
+    // determinant's sign gives both the frame OpenGL gives a surface that faces the camera.
+    float handedness = dot(dp1, dp2perp) < 0.0 ? -1.0 : 1.0;
+    float3 t = (dp2perp * duv1.x + dp1perp * duv2.x) * handedness;
+    float3 b = (dp2perp * duv1.y + dp1perp * duv2.y) * handedness;
 
     float inv_max = rsqrt(max(dot(t, t), dot(b, b)));
     float w = (dot(cross(n, t), b) < 0.0) ? -1.0 : 1.0;
@@ -294,17 +298,28 @@ float4 FragmentMain(VertexOutput pin)
     float2 uv = pin.tex_coord;
     uint flags = pin.material_flags;
 
+    // Sampled before any branch, as is the perturbed normal, whose frame takes derivatives. Missing textures are bound
+    // to a dummy, and the flags pick what is used.
+    float4 albedo_sample = albedo_texture.Sample(uv);
+    float4 opacity_sample = opacity_texture.Sample(uv);
+    float3 normal_sample = normal_texture.Sample(uv).rgb;
+    float4 metallic_roughness_sample = metallic_roughness_texture.Sample(uv);
+    float ambient_occlusion_sample = ambient_occlusion_texture.Sample(uv).r;
+    float4 emissive_sample = emissive_texture.Sample(uv);
+    float3 geometric_normal = normalize(pin.normal_world);
+    float3 perturbed_normal = PerturbNormal(geometric_normal, pin.position_world, normal_sample, uv);
+
     // Albedo.
     float4 frag_albedo = pin.albedo_color;
     if ((flags & k_flag_albedo_texture) != 0)
     {
-        frag_albedo = albedo_texture.Sample(uv);
+        frag_albedo = albedo_sample;
     }
 
     // Opacity.
     if ((flags & k_flag_opacity_texture) != 0)
     {
-        frag_albedo.a = opacity_texture.Sample(uv).a;
+        frag_albedo.a = opacity_sample.a;
     }
 
     // Alpha test.
@@ -316,14 +331,10 @@ float4 FragmentMain(VertexOutput pin)
     }
 
     // Normal.
-    float3 n = normalize(pin.normal_world);
-    if ((flags & k_flag_normal_texture) != 0)
+    float3 n = geometric_normal;
+    if ((flags & k_flag_normal_texture) != 0 && length(normal_sample) > 0.5)
     {
-        float3 normal_sample = normal_texture.Sample(uv).rgb;
-        if (length(normal_sample) > 0.5)
-        {
-            n = PerturbNormal(n, pin.position_world, normal_sample, uv);
-        }
+        n = perturbed_normal;
     }
 
     if ((draw_flags & k_flag_draw_normals) != 0)
@@ -337,7 +348,7 @@ float4 FragmentMain(VertexOutput pin)
     mr.b = pin.metallic_factor;
     if ((flags & k_flag_metallic_roughness_texture) != 0)
     {
-        mr = metallic_roughness_texture.Sample(uv);
+        mr = metallic_roughness_sample;
     }
 
     // PBR lighting.
@@ -358,7 +369,7 @@ float4 FragmentMain(VertexOutput pin)
     // Ambient occlusion.
     if ((flags & k_flag_ambient_occlusion_texture) != 0)
     {
-        float ao = ambient_occlusion_texture.Sample(uv).r;
+        float ao = ambient_occlusion_sample;
         color = color * (ao < 0.01 ? 1.0 : ao);
     }
 
@@ -366,7 +377,7 @@ float4 FragmentMain(VertexOutput pin)
     float4 frag_emissive = pin.emissive_color;
     if ((flags & k_flag_emissive_texture) != 0)
     {
-        frag_emissive = emissive_texture.Sample(uv);
+        frag_emissive = emissive_sample;
     }
     frag_emissive.rgb = SrgbToLinear(frag_emissive).rgb;
 
