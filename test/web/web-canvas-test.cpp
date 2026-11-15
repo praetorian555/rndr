@@ -2161,10 +2161,10 @@ F3 ShadePbr(const PbrPixel& pixel, F3 position, F3 camera, const PbrLight* light
     return {std::pow(total.x, 1.0f / 2.2f), std::pow(total.y, 1.0f / 2.2f), std::pow(total.z, 1.0f / 2.2f)};
 }
 
-Canvas::Texture* NewTexel(Rgba8 texel, const char* name)
+Canvas::Texture* NewTexel(Rgba8 texel, const char* name, Canvas::Format format = Canvas::Format::RGBA8)
 {
     const u8 bytes[4] = {texel.r, texel.g, texel.b, texel.a};
-    return new Canvas::Texture(std::move(Canvas::Texture::Create(MakeTextureDesc(1, 1, Canvas::Format::RGBA8),
+    return new Canvas::Texture(std::move(Canvas::Texture::Create(MakeTextureDesc(1, 1, format),
                                                                  Opal::ArrayView<const u8>(bytes, 4), name)
                                              .GetValue()));
 }
@@ -2287,12 +2287,22 @@ void PbrCases()
     ExpectPbr("unlit, the opacity texture's alpha", *pbr, with_opacity, k_unlit, nullptr, 0,
               [&](F3) { return ToRgba8(albedo, 128 / 255.0f); }, 1);
 
+    // An emissive texture is an sRGB color texture: the sampler decodes it once, and the shader only encodes the result.
     const Rgba8 emissive_texel{40, 160, 220, 255};
     Canvas::PbrMaterialDesc with_emissive;
     with_emissive.material_name = Opal::StringUtf8("emissive texture");
-    with_emissive.emissive_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(emissive_texel, "emissive texel"));
-    ExpectPbr("lit without lights, the emissive texture's texel", *pbr, with_emissive, k_lit, nullptr, 0,
-              [&](F3) { return Rgba8{emissive_texel.r, emissive_texel.g, emissive_texel.b, 255}; }, 1);
+    with_emissive.emissive_texture =
+        Opal::Ref<const Canvas::Texture>(*NewTexel(emissive_texel, "emissive texel", Canvas::Format::SRGBA8));
+    const auto decoded = [](u8 value)
+    {
+        const float encoded = value / 255.0f;
+        return encoded <= 0.04045f ? encoded / 12.92f : std::pow((encoded + 0.055f) / 1.055f, 2.4f);
+    };
+    const F3 emissive_linear{decoded(emissive_texel.r), decoded(emissive_texel.g), decoded(emissive_texel.b)};
+    const F3 emissive_shown{std::pow(emissive_linear.x, 1.0f / 2.2f), std::pow(emissive_linear.y, 1.0f / 2.2f),
+                            std::pow(emissive_linear.z, 1.0f / 2.2f)};
+    ExpectPbr("lit without lights, the emissive sRGB texel decoded once", *pbr, with_emissive, k_lit, nullptr, 0,
+              [&](F3) { return ToRgba8(emissive_shown, 1.0f); }, 1);
 
 
     Canvas::PbrMaterialDesc with_metallic_roughness;

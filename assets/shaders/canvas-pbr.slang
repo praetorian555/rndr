@@ -374,16 +374,15 @@ float4 FragmentMain(VertexOutput pin)
         color = color * (ao < 0.01 ? 1.0 : ao);
     }
 
-    // Emissive.
-    float4 frag_emissive = pin.emissive_color;
+    // Emissive. The color is given as sRGB; a texture is an sRGB texture, which the sampler has already decoded.
+    float3 frag_emissive = SrgbToLinear(pin.emissive_color).rgb;
     if ((flags & k_flag_emissive_texture) != 0)
     {
-        frag_emissive = emissive_sample;
+        frag_emissive = emissive_sample.rgb;
     }
-    frag_emissive.rgb = SrgbToLinear(frag_emissive).rgb;
 
     // Tone mapping (gamma correction).
-    color = pow(frag_emissive.rgb + color, float3(1.0 / 2.2));
+    color = pow(frag_emissive + color, float3(1.0 / 2.2));
 
     return float4(color, frag_albedo.a);
 }
