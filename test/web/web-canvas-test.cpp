@@ -1598,6 +1598,39 @@ void MipCases()
     PopScope(device, "the mip cases");
 }
 
+// FromEquirectangular's face when the caller leaves it to the image: the smallest power of two at least its width over
+// pi. The images are written to emscripten's in-memory file system.
+void EquirectangularCases()
+{
+    struct FaceCase
+    {
+        i32 width;
+        i32 height;
+        i32 face_size;
+        i32 expected;
+        const char* what;
+    };
+    constexpr FaceCase k_cases[] = {
+        {200, 100, 0, 64, "a 200x100 image gets 64-texel faces, 200 / pi being 63.7"},
+        {256, 128, 0, 128, "a 256x128 image gets 128-texel faces, 256 / pi being 81.5"},
+        {256, 128, 16, 16, "a face size given is kept"},
+    };
+    for (const FaceCase& face_case : k_cases)
+    {
+        auto bitmap = Rndr::Bitmap::Create(face_case.width, face_case.height, 1, Rndr::PixelFormat::R8G8B8A8_UNORM);
+        const Opal::StringUtf8 path("/tmp/equirectangular.png");
+        if (!bitmap.HasValue() || !Rndr::File::SaveImage(bitmap.GetValue(), path))
+        {
+            Check(false, "%s: the image is written", face_case.what);
+            continue;
+        }
+        auto cube = Canvas::Texture::FromEquirectangular(path, face_case.face_size);
+        Check(cube.HasValue() && cube.GetValue().GetDesc().width == face_case.expected &&
+                  cube.GetValue().GetDesc().height == face_case.expected,
+              "%s (got %d)", face_case.what, cube.HasValue() ? cube.GetValue().GetDesc().width : -1);
+    }
+}
+
 // Arithmetic for colors and vectors worked out on the CPU.
 
 struct F3
@@ -2436,6 +2469,7 @@ int main()
         BlitCases();
         MipCases();
         ComputeCases();
+        EquirectangularCases();
         RendererCases();
         TextCases();
         CubemapCases();

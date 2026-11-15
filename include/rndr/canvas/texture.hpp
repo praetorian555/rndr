@@ -169,7 +169,8 @@ public:
      * to 6 cubemap faces using bilinear sampling, and uploaded as a CubeMap texture. Requires an
      * active Canvas context on the calling thread.
      * @param file_path Path to the equirectangular image file (PNG, JPEG, HDR).
-     * @param face_size Size of each cubemap face in pixels. If 0, defaults to half the image height.
+     * @param face_size Size of each cubemap face in pixels. If 0, the smallest power of two at least the image width
+     *                  divided by pi, at which the middle of a face keeps every texel the image has around its equator.
      * @param desc Texture descriptor for sampling parameters. Width, height, format, and type fields are overridden.
      * @param debug_name Debug name for GPU debugging tools.
      * @return The cubemap texture, ErrorCode::FileNotFound when the path names nothing,

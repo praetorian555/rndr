@@ -53,7 +53,7 @@ public:
      * Load an equirectangular image and convert it to a cubemap. The resulting cubemap is owned
      * by this renderer.
      * @param file_path Path to the equirectangular image file (PNG, JPEG, HDR).
-     * @param face_size Size of each cubemap face in pixels. If 0, defaults to half the image height.
+     * @param face_size Size of each cubemap face in pixels. If 0, as Texture::FromEquirectangular picks it.
      * @param desc Texture descriptor for sampling parameters.
      * @return ErrorCode::Success, or whatever loading and creating the cubemap texture reports.
      */

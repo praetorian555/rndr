@@ -218,6 +218,11 @@ rt_desc.format = Canvas::Format::RGBA16F;
 
 auto hdr_texture = Canvas::Texture::Create(rt_desc, {}, "HDR Buffer").GetValue();
 
+// A cube map from an equirectangular panorama, converted on the CPU. Left at 0, the face size is the smallest power of
+// two at least the image's width over pi, which keeps the panorama's detail in the middle of each face: 1024 for a
+// 2048-wide image.
+auto sky = Canvas::Texture::FromEquirectangular("sky.png", 0, desc).GetValue();
+
 // Upload new data (whole base-mip Texture2D).
 texture.Update(pixel_data);
 

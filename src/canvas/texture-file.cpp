@@ -123,7 +123,13 @@ Opal::Expected<Rndr::Canvas::Texture, Rndr::ErrorCode> Rndr::Canvas::Texture::Fr
 
     if (face_size <= 0)
     {
-        face_size = eq_height / 2;
+        // A face's middle spans face_size / 2 texels a radian, and the image's equator eq_width / (2 pi).
+        const i32 min_face_size = static_cast<i32>(std::ceil(static_cast<f32>(eq_width) / 3.14159265358979323846f));
+        face_size = 1;
+        while (face_size < min_face_size)
+        {
+            face_size *= 2;
+        }
     }
 
     constexpr i32 k_face_count = 6;
