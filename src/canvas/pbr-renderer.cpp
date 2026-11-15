@@ -58,7 +58,8 @@ Opal::Expected<Rndr::Canvas::PbrRenderer, Rndr::ErrorCode> Rndr::Canvas::PbrRend
     renderer.m_shader = std::move(shader_result).GetValue();
 
     // 1x1 white dummy texture for unused texture slots.
-    auto dummy_result = Texture::Create(TextureDesc{.width = 1, .height = 1}, Opal::AsBytes(Colors::k_white),
+    constexpr u8 k_white_texel[4] = {255, 255, 255, 255};
+    auto dummy_result = Texture::Create(TextureDesc{.width = 1, .height = 1}, Opal::AsBytes(k_white_texel),
                                         "PBR Renderer - Dummy Texture");
     RNDR_CANVAS_CHECK_EXPECTED(dummy_result.GetErrorOr(ErrorCode::Success), ResultType);
     renderer.m_dummy_texture = std::move(dummy_result).GetValue();
