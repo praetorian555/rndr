@@ -1100,6 +1100,13 @@ Steps:
        - **Mutations.** The old shader fails both views. Without the fade to the average, the far view fails.
        - `web_canvas_test` has 231 checks after this, and passes in Debug at 1x and 2x and in Release. `[canvas]` compiles
          the shader on OpenGL in both desktop builds.
+     - **Then major lines.** Every tenth line is 0.04 wide. It is the same grid run again at ten times the spacing,
+       and combined with the unit lines as one coverage over the other.
+       - **Two more views, 233 checks.** One is near a major line each way, away from the axes. The other is at 20 units
+         a pixel, where the major lines have faded to their average as well. In the far view, at half a pixel a unit,
+         the major lines are 5 pixels apart and still lines.
+       - **Mutation.** Leaving out the major lines fails all four views.
+       - Passes in Debug at 1x and 2x and in Release. `[canvas]` passes in both desktop builds.
    - **Four mutations fail it:**
      - the orthographic pair keeping Vulkan's flip, which also fails the desktop case;
      - the grid's view and projection swapped;

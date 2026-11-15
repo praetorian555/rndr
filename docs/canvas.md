@@ -539,12 +539,15 @@ text.UpdateFontSize(48.0f);
 
 ### GridRenderer
 
-Renders an infinite ground-plane grid with colored axis lines (X in red, Z in blue).
+Renders an infinite ground-plane grid with colored axis lines (X in red, Z in blue). Lines are a unit apart and 0.02
+wide, and every tenth line is a major line 0.04 wide, as wide as the axes. Spacing and widths are constants at the top of
+`assets/shaders/canvas-grid.slang`.
 
 The lines are anti-aliased after Ben Golus's "pristine grid". A line keeps one color and puts its coverage of the pixel
 in alpha, so its edges blend into whatever is behind the grid. A line thinner than a pixel is drawn a pixel wide and
 dimmed to match. Where a grid cell shrinks toward a pixel, toward the horizon, the lines fade to their average coverage
-instead of breaking into moiré. The axes dim with distance the same way.
+instead of breaking into moiré. The major lines are the same grid at ten times the spacing, so they fade only where
+their own cells near a pixel, well past the point where the unit lines have. The axes dim with distance the same way.
 
 ```cpp
 auto grid = Canvas::GridRenderer::Create(context).GetValue();

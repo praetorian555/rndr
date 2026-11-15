@@ -1708,8 +1708,10 @@ void RendererCases()
     }
 
     // The grid from above, orthographic, over black, against canvas-grid.slang's fragment worked out on the CPU. Near, at
-    // 32 pixels a unit, the X and Z axes and a line of each direction are each wider than a pixel. Far, at half a pixel
-    // a unit, the lines fade to the grid's average coverage, so away from the axes every pixel is the same.
+    // 32 pixels a unit, the X and Z axes, a line of each direction, and away from the axes a major line of each direction
+    // are each wider than a pixel. Far, at half a pixel a unit, the lines fade to their average but the major lines, 5
+    // pixels apart, do not. Farther, at 20 units a pixel, the major lines fade too, and away from the axes every pixel is
+    // the same.
     auto grid_result = Canvas::GridRenderer::Create(Opal::Ref<Canvas::Context>(g_context));
     Check(grid_result.HasValue(), "GridRenderer is created from its baked shader");
     if (grid_result.HasValue())
@@ -1736,11 +1738,17 @@ void RendererCases()
             const float aa = std::fmax(deriv, 0.000001f) * 1.5f;
             return (1.0f - smoothstep(draw - aa, draw + aa, distance)) * Saturate(width / draw);
         };
-        const auto line = [&coverage](float u, float deriv)
+        // Lines at the whole numbers of u, which is in cells, as is width.
+        const auto line = [&coverage](float u, float deriv, float width)
         {
             const float distance = 1.0f - std::fabs((u - std::floor(u)) * 2.0f - 1.0f);
-            const float c = coverage(distance, deriv, 0.02f);
-            return c + (0.02f - c) * Saturate(deriv * 2.0f - 1.0f);
+            const float c = coverage(distance, deriv, width);
+            return c + (width - c) * Saturate(deriv * 2.0f - 1.0f);
+        };
+        const auto lines_at = [&line](float u, float v, float du, float dv, float spacing, float width)
+        {
+            const float along_u = line(u / spacing, du / spacing, width / spacing);
+            return along_u + (1.0f - along_u) * line(v / spacing, dv / spacing, width / spacing);
         };
         struct GridView
         {
@@ -1752,7 +1760,9 @@ void RendererCases()
         };
         constexpr GridView k_views[] = {
             {"the grid near: both axes and a line each way, without a dark edge", -0.5f, 1.5f, -0.25f, 1.25f},
-            {"the grid far: its lines faded to their average, not aliased", -64.0f, 64.0f, -48.0f, 48.0f},
+            {"the grid near a major line each way, thicker than the lines beside them", 9.5f, 11.5f, 9.7f, 11.2f},
+            {"the grid far: its lines faded to their average, its major lines not", -64.0f, 64.0f, -48.0f, 48.0f},
+            {"the grid farther: the major lines faded to their average too", -640.0f, 640.0f, -480.0f, 480.0f},
         };
         for (const GridView& grid_view : k_views)
         {
@@ -1773,8 +1783,9 @@ void RendererCases()
                 {
                     const float u = grid_view.left + (static_cast<float>(x) + 0.5f) * du;
                     const float v = -(grid_view.top - (static_cast<float>(row) + 0.5f) * dv);
-                    const float line_u = line(u, du);
-                    const float lines = line_u + (1.0f - line_u) * line(v, dv);
+                    const float minor = lines_at(u, v, du, dv, 1.0f, 0.02f);
+                    const float major = lines_at(u, v, du, dv, 10.0f, 0.04f);
+                    const float lines = minor + (1.0f - minor) * major;
                     // White lines, then the red X axis and the blue Z axis over them, premultiplied; blended over black.
                     F3 color{lines, lines, lines};
                     float alpha = lines;
