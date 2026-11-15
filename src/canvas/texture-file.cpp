@@ -237,6 +237,7 @@ Opal::Expected<Rndr::Canvas::Texture, Rndr::ErrorCode> Rndr::Canvas::Texture::Fr
 
 Opal::Expected<Rndr::Canvas::Texture, Rndr::ErrorCode> Rndr::Canvas::Texture::FromFile(const Opal::StringUtf8& file_path,
                                                                                        TextureDesc desc, bool flip_vertically,
+                                                                                       TextureColorSpace color_space,
                                                                                        Opal::StringUtf8 debug_name)
 {
     using ResultType = Opal::Expected<Texture, ErrorCode>;
@@ -323,7 +324,7 @@ Opal::Expected<Rndr::Canvas::Texture, Rndr::ErrorCode> Rndr::Canvas::Texture::Fr
             return ResultType(ErrorCode::CorruptData);
         }
         pixel_data = data;
-        desc.format = Format::SRGBA8;
+        desc.format = color_space == TextureColorSpace::Linear ? Format::RGBA8 : Format::SRGBA8;
         data_size = static_cast<u64>(width) * height * k_desired_channels * sizeof(u8);
     }
 

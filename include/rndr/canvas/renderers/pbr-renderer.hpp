@@ -28,6 +28,11 @@ class Context;
  * Material description for PBR rendering. Texture pointers are optional; when null the
  * corresponding scalar value is used instead. The renderer computes the material_flags
  * bitmask automatically from which textures are set.
+ *
+ * The albedo and emissive textures hold colors and are expected as SRGBA8, which the sampler
+ * decodes to linear. The metallic-roughness, normal, ambient occlusion and opacity textures hold
+ * data and are expected as RGBA8, read as they are; Texture::FromFile loads them so with
+ * TextureColorSpace::Linear. emissive_color is given in sRGB, albedo_color in linear.
  */
 struct PbrMaterialDesc
 {

@@ -206,9 +206,13 @@ desc.wrap_u = Canvas::TextureWrap::Repeat;
 desc.wrap_v = Canvas::TextureWrap::Repeat;
 desc.use_mips = true;
 
-auto texture = Canvas::Texture::FromFile("textures/brick.png", desc, true, "Brick").GetValue();
+auto texture = Canvas::Texture::FromFile("textures/brick.png", desc, true, Canvas::TextureColorSpace::Srgb, "Brick").GetValue();
 // With use_mips, sampling reaches every level: max_lod defaults to 1000, as OpenGL's does. Set it to 0 to keep a
 // texture at its base level.
+
+// An 8-bit image is a color by default, stored as SRGBA8 and decoded to linear when sampled. Normal, roughness,
+// metalness and occlusion maps hold data, so load them as Linear, stored as RGBA8 and read as they are.
+auto normals = Canvas::Texture::FromFile("textures/brick-normal.png", desc, true, Canvas::TextureColorSpace::Linear).GetValue();
 
 // Create programmatically.
 Canvas::TextureDesc rt_desc;

@@ -46,6 +46,17 @@ enum class TextureWrap : u8
     EnumCount
 };
 
+/**
+ * How an 8-bit image file's values are stored: as sRGB, which the GPU decodes to linear when it samples, for colors
+ * people see; or as linear, read back as they are, for data such as normals, roughness, metalness and occlusion.
+ */
+enum class TextureColorSpace : u8
+{
+    Srgb,
+    Linear,
+    EnumCount
+};
+
 /** Border color used when wrap mode is Border. */
 enum class BorderColor : u8
 {
@@ -155,6 +166,8 @@ public:
      * @param file_path Path to the image file.
      * @param desc Texture descriptor for sampling parameters. Width, height, and format fields are overridden.
      * @param flip_vertically If true, flip the image vertically. Only applies to stbi-loaded images.
+     * @param color_space How an 8-bit image is stored: SRGBA8 for Srgb, RGBA8 for Linear. HDR and KTX files keep their
+     *                    own format.
      * @param debug_name Debug name for GPU debugging tools.
      * @return The texture, ErrorCode::FileNotFound when the path names nothing,
      *         ErrorCode::UnsupportedFormat for a KTX format this backend does not map,
@@ -162,7 +175,9 @@ public:
      *         texture reports. The reason is logged at error level.
      */
     [[nodiscard]] static Opal::Expected<Texture, ErrorCode> FromFile(const Opal::StringUtf8& file_path, TextureDesc desc = {},
-                                                                     bool flip_vertically = false, Opal::StringUtf8 debug_name = {});
+                                                                     bool flip_vertically = false,
+                                                                     TextureColorSpace color_space = TextureColorSpace::Srgb,
+                                                                     Opal::StringUtf8 debug_name = {});
 
     /**
      * Create a cubemap texture from an equirectangular image file. The image is loaded, converted

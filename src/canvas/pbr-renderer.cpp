@@ -660,7 +660,8 @@ Rndr::ErrorCode LoadMaterialFromScene(const aiScene& ai_scene, Rndr::u32 materia
         out_model.roughness = Rndr::Vector4f(factor, factor, 0.0f, 0.0f);
     }
 
-    // Load textures.
+    // Load textures. Albedo and emissive are colors, stored as sRGB; the rest are data, read as they are.
+    constexpr Rndr::Canvas::TextureColorSpace k_data = Rndr::Canvas::TextureColorSpace::Linear;
     Opal::StringUtf8 path;
 
     path = GetTexturePath(ai_material, aiTextureType_EMISSIVE, 0, parent_path);
@@ -690,7 +691,7 @@ Rndr::ErrorCode LoadMaterialFromScene(const aiScene& ai_scene, Rndr::u32 materia
                              &mr_blend, &mr_op, mr_mode.GetData(), &mr_flags) == AI_SUCCESS)
     {
         Opal::StringUtf8 mr_full_path = Opal::Paths::NormalizePath(Opal::Paths::Combine(parent_path, mr_path.C_Str()).GetValue()).GetValue();
-        auto texture_result = Rndr::Canvas::Texture::FromFile(mr_full_path, texture_desc, flip_vertically);
+        auto texture_result = Rndr::Canvas::Texture::FromFile(mr_full_path, texture_desc, flip_vertically, k_data);
         RNDR_CANVAS_CHECK(texture_result.GetErrorOr(Rndr::ErrorCode::Success));
         out_model.metallic_roughness_texture = std::move(texture_result).GetValue();
     }
@@ -698,7 +699,7 @@ Rndr::ErrorCode LoadMaterialFromScene(const aiScene& ai_scene, Rndr::u32 materia
     path = GetTexturePath(ai_material, aiTextureType_LIGHTMAP, 0, parent_path);
     if (!path.IsEmpty())
     {
-        auto texture_result = Rndr::Canvas::Texture::FromFile(path, texture_desc, flip_vertically);
+        auto texture_result = Rndr::Canvas::Texture::FromFile(path, texture_desc, flip_vertically, k_data);
         RNDR_CANVAS_CHECK(texture_result.GetErrorOr(Rndr::ErrorCode::Success));
         out_model.ambient_occlusion_texture = std::move(texture_result).GetValue();
     }
@@ -710,7 +711,7 @@ Rndr::ErrorCode LoadMaterialFromScene(const aiScene& ai_scene, Rndr::u32 materia
     }
     if (!path.IsEmpty())
     {
-        auto texture_result = Rndr::Canvas::Texture::FromFile(path, texture_desc, flip_vertically);
+        auto texture_result = Rndr::Canvas::Texture::FromFile(path, texture_desc, flip_vertically, k_data);
         RNDR_CANVAS_CHECK(texture_result.GetErrorOr(Rndr::ErrorCode::Success));
         out_model.normal_texture = std::move(texture_result).GetValue();
     }
@@ -718,7 +719,7 @@ Rndr::ErrorCode LoadMaterialFromScene(const aiScene& ai_scene, Rndr::u32 materia
     path = GetTexturePath(ai_material, aiTextureType_OPACITY, 0, parent_path);
     if (!path.IsEmpty())
     {
-        auto texture_result = Rndr::Canvas::Texture::FromFile(path, texture_desc, flip_vertically);
+        auto texture_result = Rndr::Canvas::Texture::FromFile(path, texture_desc, flip_vertically, k_data);
         RNDR_CANVAS_CHECK(texture_result.GetErrorOr(Rndr::ErrorCode::Success));
         out_model.opacity_texture = std::move(texture_result).GetValue();
         out_model.alpha_test = 0.5f;

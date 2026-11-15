@@ -2294,6 +2294,7 @@ void PbrCases()
     ExpectPbr("lit without lights, the emissive texture's texel", *pbr, with_emissive, k_lit, nullptr, 0,
               [&](F3) { return Rgba8{emissive_texel.r, emissive_texel.g, emissive_texel.b, 255}; }, 1);
 
+
     Canvas::PbrMaterialDesc with_metallic_roughness;
     with_metallic_roughness.material_name = Opal::StringUtf8("metallic-roughness texture");
     with_metallic_roughness.albedo_color = plain.albedo_color;
@@ -2368,6 +2369,35 @@ void PbrCases()
                   [&](F3) { return ToRgba8((turned.normal + F3{1, 1, 1}) * 0.5f, 1.0f); }, 1, turned_quad);
         ExpectPbr("lit from +X, the normal of the turned frame", *pbr, with_normal, k_lit, k_side_light, 1,
                   [&](F3 position) { return ToRgba8(ShadePbr(turned, position, k_pbr_camera, k_side_light, 1), 1.0f); }, 2, turned_quad);
+    }
+
+    // A flat normal map from a file, as LoadModel loads one: as data, so (128, 128, 255) reads as it is and the normal
+    // faces straight out. Decoded as sRGB, 128 would read as 0.216 and tilt the normal by 39 degrees.
+    u8 flat_texel[4] = {128, 128, 255, 255};
+    auto flat_bitmap = Rndr::Bitmap::Create(1, 1, 1, Rndr::PixelFormat::R8G8B8A8_UNORM, 1, Opal::ArrayView<u8>(flat_texel, 4));
+    const Opal::StringUtf8 flat_path("/tmp/flat-normal.png");
+    if (flat_bitmap.HasValue() && Rndr::File::SaveImage(flat_bitmap.GetValue(), flat_path))
+    {
+        auto as_color = Canvas::Texture::FromFile(flat_path);
+        Check(as_color.HasValue() && as_color.GetValue().GetDesc().format == Canvas::Format::SRGBA8,
+              "FromFile stores an 8-bit image as SRGBA8 by default");
+        auto as_data = Canvas::Texture::FromFile(flat_path, {}, false, Canvas::TextureColorSpace::Linear);
+        Check(as_data.HasValue() && as_data.GetValue().GetDesc().format == Canvas::Format::RGBA8,
+              "FromFile stores an 8-bit image as RGBA8 when it holds data");
+        if (as_data.HasValue())
+        {
+            auto* flat_map = new Canvas::Texture(std::move(as_data.GetValue()));
+            Canvas::PbrMaterialDesc with_flat;
+            with_flat.material_name = Opal::StringUtf8("flat normal map");
+            with_flat.normal_texture = Opal::Ref<const Canvas::Texture>(*flat_map);
+            const F3 flat = Normalize(F3{128 / 255.0f * 2 - 1, 128 / 255.0f * 2 - 1, 1});
+            ExpectPbr("as normals, a flat normal map from a file faces straight out", *pbr, with_flat, k_normals, nullptr, 0,
+                      [&](F3) { return ToRgba8((flat + F3{1, 1, 1}) * 0.5f, 1.0f); }, 1);
+        }
+    }
+    else
+    {
+        Check(false, "the flat normal map is written");
     }
     PopScope(device, "the PBR cases");
 }
