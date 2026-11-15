@@ -1150,11 +1150,19 @@ Steps:
        toward +X turned toward -X.
      - The frame now multiplies both by the sign of the determinant, `dot(dp1, cross(dp2, n))`. That sign is +1 on
        OpenGL for a surface facing the camera, so the desktop is unchanged, and -1 on WebGPU, which undoes the flip.
-   - **Found, and left as it is: `PerturbNormal` multiplies by the frame transposed.**
+   - **Found: `PerturbNormal` multiplied by the frame transposed.** Fixed in a commit of its own.
      - `float3x3(t, b, n)` takes its arguments as rows in Slang, where GLSL's `mat3` took them as columns.
-       `mul(tbn, map)` therefore takes the map into tangent space rather than out of it.
-     - It is the same on both platforms, and an axis-aligned frame, as in the test, hides it.
-     - It changes how the helmet looks on the desktop, so it is a fix of its own.
+       `mul(tbn, map)` therefore took the map into tangent space rather than out of it.
+     - It was the same on both platforms, and the cube's axis-aligned frame hid it.
+     - It is now `mul(map, tbn)`, which is `t * map.x + b * map.y + n * map.z`. Normal maps on the desktop change with
+       it, the helmet's included.
+     - **Two more cases, 230 checks.** A quad through `DrawMesh` covers the cube's face, with texture coordinates that
+       are its position turned 30 degrees. Its frame is therefore (cos, -sin) and (sin, cos), and the same tilted
+       normal is expected out of that frame, as normals and lit from +X.
+     - Both cases fail with `mul(tbn, map)`: the normal's green reads 173 for 83, tilted up where it should tilt down.
+       The cube's two cases pass either way.
+     - Passes in Debug at 1x and 2x and in Release. `[canvas]` passes in both desktop builds. The helmet has not been
+       looked at.
    - **The renderer.**
      - `pbr-renderer.cpp` is shared. It branches where the shader is made, from `CanvasPbr`, and where it binds:
        - the frame's constants upload whole as the bake's `FrameConstants`, rather than a field at a time;

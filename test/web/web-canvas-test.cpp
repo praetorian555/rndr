@@ -2067,10 +2067,13 @@ Canvas::Texture* NewTexel(Rgba8 texel, const char* name)
 
 constexpr F3 k_pbr_camera{0, 0, 5};
 
-/** Draw the cube with @p material into a new target and expect @p shade at each pixel of its face, black elsewhere. */
+/**
+ * Draw the cube with @p material into a new target and expect @p shade at each pixel of its face, black elsewhere. A
+ * @p quad, which has to cover the same face, is drawn in place of the cube.
+ */
 template <typename Shade>
 void ExpectPbr(const char* what, Canvas::PbrRenderer& pbr, const Canvas::PbrMaterialDesc& material, u32 draw_flags, const PbrLight* lights,
-               i32 light_count, const Shade& shade, u8 tolerance)
+               i32 light_count, const Shade& shade, u8 tolerance, const Canvas::Mesh* quad = nullptr)
 {
     Canvas::RenderTargetDesc desc;
     desc.AddColor(k_pbr_size, k_pbr_size, Canvas::Format::RGBA8).SetDepthStencil(k_pbr_size, k_pbr_size, Canvas::Format::D32F);
@@ -2098,7 +2101,14 @@ void ExpectPbr(const char* what, Canvas::PbrRenderer& pbr, const Canvas::PbrMate
             pbr.AddDirectionalLight(Rndr::Vector3f(lights[i].vector.x, lights[i].vector.y, lights[i].vector.z), color);
         }
     }
-    CheckCode(pbr.DrawCube(model, material), ErrorCode::Success, what);
+    if (quad != nullptr)
+    {
+        CheckCode(pbr.DrawMesh(Opal::StringUtf8("quad"), *quad, Rndr::Matrix4x4f(1.0f), material), ErrorCode::Success, what);
+    }
+    else
+    {
+        CheckCode(pbr.DrawCube(model, material), ErrorCode::Success, what);
+    }
     Canvas::DrawList list;
     list.SetRenderTarget(*target);
     list.Clear(ToFloat(k_black), 1.0f);
@@ -2215,6 +2225,46 @@ void PbrCases()
     const PbrLight k_side_light[] = {{{1.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}}};
     ExpectPbr("lit from +X, the tilted normal turned toward the light", *pbr, with_normal, k_lit, k_side_light, 1,
               [&](F3 position) { return ToRgba8(ShadePbr(tilted, position, k_pbr_camera, k_side_light, 1), 1.0f); }, 2);
+
+    // The same face as a quad whose texture coordinates are its position turned 30 degrees, so that its tangent is
+    // (cos, -sin) and its bitangent (sin, cos) in the plane: a frame that is not the identity, which a map multiplied by
+    // its transpose turns the wrong way.
+    const float cos30 = std::cos(k_pi / 6);
+    const float sin30 = std::sin(k_pi / 6);
+    struct PbrVertex
+    {
+        float position[3];
+        float normal[3];
+        float uv[2];
+    };
+    PbrVertex quad_vertices[4];
+    const float corners[4][2] = {{-k_pbr_half, -k_pbr_half}, {k_pbr_half, -k_pbr_half}, {k_pbr_half, k_pbr_half}, {-k_pbr_half, k_pbr_half}};
+    for (i32 i = 0; i < 4; ++i)
+    {
+        const float x = corners[i][0];
+        const float y = corners[i][1];
+        quad_vertices[i] = PbrVertex{{x, y, k_pbr_half}, {0, 0, 1}, {cos30 * x - sin30 * y, sin30 * x + cos30 * y}};
+    }
+    const u32 quad_indices[] = {0, 1, 2, 0, 2, 3};
+    Canvas::VertexLayout pbr_layout;
+    pbr_layout.Add(Canvas::Attrib::Position, Canvas::Format::Float3);
+    pbr_layout.Add(Canvas::Attrib::Normal, Canvas::Format::Float3);
+    pbr_layout.Add(Canvas::Attrib::UV, Canvas::Format::Float2);
+    auto quad = Canvas::Mesh::Create(pbr_layout, Opal::AsBytes(quad_vertices), Opal::AsBytes(quad_indices), "turned quad");
+    Check(quad.HasValue(), "a quad with turned texture coordinates for DrawMesh");
+    if (quad.HasValue())
+    {
+        auto* turned_quad = new Canvas::Mesh(std::move(quad.GetValue()));
+        const F3 map = tilted.normal;
+        const F3 tangent{cos30, -sin30, 0};
+        const F3 bitangent{sin30, cos30, 0};
+        PbrPixel turned = base;
+        turned.normal = Normalize(tangent * map.x + bitangent * map.y + F3{0, 0, 1} * map.z);
+        ExpectPbr("as normals, the map taken out of a turned frame", *pbr, with_normal, k_normals, nullptr, 0,
+                  [&](F3) { return ToRgba8((turned.normal + F3{1, 1, 1}) * 0.5f, 1.0f); }, 1, turned_quad);
+        ExpectPbr("lit from +X, the normal of the turned frame", *pbr, with_normal, k_lit, k_side_light, 1,
+                  [&](F3 position) { return ToRgba8(ShadePbr(turned, position, k_pbr_camera, k_side_light, 1), 1.0f); }, 2, turned_quad);
+    }
     PopScope(device, "the PBR cases");
 }
 

@@ -259,7 +259,8 @@ float3 PerturbNormal(float3 n, float3 v, float3 normal_sample, float2 uv)
 {
     float3 map = normalize(2.0 * normal_sample - float3(1.0));
     float3x3 tbn = CotangentFrame(n, v, uv);
-    return normalize(mul(tbn, map));
+    // The frame's axes are tbn's rows, so the map multiplies from the left: t * map.x + b * map.y + n * map.z.
+    return normalize(mul(map, tbn));
 }
 
 // ---------------------------------------------------------------------------
