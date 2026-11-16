@@ -75,8 +75,13 @@ given with `-D`; `RNDR_HARDENING` is `--sanitize=address`. Targets are named as 
     builder build --build-dir=build/builder -Dforge=true -Dforge-validation=true
     build/builder/windows-debug/bin/rndr_test.exe
 
+The Android samples build as APKs, `modern_vulkan` and `android_video`, their shaders compiled to SPIR-V on the host
+by slangc steps and packaged as assets, and run on a device or the emulator with `builder run`:
+
+    builder run --platform=android --arch=x64 -Dforge=true -Dforge-validation=true modern_vulkan
+
 A file, option or dependency added to the CMake build goes into the rules too, until CMake is retired. The Forge
-practice samples and Android are CMake-only for now. The other way round, the shader bake is builder-only: `rndr_bake`,
+practice samples are CMake-only for now. The other way round, the shader bake is builder-only: `rndr_bake`,
 the `BakeTest` cases in `rndr_test`, and `web_bake_test`.
 
 ## Tests

@@ -27,6 +27,31 @@ static void BakeShader(Builder::Rules::ModuleRules& m, std::string_view source, 
         .Restat();
 }
 
+// slangc's options for SPIR-V, cmake/shaders.cmake's, which ShaderCompiler's session for SPIR-V matches.
+static std::vector<std::string> SlangcSpirvOptions(const Builder::Rules::TargetInfo& t)
+{
+    return {"-target", "spirv", "-profile", t.GetBool("forge-vulkan-1-1") ? "spirv_1_4" : "spirv_1_5", "-emit-spirv-directly",
+            "-fvk-use-entrypoint-name", "-matrix-layout-row-major"};
+}
+
+// One entry point of a .slang file compiled to SPIR-V on the host, for Android, which has no Slang: <stem>.<entry point>.spv,
+// packaged at the root of the APK's assets.
+static void CompileSpirv(Builder::Rules::ModuleRules& m, const Builder::Rules::TargetInfo& t, std::string_view source,
+                         std::string_view entry_point, std::string_view stage)
+{
+    const std::string_view file = source.substr(source.find_last_of('/') + 1);
+    const std::string stem(file.substr(0, file.rfind('.')));
+    Builder::Rules::StepRules& step = m.Run("spirv-" + stem + "-" + std::string(entry_point), "slang::Slangc")
+                                          .Input(source)
+                                          .Output(stem + "." + std::string(entry_point) + ".spv")
+                                          .Args({"{input}"});
+    for (const std::string& option : SlangcSpirvOptions(t))
+    {
+        step.Args({option});
+    }
+    step.Args({"-entry", entry_point, "-stage", stage, "-o", "{output}"});
+}
+
 // On the web RNDR_CORE_ASSETS_DIR names this directory of emscripten's in-memory file system, and a program packs the
 // assets it reads into it with PreloadAssets. builder does not know the pack: a changed asset does not link again, and the
 // .data file is not installed.
@@ -260,10 +285,12 @@ BUILDER_MODULE(Rndr, m, t)
         {
             // The case that checks slangc and ShaderCompiler produce the same module; the options are cmake/shaders.cmake's.
             m.DefineToolPath("RNDR_TEST_SLANGC", "slang::Slangc");
-            const std::string profile = t.GetBool("forge-vulkan-1-1") ? "spirv_1_4" : "spirv_1_5";
-            m.private_defines.push_back(DefineString("RNDR_TEST_SLANGC_OPTIONS", "-target spirv -profile " + profile +
-                                                                                     " -emit-spirv-directly -fvk-use-entrypoint-name"
-                                                                                     " -matrix-layout-row-major"));
+            std::string options;
+            for (const std::string& option : SlangcSpirvOptions(t))
+            {
+                options += (options.empty() ? "" : " ") + option;
+            }
+            m.private_defines.push_back(DefineString("RNDR_TEST_SLANGC_OPTIONS", options));
         }
     }
     if (audio)
@@ -410,10 +437,27 @@ BUILDER_MODULE(TextRenderingSample, m, t)
     m.private_deps = {"SamplesShared", "imgui::Imgui"};
 }
 
+// On Android, a NativeActivity's library with the model and its shaders, compiled on the host, as assets.
 BUILDER_MODULE(ModernVulkanSample, m, t)
 {
     m.sources.Add("samples/modern-vulkan/modern-vulkan.cpp");
     m.private_deps = {"SamplesShared", "imgui::Imgui"};
+    if (t.platform.Is(Platform::Android))
+    {
+        m.assets = {"assets/sample-models/Suzanne/glTF"};
+        CompileSpirv(m, t, "assets/shaders/modern-vulkan.slang", "main_vertex", "vertex");
+        CompileSpirv(m, t, "assets/shaders/modern-vulkan.slang", "main_fragment", "fragment");
+    }
+}
+
+// Frames in Android hardware buffers, a test card and a clip MediaCodec decodes, drawn through a sampler YCbCr conversion.
+BUILDER_MODULE(AndroidVideoSample, m, t)
+{
+    m.sources.Add("samples/android-video/android-video.cpp");
+    m.private_deps = {"SamplesShared"};
+    Append(m.libs, {"mediandk", "nativewindow"});
+    CompileSpirv(m, t, "samples/android-video/android-video.slang", "main_vertex", "vertex");
+    CompileSpirv(m, t, "samples/android-video/android-video.slang", "main_fragment", "fragment");
 }
 
 BUILDER_MODULE(VideoFrameSample, m, t)
@@ -513,7 +557,20 @@ BUILDER_TARGET(text_rendering_sample, t, c)
 BUILDER_TARGET(modern_vulkan, t, c)
 {
     t.modules = {"ModernVulkanSample"};
-    t.enabled = c.GetBool("samples") && c.GetBool("forge") && !c.platform.Is(Platform::Android);
+    if (c.platform.Is(Platform::Android))
+    {
+        t.kind = TargetKind::SharedLibrary;
+        t.android = {"dev.rndr.modernvulkan", "samples/android/modern-vulkan/src/main/AndroidManifest.xml", 1, "1.0"};
+    }
+    t.enabled = c.GetBool("samples") && c.GetBool("forge");
+}
+
+BUILDER_TARGET(android_video, t, c)
+{
+    t.modules = {"AndroidVideoSample"};
+    t.kind = TargetKind::SharedLibrary;
+    t.android = {"dev.rndr.androidvideo", "samples/android/android-video/src/main/AndroidManifest.xml", 1, "1.0"};
+    t.enabled = c.GetBool("samples") && c.GetBool("forge") && c.platform.Is(Platform::Android);
 }
 
 BUILDER_TARGET(video_frame, t, c)

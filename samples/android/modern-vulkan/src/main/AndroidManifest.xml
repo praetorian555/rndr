@@ -19,7 +19,7 @@
             android:exported="true">
             <meta-data
                 android:name="android.app.lib_name"
-                android:value="modern-vulkan" />
+                android:value="modern_vulkan" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

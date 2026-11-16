@@ -582,6 +582,12 @@ cases are not runnable from a shell as this plan assumed. Without them, `[forge]
 debug messages, which are the layer's, absent for an executable. So `tests` is off for Android in
 `builder.json` until the skips or the runner APK land.
 
+The two sample APKs build under builder too: `modern_vulkan` is a shared library on Android, and `android_video` is
+Android-only. slangc steps compile their shaders on the host into SPIR-V that the APK carries as assets, as the Gradle
+build's do, and both run on the emulator, `modern_vulkan` with no validation message and `android_video` with the
+import report `docs/forge.md` describes. Their libraries are `libmodern_vulkan.so` and `libandroid_video.so` in both
+builds, since a builder target's name is an identifier, and the manifests the two builds share name them so.
+
 ## Out of scope (explicit, so nothing half-lands)
 
 Canvas on Android (GLES against a GL 4.5 API); gamepad (same event stream, two tables); touch as its

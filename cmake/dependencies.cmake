@@ -261,10 +261,12 @@ endfunction()
 # entry point, ANativeActivity_onCreate, is in the NDK glue that rndr compiles into its own archive, and nothing
 # the application writes refers to it - so without this the linker leaves it out and the activity fails to start.
 # The application defines android_main, which the glue calls. The activity looks the library up by exact name, so
-# the debug postfix a dependency may set globally (assimp sets "d") is kept off it.
+# the debug postfix a dependency may set globally (assimp sets "d") is kept off it, and the name is builder's
+# target name, with '_' for '-', so one manifest serves both builds.
 function(rndr_android_activity target)
     if (ANDROID)
         target_link_options(${target} PRIVATE "LINKER:--undefined=ANativeActivity_onCreate")
-        set_target_properties(${target} PROPERTIES DEBUG_POSTFIX "")
+        string(REPLACE "-" "_" output_name ${target})
+        set_target_properties(${target} PROPERTIES DEBUG_POSTFIX "" OUTPUT_NAME ${output_name})
     endif ()
 endfunction()
