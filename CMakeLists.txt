@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
 
-# Derive the version (RNDR_VERSION / RNDR_VERSION_FULL) from the latest git tag before project().
+# Read the version (RNDR_VERSION / RNDR_VERSION_FULL) from builder.json before project().
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/version.cmake)
 
 project(RNDR VERSION ${RNDR_VERSION} LANGUAGES CXX C)

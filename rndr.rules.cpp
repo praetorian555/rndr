@@ -5,9 +5,6 @@
 // samples, which CMake globs for, are not described yet. Targets are named as CMake's are, with '_'
 // for '-', since a target's name is a C++ identifier.
 
-// Keep in step with the latest rndr-* tag, which cmake/version.cmake reads.
-static constexpr const char* k_rndr_version = "0.9.6";
-
 static bool RndrHasShaderCompiler(const Builder::Rules::ConfigurationInfo& c)
 {
     // Slang ships no Android or web build, so there shaders are compiled on the host.
@@ -227,12 +224,16 @@ BUILDER_MODULE(Rndr, m, t)
         m.private_defines.push_back("RNDR_KTX");
     }
 
-    const std::string version = k_rndr_version;
-    const std::size_t minor_at = version.find('.') + 1;
-    const std::size_t patch_at = version.find('.', minor_at) + 1;
-    m.public_defines.push_back("RNDR_VERSION_MAJOR=" + version.substr(0, minor_at - 1));
-    m.public_defines.push_back("RNDR_VERSION_MINOR=" + version.substr(minor_at, patch_at - minor_at - 1));
-    m.public_defines.push_back("RNDR_VERSION_PATCH=" + version.substr(patch_at));
+    // The version builder.json gives, which cmake/version.cmake reads too.
+    const std::string version(t.GetPackageVersion());
+    Version parsed;
+    if (!Parse(version, parsed))
+    {
+        m.Error("builder.json gives rndr no version");
+    }
+    m.public_defines.push_back("RNDR_VERSION_MAJOR=" + std::to_string(parsed.major));
+    m.public_defines.push_back("RNDR_VERSION_MINOR=" + std::to_string(parsed.minor));
+    m.public_defines.push_back("RNDR_VERSION_PATCH=" + std::to_string(parsed.patch));
     m.public_defines.push_back(DefineString("RNDR_VERSION_STRING", version));
     m.public_defines.push_back(DefineString("RNDR_VERSION_FULL", version));
     m.public_defines.push_back(DefineString("RNDR_CORE_ASSETS_DIR", web ? std::string(k_web_assets_dir) : BUILDER_HERE("assets")));

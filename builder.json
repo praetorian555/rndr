@@ -1,5 +1,6 @@
 {
     "name": "rndr",
+    "version": "0.9.6",
     "exclude": ["build", "samples/android"],
     "options": {
         "canvas": {"type": "bool", "default": {"windows": true, "web": true, "*": false}, "description": "Canvas, the high-level API: OpenGL 4.5 through WGL on Windows, WebGPU on the web"},
