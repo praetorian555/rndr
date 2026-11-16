@@ -166,6 +166,18 @@ public:
         m_ambient_ground = ground_color;
     }
 
+    /**
+     * Light surfaces from all around with a cube map, in place of the hemisphere of SetAmbientLight: diffuse from its
+     * most blurred mips along the normal, specular from a mip that blurs more the rougher the surface, along the
+     * reflection. The mips stand in for prefiltering, so give the cube map use_mips. Kept across frames; the ambient
+     * occlusion texture darkens it as it does the hemisphere.
+     * @param cube_map A cube map that outlives its use here, or null to go back to the hemisphere.
+     * @param intensity Multiplier on the map's light.
+     * @return ErrorCode::Success, or ErrorCode::InvalidArgument for a texture that is not a cube map, which leaves the
+     *         environment as it was. The reason is logged at error level.
+     */
+    [[nodiscard]] ErrorCode SetEnvironmentMap(Opal::Ref<const Texture> cube_map, f32 intensity = 1.0f);
+
     void DrawAsUnlit() { m_draw_flags = 0; m_draw_flags = 1; }
     void DrawAsLit() { m_draw_flags = 0; }
     void DrawAsNormals() { m_draw_flags = 0; m_draw_flags = 2; }
@@ -282,6 +294,7 @@ private:
     [[nodiscard]] ErrorCode AddDrawEntry(const Opal::StringUtf8& geometry_key, const Matrix4x4f& transform,
                                          const PbrMaterialDesc& material);
     void BindTextures(Brush& brush, const BatchKey& key);
+    void BindEnvironment(Brush& brush);
 
     static void GenerateCube(Opal::DynamicArray<u8>& out_vertex_data, Opal::DynamicArray<u8>& out_index_data, f32 u_tiling, f32 v_tiling);
     static void GenerateSphere(Opal::DynamicArray<u8>& out_vertex_data, Opal::DynamicArray<u8>& out_index_data, u32 latitude_segments,
@@ -290,10 +303,13 @@ private:
     Opal::Ref<Context> m_context;
     Shader m_shader;
     Texture m_dummy_texture;
+    Texture m_dummy_cube_map;
     u32 m_draw_flags = 0;
     f32 m_exposure = 1.0f;
     Vector3f m_ambient_sky = Vector3f(0, 0, 0);
     Vector3f m_ambient_ground = Vector3f(0, 0, 0);
+    Opal::Ref<const Texture> m_environment;
+    f32 m_environment_intensity = 1.0f;
 
     Matrix4x4f m_view_projection;
     Point3f m_camera_position;

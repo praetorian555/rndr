@@ -2256,6 +2256,11 @@ struct PbrAmbient
 {
     F3 sky;
     F3 ground;
+    // With an environment, its color in every direction the cases sample, times the intensity, in place of the
+    // hemisphere.
+    bool use_environment = false;
+    F3 environment;
+    float environment_intensity = 1.0f;
 };
 
 F3 ShadePbr(const PbrPixel& pixel, F3 position, F3 camera, const PbrLight* lights, i32 light_count, float exposure = 1.0f,
@@ -2312,7 +2317,10 @@ F3 ShadePbr(const PbrPixel& pixel, F3 position, F3 camera, const PbrLight* light
     const float env_a = -1.04f * a004 + r_z;
     const float env_b = 1.04f * a004 + r_w;
     const F3 env_brdf = specular_color * env_a + F3{env_b, env_b, env_b};
-    F3 ambient = hemisphere(n) * diffuse_color + hemisphere(reflected) * env_brdf;
+    const F3 environment = ambient_light.environment * ambient_light.environment_intensity;
+    const F3 diffuse_light = ambient_light.use_environment ? environment : hemisphere(n);
+    const F3 specular_light = ambient_light.use_environment ? environment : hemisphere(reflected);
+    F3 ambient = diffuse_light * diffuse_color + specular_light * env_brdf;
     ambient = ambient * (pixel.ambient_occlusion < 0.01f ? 1.0f : pixel.ambient_occlusion);
     color = color + ambient;
     const F3 total = (DecodeSrgb(pixel.emissive) + color) * exposure;
@@ -2521,6 +2529,55 @@ void PbrCases()
     facing_up.normal = Normalize(F3{up_texel.r / 255.0f * 2 - 1, up_texel.g / 255.0f * 2 - 1, up_texel.b / 255.0f * 2 - 1});
     ExpectPbr("ambient only, a normal tilted up taking more of the sky", *pbr, with_up_normal, k_lit, nullptr, 0,
               [&](F3 position) { return Shown(ShadePbr(facing_up, position, k_pbr_camera, nullptr, 0, 1.0f, k_ambient), 1.0f); }, 2);
+
+    // An environment cube map, 4 texels a face with mips, a color to each face. The face looks along +Z, and its normal
+    // and reflections stay near the middle of the +Z face, so every sample, blurred or not, is that face's color. Set,
+    // it takes the place of the hemisphere, which is still set here.
+    constexpr Rgba8 k_face_colors[6] = {{230, 50, 25, 255}, {25, 230, 50, 255}, {50, 25, 230, 255},
+                                         {200, 200, 30, 255}, {128, 153, 204, 255}, {25, 25, 25, 255}};
+    Bytes faces;
+    faces.Resize(6 * 4 * 4 * 4);
+    for (i32 face = 0; face < 6; ++face)
+    {
+        for (i32 texel = 0; texel < 16; ++texel)
+        {
+            u8* pixel = faces.GetData() + (static_cast<u64>(face) * 16 + texel) * 4;
+            pixel[0] = k_face_colors[face].r;
+            pixel[1] = k_face_colors[face].g;
+            pixel[2] = k_face_colors[face].b;
+            pixel[3] = 255;
+        }
+    }
+    Canvas::TextureDesc environment_desc = MakeTextureDesc(4, 4, Canvas::Format::RGBA8);
+    environment_desc.type = Canvas::TextureType::CubeMap;
+    environment_desc.use_mips = true;
+    auto* environment = new Canvas::Texture(std::move(Canvas::Texture::Create(environment_desc, View(faces), "environment").GetValue()));
+    CheckCode(pbr->SetEnvironmentMap(Opal::Ref<const Canvas::Texture>(*g_texture_a)), ErrorCode::InvalidArgument,
+              "a 2D texture as the PBR environment");
+    CheckCode(pbr->SetEnvironmentMap(Opal::Ref<const Canvas::Texture>(*environment)), ErrorCode::Success, "a cube map as the PBR environment");
+    const Rgba8 plus_z = k_face_colors[4];
+    PbrAmbient lit_by_environment = k_ambient;
+    lit_by_environment.use_environment = true;
+    lit_by_environment.environment = F3{plus_z.r / 255.0f, plus_z.g / 255.0f, plus_z.b / 255.0f};
+    ExpectPbr("lit by the environment alone, its +Z face, in place of the hemisphere", *pbr, plain, k_lit, nullptr, 0,
+              [&](F3 position) { return Shown(ShadePbr(base, position, k_pbr_camera, nullptr, 0, 1.0f, lit_by_environment), 1.0f); }, 2);
+
+    CheckCode(pbr->SetEnvironmentMap(Opal::Ref<const Canvas::Texture>(*environment), 0.5f), ErrorCode::Success, "the environment at half");
+    Canvas::PbrMaterialDesc smooth_metal;
+    smooth_metal.material_name = Opal::StringUtf8("smooth metal");
+    smooth_metal.albedo_color = Rndr::Vector4f(0.9f, 0.9f, 0.9f, 1.0f);
+    smooth_metal.roughness = Rndr::Vector4f(0.1f, 0.1f, 0, 0);
+    smooth_metal.metallic_factor = 1.0f;
+    PbrPixel metal_pixel = base;
+    metal_pixel.albedo = F3{0.9f, 0.9f, 0.9f};
+    metal_pixel.roughness = 0.1f;
+    metal_pixel.metallic = 1.0f;
+    PbrAmbient half_environment = lit_by_environment;
+    half_environment.environment_intensity = 0.5f;
+    ExpectPbr("smooth metal reflecting the environment at half its intensity", *pbr, smooth_metal, k_lit, nullptr, 0,
+              [&](F3 position) { return Shown(ShadePbr(metal_pixel, position, k_pbr_camera, nullptr, 0, 1.0f, half_environment), 1.0f); },
+              2);
+    CheckCode(pbr->SetEnvironmentMap(nullptr), ErrorCode::Success, "no environment again");
     pbr->SetAmbientLight(Rndr::Vector3f(0, 0, 0), Rndr::Vector3f(0, 0, 0));
 
     // A normal tilted 45 degrees toward +X in tangent space. On the +Z face the tangent is +X and the bitangent +Y, as

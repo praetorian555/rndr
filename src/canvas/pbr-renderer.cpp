@@ -75,6 +75,13 @@ Opal::Expected<Rndr::Canvas::PbrRenderer, Rndr::ErrorCode> Rndr::Canvas::PbrRend
     RNDR_CANVAS_CHECK_EXPECTED(dummy_result.GetErrorOr(ErrorCode::Success), ResultType);
     renderer.m_dummy_texture = std::move(dummy_result).GetValue();
 
+    // A 1x1 black cube map for the environment slot when there is no environment.
+    constexpr u8 k_black_faces[6 * 4] = {0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255};
+    auto dummy_cube_result = Texture::Create(TextureDesc{.width = 1, .height = 1, .type = TextureType::CubeMap},
+                                             Opal::AsBytes(k_black_faces), "PBR Renderer - Dummy Cube Map");
+    RNDR_CANVAS_CHECK_EXPECTED(dummy_cube_result.GetErrorOr(ErrorCode::Success), ResultType);
+    renderer.m_dummy_cube_map = std::move(dummy_cube_result).GetValue();
+
     return ResultType(std::move(renderer));
 }
 
@@ -82,10 +89,13 @@ Rndr::Canvas::PbrRenderer::PbrRenderer(PbrRenderer&& other) noexcept
     : m_context(std::move(other.m_context)),
       m_shader(std::move(other.m_shader)),
       m_dummy_texture(std::move(other.m_dummy_texture)),
+      m_dummy_cube_map(std::move(other.m_dummy_cube_map)),
       m_draw_flags(other.m_draw_flags),
       m_exposure(other.m_exposure),
       m_ambient_sky(other.m_ambient_sky),
       m_ambient_ground(other.m_ambient_ground),
+      m_environment(std::move(other.m_environment)),
+      m_environment_intensity(other.m_environment_intensity),
       m_view_projection(other.m_view_projection),
       m_camera_position(other.m_camera_position),
       m_directional_lights(std::move(other.m_directional_lights)),
@@ -108,10 +118,13 @@ Rndr::Canvas::PbrRenderer& Rndr::Canvas::PbrRenderer::operator=(PbrRenderer&& ot
         m_context = std::move(other.m_context);
         m_shader = std::move(other.m_shader);
         m_dummy_texture = std::move(other.m_dummy_texture);
+        m_dummy_cube_map = std::move(other.m_dummy_cube_map);
         m_draw_flags = other.m_draw_flags;
         m_exposure = other.m_exposure;
         m_ambient_sky = other.m_ambient_sky;
         m_ambient_ground = other.m_ambient_ground;
+        m_environment = std::move(other.m_environment);
+        m_environment_intensity = other.m_environment_intensity;
         m_view_projection = other.m_view_projection;
         m_camera_position = other.m_camera_position;
         m_directional_lights = std::move(other.m_directional_lights);
@@ -138,6 +151,7 @@ void Rndr::Canvas::PbrRenderer::Destroy()
     m_batches.Clear();
     m_geometry_cache.Clear();
     m_dummy_texture.Destroy();
+    m_dummy_cube_map.Destroy();
     m_shader.Destroy();
 }
 
@@ -336,6 +350,33 @@ void Rndr::Canvas::PbrRenderer::BindTextures(Brush& brush, const BatchKey& key)
         brush.SetTexture(k_texture_names[i], key.textures[i] != nullptr ? *key.textures[i] : m_dummy_texture);
     }
 #endif
+    BindEnvironment(brush);
+}
+
+void Rndr::Canvas::PbrRenderer::BindEnvironment(Brush& brush)
+{
+    const Texture& environment = m_environment != nullptr ? *m_environment : m_dummy_cube_map;
+#if RNDR_WEB
+    (void)brush.Set(Baked::CanvasPbr::k_environment_map, environment);
+#else
+    brush.SetTexture("environment_map", environment);
+#endif
+}
+
+Rndr::ErrorCode Rndr::Canvas::PbrRenderer::SetEnvironmentMap(Opal::Ref<const Texture> cube_map, f32 intensity)
+{
+    if (cube_map != nullptr && cube_map->GetDesc().type != TextureType::CubeMap)
+    {
+        RNDR_LOG_ERROR("Canvas: The PBR environment has to be a cube map, and '{}' is not one", *cube_map->GetName());
+        return ErrorCode::InvalidArgument;
+    }
+    m_environment = std::move(cube_map);
+    m_environment_intensity = intensity;
+    for (auto& batch : m_batches)
+    {
+        BindEnvironment(batch.value.brush);
+    }
+    return ErrorCode::Success;
 }
 
 void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
@@ -356,6 +397,14 @@ void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
         const u32 dir_count = Opal::Min(static_cast<u32>(m_directional_lights.GetSize()), k_max_light_count);
         const u32 point_count = Opal::Min(static_cast<u32>(m_point_lights.GetSize()), k_max_light_count);
         const u32 encode_srgb = draw_list.TargetNeedsSrgbEncode() ? 1 : 0;
+        const u32 use_environment = m_environment != nullptr ? 1 : 0;
+        f32 environment_max_lod = 0.0f;
+        if (m_environment != nullptr && m_environment->GetDesc().use_mips)
+        {
+            const TextureDesc& environment_desc = m_environment->GetDesc();
+            const f32 largest_side = static_cast<f32>(Opal::Max(environment_desc.width, environment_desc.height));
+            environment_max_lod = Opal::Floor(Opal::Log2(largest_side));
+        }
 #if RNDR_WEB
         Baked::CanvasPbr::FrameConstants constants{};
         constants.view_projection = m_view_projection;
@@ -379,6 +428,9 @@ void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
         constants.encode_srgb = encode_srgb;
         constants.ambient_sky = Vector4f(m_ambient_sky.x, m_ambient_sky.y, m_ambient_sky.z, 0.0f);
         constants.ambient_ground = Vector4f(m_ambient_ground.x, m_ambient_ground.y, m_ambient_ground.z, 0.0f);
+        constants.environment_intensity = m_environment_intensity;
+        constants.environment_max_lod = environment_max_lod;
+        constants.use_environment = use_environment;
         (void)brush.Set(Baked::CanvasPbr::k_frame_constants, constants);
 #else
         (void)brush.SetUniform("draw_flags", m_draw_flags);
@@ -386,6 +438,9 @@ void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
         (void)brush.SetUniform("encode_srgb", encode_srgb);
         (void)brush.SetUniform("ambient_sky", Vector4f(m_ambient_sky.x, m_ambient_sky.y, m_ambient_sky.z, 0.0f));
         (void)brush.SetUniform("ambient_ground", Vector4f(m_ambient_ground.x, m_ambient_ground.y, m_ambient_ground.z, 0.0f));
+        (void)brush.SetUniform("environment_intensity", m_environment_intensity);
+        (void)brush.SetUniform("environment_max_lod", environment_max_lod);
+        (void)brush.SetUniform("use_environment", use_environment);
 
         // Set per-frame uniforms on this batch's brush.
         (void)brush.SetUniform("view_projection", m_view_projection);

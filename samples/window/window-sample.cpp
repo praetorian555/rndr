@@ -71,18 +71,20 @@ int main()
     auto pbr_renderer_result = Canvas::PbrRenderer::Create(Opal::Ref{context});
     RNDR_ASSERT(pbr_renderer_result.HasValue(), "Failed to create PBR renderer!");
     Canvas::PbrRenderer pbr_renderer = std::move(pbr_renderer_result).GetValue();
-    // A soft blue sky and a dark warm ground, so that surfaces no light faces are not black.
-    pbr_renderer.SetAmbientLight({0.30f, 0.38f, 0.50f}, {0.10f, 0.09f, 0.08f});
     auto cubemap_renderer_result = Canvas::CubemapRenderer::Create(Opal::Ref{context});
     RNDR_ASSERT(cubemap_renderer_result.HasValue(), "Failed to create cubemap renderer!");
     Canvas::CubemapRenderer cubemap_renderer = std::move(cubemap_renderer_result).GetValue();
 
-    // TODO: Replace with actual path to equirectangular image.
+    // The sky, with mips: drawn behind everything, and lighting the PBR objects from all around.
     const Opal::StringUtf8 skybox_path = Opal::Paths::Combine(RNDR_CORE_ASSETS_DIR, "Panorama_Sky_04-512x512.png").GetValue();
     Canvas::TextureDesc skybox_desc;
     skybox_desc.use_mips = true;
-    const Rndr::ErrorCode skybox_code = cubemap_renderer.SetEquirectangular(skybox_path, 0, skybox_desc);
-    RNDR_ASSERT(skybox_code == Rndr::ErrorCode::Success, "Failed to load skybox!");
+    auto skybox_result = Canvas::Texture::FromEquirectangular(skybox_path, 0, skybox_desc);
+    RNDR_ASSERT(skybox_result.HasValue(), "Failed to load skybox!");
+    const Canvas::Texture skybox = std::move(skybox_result).GetValue();
+    cubemap_renderer.SetCubemap(skybox);
+    const Rndr::ErrorCode environment_code = pbr_renderer.SetEnvironmentMap(Opal::Ref<const Canvas::Texture>(skybox));
+    RNDR_ASSERT(environment_code == Rndr::ErrorCode::Success, "Failed to light the scene with the skybox!");
 
     // Load helmet model (mesh + material + textures).
     const Canvas::TextureDesc tex_desc{

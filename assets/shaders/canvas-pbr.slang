@@ -89,6 +89,11 @@ cbuffer FrameConstants
     // Light from all around: the sky's color from above and the ground's from below, linear, in rgb.
     float4 ambient_sky;
     float4 ambient_ground;
+    // When use_environment is 1, environment_map lights the surface from all around in place of the hemisphere, scaled
+    // by environment_intensity. environment_max_lod is its last mip level, the most blurred.
+    float environment_intensity;
+    float environment_max_lod;
+    uint use_environment;
 };
 
 [shader("vertex")]
@@ -122,6 +127,8 @@ uniform Sampler2D metallic_roughness_texture;
 uniform Sampler2D normal_texture;
 uniform Sampler2D ambient_occlusion_texture;
 uniform Sampler2D opacity_texture;
+// A cube map lighting the surface from all around. A dummy is bound when there is none.
+uniform SamplerCube environment_map;
 
 // ---------------------------------------------------------------------------
 // PBR helpers (ported from pbr-shared.glsl)
@@ -279,13 +286,21 @@ float3 HemisphereLight(float3 direction)
     return lerp(ambient_ground.rgb, ambient_sky.rgb, direction.y * 0.5 + 0.5);
 }
 
-// Diffuse and specular light from the hemisphere.
+// Diffuse and specular light from all around: the environment map when there is one, the hemisphere otherwise. The map's
+// mips stand in for prefiltering: a nearly fully blurred level along the normal for diffuse, and along the reflection a
+// level that blurs more the rougher the surface is for specular.
 float3 CalculateAmbientContribution(PbrInfo info)
 {
     float3 n = info.normal;
     float3 v = info.vec_from_surface_to_camera;
-    float3 diffuse = HemisphereLight(n) * info.diffuse_color;
-    float3 specular = HemisphereLight(reflect(-v, n)) * EnvBrdfApprox(info.specular_color, info.perceptual_roughness, info.n_dot_v);
+    float3 r = reflect(-v, n);
+    float blurred_lod = max(environment_max_lod - 1.0, 0.0);
+    float3 environment_diffuse = environment_map.SampleLevel(n, blurred_lod).rgb;
+    float3 environment_specular = environment_map.SampleLevel(r, info.perceptual_roughness * blurred_lod).rgb;
+    float3 diffuse_light = use_environment != 0 ? environment_diffuse * environment_intensity : HemisphereLight(n);
+    float3 specular_light = use_environment != 0 ? environment_specular * environment_intensity : HemisphereLight(r);
+    float3 diffuse = diffuse_light * info.diffuse_color;
+    float3 specular = specular_light * EnvBrdfApprox(info.specular_color, info.perceptual_roughness, info.n_dot_v);
     return diffuse + specular;
 }
 

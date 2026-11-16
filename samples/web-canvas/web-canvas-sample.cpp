@@ -100,15 +100,20 @@ public:
         m_shapes = std::move(shapes.GetValue());
         m_text = std::move(text.GetValue());
         m_pbr = std::move(pbr.GetValue());
-        // A soft blue sky and a dark warm ground, so that surfaces no light faces are not black.
-        m_pbr.SetAmbientLight({0.30f, 0.38f, 0.50f}, {0.10f, 0.09f, 0.08f});
         m_checker = std::move(checker.GetValue());
 
-        // The sky is turned into a cube map on the CPU, and its mip levels made on the GPU.
+        // The sky is turned into a cube map on the CPU, and its mip levels made on the GPU. It is drawn behind
+        // everything, and lights the PBR objects from all around.
         Rndr::Canvas::TextureDesc sky_desc;
         sky_desc.use_mips = true;
-        if (m_sky.SetEquirectangular(Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/Panorama_Sky_04-512x512.png"), 0, sky_desc) !=
-            Rndr::ErrorCode::Success)
+        auto sky_texture = Rndr::Canvas::Texture::FromEquirectangular(Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/Panorama_Sky_04-512x512.png"), 0, sky_desc);
+        if (!sky_texture.HasValue())
+        {
+            return false;
+        }
+        m_sky_texture = std::move(sky_texture.GetValue());
+        m_sky.SetCubemap(m_sky_texture);
+        if (m_pbr.SetEnvironmentMap(Opal::Ref<const Rndr::Canvas::Texture>(m_sky_texture)) != Rndr::ErrorCode::Success)
         {
             return false;
         }
@@ -366,6 +371,8 @@ private:
     Rndr::Canvas::Context m_context;
     // Everything is drawn with 4 samples a pixel into this target, then resolved onto the canvas.
     Rndr::Canvas::RenderTarget m_scene_target;
+    // Declared before the renderers that bind it, so that it outlives them.
+    Rndr::Canvas::Texture m_sky_texture;
     Rndr::Canvas::CubemapRenderer m_sky;
     Rndr::Canvas::Texture m_checker;
     Rndr::Canvas::PbrRenderer m_pbr;

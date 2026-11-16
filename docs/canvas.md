@@ -495,6 +495,16 @@ pbr.SetAmbientLight({0.30f, 0.38f, 0.50f}, {0.10f, 0.09f, 0.08f});  // A soft bl
 pbr.SetExposure(1.0f);
 ```
 
+`SetEnvironmentMap(cube_map, intensity)` lights surfaces from a cube map instead, typically the skybox: diffuse from its second-to-last mip along the normal, and specular along the reflection from a mip that blurs more the rougher the surface, weighted by the same environment BRDF. The mips stand in for prefiltering (a box blur rather than a GGX lobe or a cosine convolution), so give the cube map `use_mips`. It takes the place of the hemisphere while set, and null goes back to it. The cube map has to outlive its use; a 1x1 black cube map is bound when there is none, since WebGPU needs every binding filled.
+
+```cpp
+TextureDesc sky_desc;
+sky_desc.use_mips = true;
+Texture sky = Texture::FromEquirectangular("sky.png", 0, sky_desc).GetValue();
+skybox.SetCubemap(sky);
+(void)pbr.SetEnvironmentMap(Opal::Ref<const Texture>(sky));
+```
+
 ```cpp
 auto pbr = Canvas::PbrRenderer::Create(context).GetValue();
 
