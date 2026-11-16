@@ -573,6 +573,15 @@ As built so far (2026-09-25):
 - Not started: the runner APK, `ForgeTest::HasShaderCompiler()` and the skips behind it - the first device run
   says which cases need one - and every run on a device.
 
+Under builder (2026-11-16): `rndr.rules.cpp` builds the library for Android with the NDK's glue, and
+`builder.json` fetches the validation layer from the Khronos release when `forge-validation` is on, which an APK
+then carries under `lib/<abi>/`. `builder test --platform=android` pushes `rndr_test` and runs it from `adb shell`
+on the `rndr-api36` emulator, the executable route above, and that run is the first on a device. It stops at
+once: `[init]` creates an Application, which on Android needs the `android_app` of a `NativeActivity`, so those
+cases are not runnable from a shell as this plan assumed. Without them, `[forge]` stops at the case that counts
+debug messages, which are the layer's, absent for an executable. So `tests` is off for Android in
+`builder.json` until the skips or the runner APK land.
+
 ## Out of scope (explicit, so nothing half-lands)
 
 Canvas on Android (GLES against a GL 4.5 API); gamepad (same event stream, two tables); touch as its

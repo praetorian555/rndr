@@ -175,7 +175,14 @@ BUILDER_MODULE(Rndr, m, t)
     }
     else if (t.platform.Is(Platform::Android))
     {
-        m.Error("Android needs the NDK's native_app_glue, which these rules do not describe yet");
+        m.sources.Add("src/platform", {"android-application.cpp", "android-window.cpp", "android-jni.cpp"});
+        // RndrActivity, which every APK that reaches rndr starts.
+        m.java_sources.AddDir("src/platform/java", Recurse::Yes);
+        m.public_deps.push_back("NativeAppGlue");
+        // libnativewindow for the part of ANativeWindow libandroid does not export, ANativeWindow_setFrameRate.
+        Append(m.libs, {"android", "nativewindow", "log"});
+        // The minimum API is 29 and a few calls are newer; weak, they leave the library loadable where a guard skips them.
+        m.private_defines.push_back("__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__");
     }
 
     if (forge)
@@ -196,6 +203,11 @@ BUILDER_MODULE(Rndr, m, t)
         if (t.GetBool("forge-validation"))
         {
             m.public_defines.push_back("RNDR_FORGE_VALIDATION");
+            // The desktop's comes with the Vulkan SDK; an APK carries its own.
+            if (t.platform.Is(Platform::Android))
+            {
+                m.private_deps.push_back("vulkan-validation-layers::ValidationLayer");
+            }
         }
         // Public: it changes the SPIR-V ShaderCompiler emits and what Forge::k_vulkan_api_version says.
         if (t.GetBool("forge-vulkan-1-1"))
@@ -327,6 +339,23 @@ BUILDER_MODULE(StbTruetype, m, t)
 {
     m.public_includes = {"samples/extern/stb_truetype/include"};
     m.sources.Add("samples/extern/stb_truetype/src/stb_truetype.cpp");
+    m.warnings = Warnings::Off;
+}
+
+// The NDK's glue between NativeActivity and a native thread, shipped as source. It defines ANativeActivity_onCreate,
+// which nothing in the library refers to, so the shared library a NativeActivity loads keeps the symbol; a program run
+// from a shell, such as rndr_test, leaves the glue and its android_main out.
+BUILDER_MODULE(NativeAppGlue, m, t)
+{
+    const std::string glue = t.android_ndk + "/sources/android/native_app_glue";
+    // Public: an application's android_main is handed an android_app and reads it through this header.
+    m.public_system_includes = {glue};
+    m.sources.Add(glue + "/android_native_app_glue.c");
+    if (t.kind == TargetKind::SharedLibrary)
+    {
+        m.link_flags = {"-uANativeActivity_onCreate"};
+    }
+    Append(m.libs, {"android", "log"});
     m.warnings = Warnings::Off;
 }
 
