@@ -1543,6 +1543,98 @@ void BlitCases()
     PopScope(device, "the blit cases");
 }
 
+// A triangle drawn into a 4-sample target and resolved by a blit. WebGPU fixes where the four samples of a pixel lie, so
+// each pixel resolves to the share of them the triangle covers: 0, a quarter, a half, three quarters or all of its
+// color, averaged in linear light for SRGBA8.
+void MultisampleCases()
+{
+    const WGPUDevice device = Device(*g_context);
+    PushScope(device);
+    constexpr float k_sample_positions[4][2] = {{0.375f, 0.125f}, {0.875f, 0.375f}, {0.125f, 0.625f}, {0.625f, 0.875f}};
+    const Vertex vertices[] = {{k_tri_a[0], k_tri_a[1], 0.5f, 0, 1}, {k_tri_b[0], k_tri_b[1], 0.5f, 1, 1}, {k_tri_c[0], k_tri_c[1], 0.5f, 0, 0}};
+    const u32 indices[] = {0, 1, 2};
+    Canvas::Mesh* triangle = NewMesh(vertices, 3, indices, 3, "multisample triangle");
+    Canvas::Brush* brush = NewBrush(Canvas::BrushDesc{.cull_mode = Canvas::CullMode::None}, "multisample triangle", Constants(k_red));
+
+    // The share of a pixel's samples inside the triangle, with samples given from the pixel's top-left corner.
+    const auto covered = [&](i32 x, i32 row, i32 width, i32 height)
+    {
+        i32 inside = 0;
+        for (const auto& sample : k_sample_positions)
+        {
+            const float ndc_x = (static_cast<float>(x) + sample[0]) / static_cast<float>(width) * 2.0f - 1.0f;
+            const float ndc_y = 1.0f - (static_cast<float>(row) + sample[1]) / static_cast<float>(height) * 2.0f;
+            const auto edge = [](const float (&p)[2], const float (&q)[2], float px, float py)
+            { return (q[0] - p[0]) * (py - p[1]) - (q[1] - p[1]) * (px - p[0]); };
+            const float e0 = edge(k_tri_a, k_tri_b, ndc_x, ndc_y);
+            const float e1 = edge(k_tri_b, k_tri_c, ndc_x, ndc_y);
+            const float e2 = edge(k_tri_c, k_tri_a, ndc_x, ndc_y);
+            if ((e0 > 0 && e1 > 0 && e2 > 0) || (e0 < 0 && e1 < 0 && e2 < 0))
+            {
+                ++inside;
+            }
+        }
+        return static_cast<float>(inside) / 4.0f;
+    };
+
+    // Into another render target, RGBA8.
+    {
+        Canvas::TextureDesc color_desc = MakeTextureDesc(k_size, k_size, Canvas::Format::RGBA8);
+        color_desc.sample_count = 4;
+        Canvas::RenderTargetDesc msaa_desc;
+        msaa_desc.AddColor(color_desc);
+        auto* msaa = new Canvas::RenderTarget(std::move(Canvas::RenderTarget::Create(msaa_desc, "4-sample target").GetValue()));
+        Canvas::RenderTarget* resolved = NewTarget(false, "resolved target");
+        Canvas::DrawList list;
+        list.SetRenderTarget(*msaa);
+        list.Clear(ToFloat(k_black));
+        list.Draw(*triangle, *brush);
+        list.Blit(*msaa, *resolved);
+        list.Execute();
+
+        Image expected(k_size, k_size, k_black);
+        bool has_partial = false;
+        for (i32 row = 0; row < k_size; ++row)
+        {
+            for (i32 x = 0; x < k_size; ++x)
+            {
+                const float share = covered(x, row, k_size, k_size);
+                has_partial = has_partial || (share > 0.0f && share < 1.0f);
+                expected.Set(x, row, Rgba8{ToUnorm8(share), 0, 0, 255});
+            }
+        }
+        Check(has_partial, "the triangle's edge leaves pixels partly covered, which only multi-sampling resolves to a share");
+        ExpectTarget("a 4-sample RGBA8 triangle resolves to each pixel's covered share of its samples", *resolved, expected, 1);
+    }
+
+    // Into the canvas, from an SRGBA8 target of its size and format: samples average in linear light, then encode.
+    {
+        const Rndr::Vector2i size = g_window->GetSize();
+        Canvas::TextureDesc color_desc = MakeTextureDesc(size.x, size.y, g_context->GetColorFormat());
+        color_desc.sample_count = 4;
+        Canvas::RenderTargetDesc msaa_desc;
+        msaa_desc.AddColor(color_desc);
+        auto* msaa = new Canvas::RenderTarget(std::move(Canvas::RenderTarget::Create(msaa_desc, "4-sample canvas-sized target").GetValue()));
+        Canvas::DrawList list;
+        list.SetRenderTarget(*msaa);
+        list.Clear(ToFloat(k_black));
+        list.Draw(*triangle, *brush);
+        list.Blit(*msaa, *g_context);
+        list.Execute();
+
+        Image expected(size.x, size.y, k_black);
+        for (i32 row = 0; row < size.y; ++row)
+        {
+            for (i32 x = 0; x < size.x; ++x)
+            {
+                expected.Set(x, row, Rgba8{EncodeSrgb8(covered(x, row, size.x, size.y)), 0, 0, 255});
+            }
+        }
+        ExpectCanvas("a 4-sample SRGBA8 triangle resolves into the canvas, averaged in linear light", *g_context, expected, 1);
+    }
+    PopScope(device, "the multi-sample cases");
+}
+
 void MipCases()
 {
     const WGPUDevice device = Device(*g_context);
@@ -2615,6 +2707,7 @@ int main()
         DrawCases();
         BlitCases();
         MipCases();
+        MultisampleCases();
         ComputeCases();
         EquirectangularCases();
         RendererCases();

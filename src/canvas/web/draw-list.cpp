@@ -474,7 +474,8 @@ public:
 
     /**
      * A blit, in regions from the lower-left corner as glBlitFramebuffer takes them. Between regions of one size and one
-     * format it is a copy; otherwise it draws the source region over the destination one with the filter.
+     * format it is a copy; otherwise it draws the source region over the destination one with the filter. A multi-sample
+     * source resolves into the destination, which takes whole targets of one size and one format.
      */
     void Blit(const Canvas::Impl::BlitCommand& c)
     {
@@ -488,29 +489,31 @@ public:
             i32 height = 0;
             u32 mip_level = 0;
             u32 layer = 0;
+            bool multisample = false;
         };
         End source;
         if (c.source.IsValid())
         {
             const Canvas::Texture& texture = c.source.Get();
             const Canvas::TextureDesc& desc = texture.GetDesc();
-            if (!texture.IsValid() || desc.type != Canvas::TextureType::Texture2D || desc.sample_count > 1)
+            if (!texture.IsValid() || desc.type != Canvas::TextureType::Texture2D)
             {
-                RNDR_LOG_ERROR("Canvas: A blit takes a valid single-sample Texture2D, and '{}' is not one", *texture.GetName());
+                RNDR_LOG_ERROR("Canvas: A blit takes a valid Texture2D, and '{}' is not one", *texture.GetName());
                 return;
             }
             WGPUTextureViewDescriptor view_desc = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
             view_desc.dimension = WGPUTextureViewDimension_2D;
             view_desc.mipLevelCount = 1;
             m_owned_views.PushBack(wgpuTextureCreateView(texture.GetNativeHandle(), &view_desc));
-            source = {texture.GetNativeHandle(), m_owned_views.Back(), ToWebFormat(desc.format), desc.width, desc.height, 0, 0};
+            source = {texture.GetNativeHandle(), m_owned_views.Back(), ToWebFormat(desc.format), desc.width, desc.height, 0, 0,
+                      desc.sample_count > 1};
         }
         else
         {
             const Canvas::RenderTarget& target = c.source_target.Get();
-            if (!target.IsValid() || target.GetColorAttachmentCount() == 0 || target.GetColorAttachment(0).GetDesc().sample_count > 1)
+            if (!target.IsValid() || target.GetColorAttachmentCount() == 0)
             {
-                RNDR_LOG_ERROR("Canvas: A blit takes a render target with a single-sample color attachment");
+                RNDR_LOG_ERROR("Canvas: A blit takes a render target with a color attachment");
                 return;
             }
             const Canvas::Texture& texture = target.GetColorAttachment(0);
@@ -520,7 +523,8 @@ public:
                       target.GetWidth(),
                       target.GetHeight(),
                       static_cast<u32>(target.GetColorAttachmentMipLevel(0)),
-                      static_cast<u32>(target.GetColorAttachmentLayer(0))};
+                      static_cast<u32>(target.GetColorAttachmentLayer(0)),
+                      texture.GetDesc().sample_count > 1};
         }
 
         End destination;
@@ -539,7 +543,8 @@ public:
                            target.GetWidth(),
                            target.GetHeight(),
                            static_cast<u32>(target.GetColorAttachmentMipLevel(0)),
-                           static_cast<u32>(target.GetColorAttachmentLayer(0))};
+                           static_cast<u32>(target.GetColorAttachmentLayer(0)),
+                           texture.GetDesc().sample_count > 1};
         }
         else
         {
@@ -565,6 +570,32 @@ public:
         if (source.texture == destination.texture && source.mip_level == destination.mip_level && source.layer == destination.layer)
         {
             RNDR_LOG_ERROR("Canvas: WebGPU does not blit within one mip level of one layer");
+            return;
+        }
+
+        if (source.multisample || destination.multisample)
+        {
+            const bool whole = c.src_x == 0 && c.src_y == 0 && c.dst_x == 0 && c.dst_y == 0 && c.src_width == source.width &&
+                               c.src_height == source.height && c.dst_width == destination.width && c.dst_height == destination.height;
+            if (!source.multisample || destination.multisample || !whole || source.width != destination.width ||
+                source.height != destination.height || source.format != destination.format)
+            {
+                RNDR_LOG_ERROR("Canvas: On the web a multi-sample blit resolves a whole target into a single-sample one of its "
+                               "size and format, {}x{} into {}x{}",
+                               source.width, source.height, destination.width, destination.height);
+                return;
+            }
+            WGPURenderPassColorAttachment attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+            attachment.view = source.view;
+            attachment.resolveTarget = destination.view;
+            attachment.loadOp = WGPULoadOp_Load;
+            attachment.storeOp = WGPUStoreOp_Store;
+            WGPURenderPassDescriptor pass_desc = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+            pass_desc.colorAttachmentCount = 1;
+            pass_desc.colorAttachments = &attachment;
+            WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(m_encoder, &pass_desc);
+            wgpuRenderPassEncoderEnd(pass);
+            wgpuRenderPassEncoderRelease(pass);
             return;
         }
 

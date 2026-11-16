@@ -296,6 +296,8 @@ public:
      * Blit (copy) a source render target's first color attachment into a destination render target's
      * first color attachment, stretching to fill the destination if their dimensions differ. The
      * source and destination must remain valid until Execute() is called.
+     * A multi-sample source resolves into a single-sample destination, which anti-aliases what was drawn into it; on the
+     * web that takes the whole source into a destination of its size and format.
      * @param source Render target to copy from.
      * @param destination Render target to copy into.
      * @param filter Sampling filter used when the source and destination dimensions differ.
@@ -356,6 +358,8 @@ public:
      * Blit (copy) a source render target's first color attachment into the context's default
      * framebuffer (the screen), stretching to fill it if their dimensions differ. The source must
      * remain valid until Execute() is called.
+     * A multi-sample source resolves into a single-sample destination, which anti-aliases what was drawn into it; on the
+     * web that takes the whole source into a destination of its size and format.
      * @param source Render target to copy from.
      * @param destination Context whose default framebuffer is copied into.
      * @param filter Sampling filter used when the source and destination dimensions differ.
