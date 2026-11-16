@@ -1,7 +1,7 @@
-#include <cstdlib>
 #include <cstring>
 
 #include "opal/paths.h"
+#include "opal/process.h"
 #include "opal/time.h"
 
 #include "../../include/rndr/canvas/renderers/cubemap-renderer.hpp"
@@ -230,9 +230,14 @@ int main()
 
     // RNDR_SAMPLE_SCREENSHOT names a PNG: the scene is drawn offscreen, saved there after a few frames, and the sample
     // exits. ImGui still draws to the window, so it is not in the image.
-    const char* screenshot_path = std::getenv("RNDR_SAMPLE_SCREENSHOT");
+    Opal::StringUtf8 screenshot_path;
+    if (Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> variable = Opal::GetEnvironmentVariable("RNDR_SAMPLE_SCREENSHOT"); variable.HasValue())
+    {
+        screenshot_path = std::move(variable.GetValue());
+    }
+    const bool take_screenshot = !screenshot_path.IsEmpty();
     Canvas::RenderTarget screenshot_target;
-    if (screenshot_path != nullptr)
+    if (take_screenshot)
     {
         Canvas::RenderTargetDesc screenshot_desc;
         screenshot_desc.AddColor(window_width, window_height, Canvas::Format::RGBA8)
@@ -283,7 +288,7 @@ int main()
 
         grid_renderer.Render(draw_list, controller.GetViewTransform(), controller.GetProjectionTransform());
 
-        if (screenshot_path != nullptr)
+        if (take_screenshot)
         {
             draw_list.Blit(scene_target, screenshot_target);
         }
@@ -293,7 +298,7 @@ int main()
         }
         draw_list.Execute();
 
-        if (screenshot_path != nullptr && ++frame_index == 10)
+        if (take_screenshot && ++frame_index == 10)
         {
             // OpenGL reads the bottom row first, and an image file starts at the top.
             Opal::DynamicArray<u8> pixels = screenshot_target.GetColorAttachment(0).Read().GetValue();
@@ -305,7 +310,7 @@ int main()
             }
             auto bitmap = Bitmap::Create(window_width, window_height, 1, PixelFormat::R8G8B8A8_UNORM, 1, Opal::AsWritableBytes(flipped));
             const bool saved = bitmap.HasValue() && File::SaveImage(bitmap.GetValue(), screenshot_path);
-            RNDR_LOG_INFO("Screenshot {} {}", saved ? "saved to" : "could not be saved to", screenshot_path);
+            RNDR_LOG_INFO("Screenshot {} {}", saved ? "saved to" : "could not be saved to", screenshot_path.GetData());
             break;
         }
 

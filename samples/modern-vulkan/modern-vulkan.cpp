@@ -107,7 +107,6 @@ Rndr::Forge::SwapChainDesc MakeSwapChainDesc(const Rndr::Forge::Device& device, 
         }
     }
     Opal::HandleContractViolation("This surface offers neither B8G8R8A8_SRGB nor R8G8B8A8_SRGB.");
-    return {};
 }
 
 #if RNDR_ANDROID
@@ -440,7 +439,7 @@ void Run(android_app* android_application)
                 fps_mode = !fps_mode;
             });
 
-    Rndr::f32 delta_seconds = 0.016;
+    Rndr::f32 delta_seconds = 0.016f;
     f64 gpu_milliseconds = 0.0;
     f64 last_title_update_seconds = 0.0;
     while (!window->IsClosed())

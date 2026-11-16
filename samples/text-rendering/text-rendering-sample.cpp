@@ -75,7 +75,7 @@ int main()
 
         Canvas::DrawList draw_list;
         draw_list.SetRenderTarget(context);
-        draw_list.Clear({0.05, 0.02, 0.1, 1}, 1);
+        draw_list.Clear({0.05f, 0.02f, 0.1f, 1}, 1);
 
         (void)text_renderer.UpdateFontSize(font_size_in_pixels);
         (void)text_renderer.UpdateFontOversampling(oversample_h, oversample_v);

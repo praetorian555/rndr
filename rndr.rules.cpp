@@ -396,35 +396,29 @@ BUILDER_MODULE(SamplesShared, m, t)
     m.public_defines = {"RNDR_SAMPLES_SHADERS_DIR=\"" + BUILDER_HERE("samples/shared/shaders") + "\""};
 }
 
-// CMake builds the samples without rndr's warnings. Most samples still narrow doubles to floats, in
-// opal's math templates and their own literals (C4244, C4305), and video_frame has unreachable code
-// (C4702): those warn without failing.
+// The samples build with rndr's warnings, as errors, where CMake builds them with none.
 BUILDER_MODULE(WindowSample, m, t)
 {
     m.sources.Add("samples/window/window-sample.cpp");
     m.private_deps = {"SamplesShared", "imgui::Imgui"};
-    m.warnings_as_errors = false;
 }
 
 BUILDER_MODULE(TextRenderingSample, m, t)
 {
     m.sources.Add("samples/text-rendering/text-rendering-sample.cpp");
     m.private_deps = {"SamplesShared", "imgui::Imgui"};
-    m.warnings_as_errors = false;
 }
 
 BUILDER_MODULE(ModernVulkanSample, m, t)
 {
     m.sources.Add("samples/modern-vulkan/modern-vulkan.cpp");
     m.private_deps = {"SamplesShared", "imgui::Imgui"};
-    m.warnings_as_errors = false;
 }
 
 BUILDER_MODULE(VideoFrameSample, m, t)
 {
     m.sources.Add("samples/video-frame/video-frame.cpp");
     m.private_deps = {"SamplesShared"};
-    m.warnings_as_errors = false;
 }
 
 BUILDER_MODULE(AudioSample, m, t)

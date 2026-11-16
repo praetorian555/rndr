@@ -198,7 +198,6 @@ Rndr::Forge::SwapChainDesc MakeSwapChainDesc(const Rndr::Forge::Device& device, 
         }
     }
     Opal::HandleContractViolation("This surface offers neither B8G8R8A8_UNORM nor R8G8B8A8_UNORM.");
-    return {};
 }
 
 struct FormatInfo
@@ -356,7 +355,6 @@ int main(int argc, char** argv)
             }
         }
         Opal::HandleContractViolation("This device cannot sample any of the three formats.");
-        return from;
     };
     shown = next_supported(shown);
     window->SetTitle(Opal::StringUtf8(k_formats[shown].title));
