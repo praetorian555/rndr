@@ -6,12 +6,17 @@ on:
   pull_request:
     branches: [master]
 
+# Every job builds with builder from builder.json and rndr.rules.cpp. builder.json takes opal from ../opal, so each job checks
+# rndr and opal out side by side and builds from rndr/.
+env:
+  BUILDER_VERSION: 0.7.0
+  OPAL_REF: main
+
 jobs:
   build-and-test:
     # Pinned, not windows-latest: that label moved to an image carrying Visual Studio 18 2026 and MSVC
     # 14.51, which compiles this differently from the 17.14 and MSVC 14.44 development happens on. This
-    # image is the one that matches, and the generator below says so out loud so a future image swap fails
-    # here rather than quietly changing compilers again.
+    # image is the one that matches.
     runs-on: windows-2022
 
     # A test binary built without exceptions ends a failure with abort() rather than a report, and abort in a
@@ -22,13 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - config: Debug
-            build-dir: build/ci-debug
-          - config: RelWithDebInfo
-            build-dir: build/ci-test
-          - config: Release
-            build-dir: build/ci-release
+        config: [Debug, RelWithDebInfo, Release]
 
     env:
       # Turns the [forge] suite's own skip into a failure. Every case in that file steps aside when there is
@@ -37,14 +36,24 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: rndr
+
+      - uses: actions/checkout@v4
+        with:
+          repository: praetorian555/opal
+          ref: ${{ env.OPAL_REF }}
+          path: opal
+
+      # Tracks setup-builder's main until it has a v1 tag.
+      - uses: praetorian555/setup-builder@main
+        with:
+          version: ${{ env.BUILDER_VERSION }}
 
       - name: Install Mesa (software OpenGL and Vulkan)
         run: |
           curl -L -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/24.3.2/mesa3d-24.3.2-release-msvc.7z
           7z x mesa.7z -omesa
-          cp mesa/x64/opengl32.dll .
-          cp mesa/x64/libgallium_wgl.dll .
-          cp mesa/x64/libglapi.dll .
 
       - name: Install Vulkan SDK
         uses: jakoch/install-vulkan-sdk-action@v1
@@ -57,14 +66,9 @@ jobs:
           install_runtime: true
           cache: true
 
-      # Through the registry rather than VK_DRIVER_FILES and VK_LAYER_PATH: the loader ignores both of those
-      # in an elevated process and a runner is one, so it goes to the registry and finds nothing. This is
-      # where mesa's own systemwidedeploy.cmd puts a driver, and where the SDK's installer would have put the
-      # layer - the action unpacks the SDK rather than running it, so nothing has registered either.
       # install_runtime only puts the loader in place on the run that downloads the SDK; a cache hit restores
       # the files and the installer never runs, so vulkan-1.dll ends up nowhere the loader search looks. It
-      # is in the restored tree either way, so copy it where the installer would have - nothing here links
-      # it, volk loads it by name at run time.
+      # is in the restored tree either way, so copy it where the installer would have.
       - name: Put the Vulkan loader where it can be found
         run: |
           $found = Get-ChildItem "$env:VULKAN_SDK\runtime" -Recurse -Filter "vulkan-1.dll" -ErrorAction SilentlyContinue
@@ -74,6 +78,10 @@ jobs:
           Write-Host "Loader: $($loader.FullName)"
           Copy-Item $loader.FullName "$env:SystemRoot\System32\vulkan-1.dll" -Force
 
+      # Through the registry rather than VK_DRIVER_FILES and VK_LAYER_PATH: the loader ignores both of those
+      # in an elevated process and a runner is one, so it goes to the registry and finds nothing. This is
+      # where mesa's own systemwidedeploy.cmd puts a driver, and where the SDK's installer would have put the
+      # layer - the action unpacks the SDK rather than running it, so nothing has registered either.
       - name: Register the software driver and the validation layer
         run: |
           $icd = "$env:GITHUB_WORKSPACE\mesa\x64\lvp_icd.x86_64.json"
@@ -86,9 +94,9 @@ jobs:
           New-Item -Path "HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers" -Force | Out-Null
           New-ItemProperty -Path "HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers" -Name $layer -Value 0 -PropertyType DWord -Force | Out-Null
 
-      # A run with no driver, or with RNDR_FORGE_VALIDATION on and no layer behind it, still passes: the
-      # cases skip and every REQUIRE_NO_VALIDATION_ERROR reports nothing. Fail here instead, where the
-      # message says which of the two is missing.
+      # A run with no driver, or with forge-validation on and no layer behind it, still passes: the cases skip and
+      # every REQUIRE_NO_VALIDATION_ERROR reports nothing. Fail here instead, where the message says which of the two
+      # is missing.
       - name: Check the driver and the layer are visible
         run: |
           $summary = & "$env:VULKAN_SDK\Bin\vulkaninfoSDK.exe" --summary 2>&1 | Out-String
@@ -99,31 +107,15 @@ jobs:
       # Which toolset the pinned image actually carries, so drift from the 14.44 development uses is one
       # line in the log rather than a compile error to be traced back to an image bump.
       - name: Report the compiler
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $install = & $vswhere -latest -products * -property installationPath
-          Write-Host "Visual Studio $(& $vswhere -latest -products * -property installationVersion) at $install"
-          Write-Host "MSVC toolsets: $((Get-ChildItem "$install\VC\Tools\MSVC" -Name) -join ', ')"
+        working-directory: rndr
+        run: builder toolchains
 
-      - name: Configure CMake
-        run: >
-          cmake -S . -B ${{ matrix.build-dir }}
-          -G "Visual Studio 17 2022"
-          -DRNDR_BUILD_TESTS=ON
-          -DRNDR_BUILD_SAMPLES=OFF
-          -DRNDR_HARDENING=OFF
-          -DRNDR_FORGE=ON
-          -DRNDR_FORGE_VALIDATION=ON
-
-      - name: Build
-        run: cmake --build ${{ matrix.build-dir }} --config ${{ matrix.config }} --target rndr-test
-
-      # Everything but Canvas. Its 17 cases fail against Mesa's software opengl32.dll and were what CI was
-      # failing on when it was switched off in March; none of them has anything to say about Forge. Canvas is
-      # still built, so it still has to compile - only the run is skipped, and dropping the filter is how it
-      # comes back.
-      - name: Run tests
-        run: ${{ matrix.build-dir }}/${{ matrix.config }}/rndr-test "~[canvas]"
+      # Everything but Canvas. Its 17 cases fail against Mesa's software opengl32.dll; none of them has anything to say
+      # about Forge. Canvas is still built, so it still has to compile - only the run is skipped, and dropping the
+      # filter is how it comes back.
+      - name: Build and run the tests
+        working-directory: rndr
+        run: builder test --timings --config=${{ matrix.config }} -Dforge=true -Dforge-validation=true -Dsamples=false "--filter=~[canvas]"
 
   linux:
     # Pinned for the same reason as the Windows image: GCC and Mesa come from this image's archive, and a label
@@ -135,32 +127,40 @@ jobs:
       fail-fast: false
       matrix:
         # Both, because GCC only warns about some things with the optimizer on, and warnings are errors. The third is
-        # the RNDR_FORGE_VULKAN_1_1 build, which runs the whole suite through the extensions instead of core 1.3.
+        # the forge-vulkan-1-1 build, which runs the whole suite through the extensions instead of core 1.3.
         include:
           - config: Debug
-            build-dir: build/ci-linux-debug
-            forge-vulkan-1-1: OFF
+            forge-vulkan-1-1: false
           - config: Release
-            build-dir: build/ci-linux-release
-            forge-vulkan-1-1: OFF
+            forge-vulkan-1-1: false
           - config: Debug
-            build-dir: build/ci-linux-vulkan-1-1
-            forge-vulkan-1-1: ON
+            forge-vulkan-1-1: true
 
     env:
       RNDR_TEST_REQUIRE_VULKAN: "1"
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: rndr
 
-      # The XCB and xkbcommon headers the Linux platform layer is written against, lavapipe from the distribution
-      # - the loader finds it where apt puts it, so there is nothing to register - and Xvfb, since the window,
-      # input and [forge-window] cases need an X server and a runner has none.
+      - uses: actions/checkout@v4
+        with:
+          repository: praetorian555/opal
+          ref: ${{ env.OPAL_REF }}
+          path: opal
+
+      - uses: praetorian555/setup-builder@main
+        with:
+          version: ${{ env.BUILDER_VERSION }}
+
+      # The XCB and xkbcommon libraries the Linux platform layer links, lavapipe from the distribution - the loader
+      # finds it where apt puts it, so there is nothing to register - and Xvfb, since the window, input and
+      # [forge-window] cases need an X server and a runner has none.
       - name: Install packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ninja-build pkg-config \
             libxcb1-dev libxcb-randr0-dev libxcb-xfixes0-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libvulkan1 mesa-vulkan-drivers vulkan-tools \
             xvfb
@@ -188,34 +188,24 @@ jobs:
           gcc --version | head -1
           dpkg-query -W mesa-vulkan-drivers
 
-      # Canvas and audio are not listed: CMakeLists.txt forces both off on Linux.
-      - name: Configure CMake
-        run: >
-          cmake -S . -B ${{ matrix.build-dir }}
-          -G Ninja
-          -DCMAKE_BUILD_TYPE=${{ matrix.config }}
-          -DRNDR_BUILD_TESTS=ON
-          -DRNDR_BUILD_SAMPLES=OFF
-          -DRNDR_HARDENING=OFF
-          -DRNDR_FORGE=ON
-          -DRNDR_FORGE_VALIDATION=ON
-          -DRNDR_FORGE_VULKAN_1_1=${{ matrix.forge-vulkan-1-1 }}
+      - name: Choose the build
+        run: |
+          echo "BUILD_ARGS=--toolchain=gcc --config=${{ matrix.config }} -Dforge=true -Dforge-validation=true -Dforge-vulkan-1-1=${{ matrix.forge-vulkan-1-1 }} -Dsamples=false" >> "$GITHUB_ENV"
 
-      - name: Build
-        run: cmake --build ${{ matrix.build-dir }} --target rndr-test
-
-      # -noreset: Xvfb otherwise resets whenever its last client disconnects, which every case closing its
-      # application does, and a client connecting during the reset is refused.
-      - name: Run tests
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -noreset" ${{ matrix.build-dir }}/rndr-test
+      # Canvas and audio default off on Linux. -noreset: Xvfb otherwise resets whenever its last client disconnects,
+      # which every case closing its application does, and a client connecting during the reset is refused.
+      - name: Build and run the tests
+        working-directory: rndr
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -noreset" builder test --timings $BUILD_ARGS
 
       # lavapipe reports 1.3, so the run above drives it as the default build would. This one caps the instance at 1.1,
       # which puts the same device on the extension path with every extension there.
       - name: Run Forge tests on the extension path
-        if: matrix.forge-vulkan-1-1 == 'ON'
+        if: matrix.forge-vulkan-1-1
+        working-directory: rndr
         env:
           RNDR_TEST_EXTENSION_PATH: "1"
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -noreset" ${{ matrix.build-dir }}/rndr-test "[forge],[forge-window]"
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -noreset" builder test $BUILD_ARGS "--filter=[forge],[forge-window]"
 
       # The same suite on a device without dynamic rendering, synchronization2, timeline semaphores or
       # format_feature_flags2, which the 1.1 build records as render passes and original barriers and submits, pacing
@@ -224,7 +214,8 @@ jobs:
       # above the one named here, so it checks what is recorded against the device with the extensions hidden.
       # RNDR_TEST_EXTENSION_PATH keeps the 1.3 device on the extension path, where the fallbacks are.
       - name: Run Forge tests through the fallbacks
-        if: matrix.forge-vulkan-1-1 == 'ON'
+        if: matrix.forge-vulkan-1-1
+        working-directory: rndr
         env:
           RNDR_TEST_EXTENSION_PATH: "1"
           VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_profiles
@@ -232,7 +223,7 @@ jobs:
           RNDR_TEST_EXPECT_RENDER_PASSES: "1"
           RNDR_TEST_EXPECT_NO_SYNCHRONIZATION2: "1"
           RNDR_TEST_EXPECT_NO_TIMELINE_SEMAPHORES: "1"
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -noreset" ${{ matrix.build-dir }}/rndr-test "[forge],[forge-window]"
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -noreset" builder test $BUILD_ARGS "--filter=[forge],[forge-window]"
 
   linux-clang:
     # Compile only: the GCC jobs already run the suite on this platform, and what Clang adds is its own set of
@@ -242,65 +233,68 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: rndr
+
+      - uses: actions/checkout@v4
+        with:
+          repository: praetorian555/opal
+          ref: ${{ env.OPAL_REF }}
+          path: opal
+
+      - uses: praetorian555/setup-builder@main
+        with:
+          version: ${{ env.BUILDER_VERSION }}
 
       - name: Install packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ninja-build pkg-config clang-18 \
+            clang \
             libxcb1-dev libxcb-randr0-dev libxcb-xfixes0-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev
 
       - name: Report the compiler
-        run: clang++-18 --version | head -1
+        run: clang++ --version | head -1
 
       # Samples too, so everything Clang would compile for a user gets compiled here.
-      - name: Configure CMake
-        run: >
-          cmake -S . -B build/ci-linux-clang
-          -G Ninja
-          -DCMAKE_BUILD_TYPE=Debug
-          -DCMAKE_C_COMPILER=clang-18
-          -DCMAKE_CXX_COMPILER=clang++-18
-          -DRNDR_BUILD_TESTS=ON
-          -DRNDR_BUILD_SAMPLES=ON
-          -DRNDR_HARDENING=OFF
-          -DRNDR_FORGE=ON
-          -DRNDR_FORGE_VALIDATION=ON
-
       - name: Build
-        run: cmake --build build/ci-linux-clang
+        working-directory: rndr
+        run: builder build --timings --toolchain=clang -Dforge=true -Dforge-validation=true
 
   android:
-    # Compile only: no runner has a device, and whether the emulator's Vulkan reaches 1.3 is unverified. What this
-    # catches is anything that breaks the Android build - the platform branches, and the NDK Clang's warnings, which
-    # are errors here as everywhere. Tests and the sample are built too, so the whole Android surface is compiled.
+    # Compile and package only: no runner has a device, and rndr_test needs a NativeActivity there. What this catches
+    # is anything that breaks the Android build - the platform branches, and the NDK Clang's warnings, which are errors
+    # here as everywhere - and the samples' APKs.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: rndr
 
-      - name: Install packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build
+      - uses: actions/checkout@v4
+        with:
+          repository: praetorian555/opal
+          ref: ${{ env.OPAL_REF }}
+          path: opal
+
+      - uses: praetorian555/setup-builder@main
+        with:
+          version: ${{ env.BUILDER_VERSION }}
 
       - name: Report the NDK
-        run: grep Pkg.Revision "$ANDROID_NDK_LATEST_HOME/source.properties"
+        run: |
+          grep Pkg.Revision "$ANDROID_NDK_LATEST_HOME/source.properties"
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
 
-      - name: Configure CMake
-        run: >
-          cmake -S . -B build/ci-android
-          -G Ninja
-          -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake
-          -DANDROID_ABI=arm64-v8a
-          -DANDROID_PLATFORM=android-29
-          -DCMAKE_BUILD_TYPE=Debug
-          -DRNDR_BUILD_TESTS=ON
-          -DRNDR_BUILD_SAMPLES=ON
-          -DRNDR_FORGE=ON
-          -DRNDR_FORGE_VALIDATION=ON
-          -DRNDR_KTX=OFF
+      # builder signs every APK with the debug key and makes none itself.
+      - name: Make a debug keystore
+        run: |
+          mkdir -p ~/.android
+          keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey \
+            -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
 
       - name: Build
-        run: cmake --build build/ci-android
+        working-directory: rndr
+        run: builder build --timings --platform=android --arch=arm64 -Dforge=true -Dforge-validation=true -Dktx=false
