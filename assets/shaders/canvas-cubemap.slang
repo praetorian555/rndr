@@ -25,8 +25,17 @@ VertexOutput VertexMain(VertexInput in)
 
 uniform SamplerCube cubemap;
 
+// 1 when the target stores what it is given, so the shader encodes the linear sample to sRGB; 0 when the target encodes.
+uniform uint encode_srgb;
+
+float3 LinearToSrgb(float3 c)
+{
+    return select(c <= float3(0.0031308), c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055);
+}
+
 [shader("fragment")]
 float4 FragmentMain(VertexOutput in)
 {
-    return cubemap.Sample(normalize(in.direction));
+    float4 c = cubemap.Sample(normalize(in.direction));
+    return float4(encode_srgb != 0 ? LinearToSrgb(saturate(c.rgb)) : c.rgb, c.a);
 }

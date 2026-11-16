@@ -578,7 +578,7 @@ grid.Render(draw_list, view_matrix, projection_matrix);
 
 ### CubemapRenderer
 
-Renders a skybox from a cubemap texture using a full-screen triangle.
+Renders a skybox from a cubemap texture using a full-screen triangle. The sample is linear; the shader encodes it to sRGB for a target that stores what it is given (RGBA8, the default context's) and leaves it to one that encodes itself (SRGBA8), as the PBR renderer does, so the sky and lit objects agree. `DrawList::TargetNeedsSrgbEncode` holds the rule.
 
 ```cpp
 auto skybox = Canvas::CubemapRenderer::Create(context).GetValue();

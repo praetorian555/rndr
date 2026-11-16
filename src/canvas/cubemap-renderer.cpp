@@ -108,11 +108,15 @@ Rndr::ErrorCode Rndr::Canvas::CubemapRenderer::SetEquirectangular(const Opal::St
 
 void Rndr::Canvas::CubemapRenderer::Render(DrawList& draw_list, const Matrix4x4f& inverse_vp)
 {
+    const u32 encode_srgb = draw_list.TargetNeedsSrgbEncode() ? 1 : 0;
 #if RNDR_WEB
-    const Baked::CanvasCubemap::Globals globals{inverse_vp};
+    Baked::CanvasCubemap::Globals globals{};
+    globals.inverse_vp = inverse_vp;
+    globals.encode_srgb = encode_srgb;
     (void)m_brush.Set(Baked::CanvasCubemap::k_globals, globals);
 #else
     (void)m_brush.SetUniform("inverse_vp", inverse_vp);
+    (void)m_brush.SetUniform("encode_srgb", encode_srgb);
 #endif
     draw_list.Draw(m_mesh, m_brush);
 }

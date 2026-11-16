@@ -1678,6 +1678,35 @@ Rgba8 ToRgba8(F3 color, float alpha)
     return Rgba8{ToUnorm8(color.x), ToUnorm8(color.y), ToUnorm8(color.z), ToUnorm8(alpha)};
 }
 
+/** The sRGB transfer functions and the ACES fit, as the Canvas shaders have them. */
+F3 DecodeSrgb(F3 c)
+{
+    const auto decode = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+    return {decode(c.x), decode(c.y), decode(c.z)};
+}
+
+F3 EncodeSrgb(F3 c)
+{
+    const auto encode = [](float v)
+    {
+        v = Saturate(v);
+        return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+    };
+    return {encode(c.x), encode(c.y), encode(c.z)};
+}
+
+F3 ToneMapAces(F3 x)
+{
+    const auto curve = [](float v) { return Saturate((v * (2.51f * v + 0.03f)) / (v * (2.43f * v + 0.59f) + 0.14f)); };
+    return {curve(x.x), curve(x.y), curve(x.z)};
+}
+
+/** What an RGBA8 target holds for a linear color the shader encodes on the way out. */
+Rgba8 Shown(F3 linear, float alpha)
+{
+    return ToRgba8(EncodeSrgb(linear), alpha);
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The shape and grid renderers, on the WebGPU projection. ShapeRenderer projects window pixels from the lower-left
 // corner over the whole context, so its cases draw on the canvas, where the pixel in row r of a canvas H high has its
@@ -2024,8 +2053,16 @@ void CubemapCases()
         {"+X", {1, 0, 0}, {0, 0, -1}, {0, 1, 0}},  {"-X", {-1, 0, 0}, {0, 0, 1}, {0, 1, 0}}, {"+Y", {0, 1, 0}, {1, 0, 0}, {0, 0, -1}},
         {"-Y", {0, -1, 0}, {1, 0, 0}, {0, 0, 1}}, {"+Z", {0, 0, 1}, {1, 0, 0}, {0, 1, 0}},  {"-Z", {0, 0, -1}, {-1, 0, 0}, {0, 1, 0}},
     };
+    // The sample is linear: an RGBA8 target gets it encoded by the shader, an SRGBA8 one encodes it itself, and both
+    // hold the same bytes. Each view is drawn into RGBA8, and the first into SRGBA8 as well.
+    i32 view_index = 0;
     for (const View& view : k_views)
+    for (const Canvas::Format format : {Canvas::Format::RGBA8, Canvas::Format::SRGBA8})
     {
+        if (format == Canvas::Format::SRGBA8 && view_index++ != 0)
+        {
+            continue;
+        }
         Rndr::Matrix4x4f inverse_vp(1.0f);
         for (i32 i = 0; i < 3; ++i)
         {
@@ -2034,7 +2071,9 @@ void CubemapCases()
             inverse_vp.elements[i][2] = view.axis[i];
             inverse_vp.elements[i][3] = 0;
         }
-        Canvas::RenderTarget* target = NewTarget(false, view.name);
+        Canvas::RenderTargetDesc target_desc;
+        target_desc.AddColor(k_size, k_size, format);
+        auto* target = new Canvas::RenderTarget(std::move(Canvas::RenderTarget::Create(target_desc, view.name).GetValue()));
         Canvas::DrawList list;
         list.SetRenderTarget(*target);
         list.Clear(ToFloat(k_black));
@@ -2081,13 +2120,15 @@ void CubemapCases()
                 }
                 const i32 s = (sc / ma + 1.0f) * 0.5f < 0.5f ? 0 : 1;
                 const i32 t = (tc / ma + 1.0f) * 0.5f < 0.5f ? 0 : 1;
-                expected.Set(x, row, texel(face, s, t));
+                const Rgba8 linear = texel(face, s, t);
+                expected.Set(x, row, Shown(F3{linear.r / 255.0f, linear.g / 255.0f, linear.b / 255.0f}, 1.0f));
             }
         }
         char what[96];
-        std::snprintf(what, sizeof(what), "looking along %s shows that face, each texel where the face table puts it", view.name);
+        std::snprintf(what, sizeof(what), "looking along %s shows that face, each texel where the face table puts it, into %s", view.name,
+                      format == Canvas::Format::SRGBA8 ? "SRGBA8" : "RGBA8");
         // The name outlives the read: it is copied into a string kept for the page's lifetime.
-        ExpectTarget((new Opal::StringUtf8(what))->GetData(), *target, expected);
+        ExpectTarget((new Opal::StringUtf8(what))->GetData(), *target, expected, 1);
     }
     PopScope(device, "the cube map cases");
 }
@@ -2116,35 +2157,6 @@ struct PbrPixel
     float ambient_occlusion = 1.0f;
     F3 emissive;
 };
-
-/** The sRGB transfer functions and the ACES fit, as canvas-pbr.slang has them. */
-F3 DecodeSrgb(F3 c)
-{
-    const auto decode = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
-    return {decode(c.x), decode(c.y), decode(c.z)};
-}
-
-F3 EncodeSrgb(F3 c)
-{
-    const auto encode = [](float v)
-    {
-        v = Saturate(v);
-        return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
-    };
-    return {encode(c.x), encode(c.y), encode(c.z)};
-}
-
-F3 ToneMapAces(F3 x)
-{
-    const auto curve = [](float v) { return Saturate((v * (2.51f * v + 0.03f)) / (v * (2.43f * v + 0.59f) + 0.14f)); };
-    return {curve(x.x), curve(x.y), curve(x.z)};
-}
-
-/** What an RGBA8 target holds for a linear color the shader encodes on the way out. */
-Rgba8 Shown(F3 linear, float alpha)
-{
-    return ToRgba8(EncodeSrgb(linear), alpha);
-}
 
 /** canvas-pbr.slang's lit color for a point of the face, linear and tone mapped, before the output encoding: its formulas, step by step. */
 /** Hemisphere ambient light: the sky's linear color from above, the ground's from below. */

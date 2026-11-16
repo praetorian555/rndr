@@ -355,10 +355,7 @@ void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
 
         const u32 dir_count = Opal::Min(static_cast<u32>(m_directional_lights.GetSize()), k_max_light_count);
         const u32 point_count = Opal::Min(static_cast<u32>(m_point_lights.GetSize()), k_max_light_count);
-        const Format target_format = draw_list.GetTargetColorFormat();
-        const bool target_stores_as_given =
-            target_format == Format::RGBA8 || target_format == Format::RGB8 || target_format == Format::EnumCount;
-        const u32 encode_srgb = target_stores_as_given ? 1 : 0;
+        const u32 encode_srgb = draw_list.TargetNeedsSrgbEncode() ? 1 : 0;
 #if RNDR_WEB
         Baked::CanvasPbr::FrameConstants constants{};
         constants.view_projection = m_view_projection;

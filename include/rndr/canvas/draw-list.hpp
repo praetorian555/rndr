@@ -218,6 +218,17 @@ public:
      */
     [[nodiscard]] Format GetTargetColorFormat() const { return m_target_color_format; }
 
+    /**
+     * @return True when the target stores the values a shader writes as they are, RGBA8 or RGB8, so a shader working in
+     *         linear color encodes to sRGB itself; false for a target that encodes on its own (SRGBA8, SRGB8) or keeps
+     *         floats. True before any target is set, as the default context is RGBA8.
+     */
+    [[nodiscard]] bool TargetNeedsSrgbEncode() const
+    {
+        return m_target_color_format == Format::RGBA8 || m_target_color_format == Format::RGB8 ||
+               m_target_color_format == Format::EnumCount;
+    }
+
     /** Clear color, depth, and stencil attachments of the currently bound render target. */
     void Clear(const Vector4f& color, f32 depth = 1.0f, i32 stencil = 0);
 

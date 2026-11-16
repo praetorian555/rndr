@@ -60,7 +60,8 @@ public:
     [[nodiscard]] ErrorCode SetEquirectangular(const Opal::StringUtf8& file_path, i32 face_size = 0, TextureDesc desc = {});
 
     /**
-     * Record draw commands into the draw list.
+     * Record draw commands into the draw list. The sample is linear; the shader encodes it to sRGB when the draw list's
+     * target stores what it is given (DrawList::TargetNeedsSrgbEncode), and leaves it to a target that encodes itself.
      * @param draw_list Draw list to record into.
      * @param inverse_vp Inverse of the view-projection matrix (with translation removed for skybox).
      */
