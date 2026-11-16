@@ -68,12 +68,14 @@
         "ktx": {
             "url": "https://github.com/KhronosGroup/KTX-Software/archive/refs/tags/v4.4.2.tar.gz",
             "sha256": "9412cb45045a503005acd47d98f9e8b47154634a50b4df21e17a1dfa8971d323",
-            "rules": "third-party/ktx.rules.cpp"
+            "rules": "third-party/ktx.rules.cpp",
+            "if": "ktx"
         },
         "assimp": {
             "url": "https://github.com/assimp/assimp/archive/refs/tags/v6.0.2.tar.gz",
             "sha256": "d1822d9a19c9205d6e8bc533bf897174ddb360ce504680f294170cc1d6319751",
-            "rules": "third-party/assimp.rules.cpp"
+            "rules": "third-party/assimp.rules.cpp",
+            "if": "assimp"
         }
     }
 }
