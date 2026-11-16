@@ -30,6 +30,20 @@ void SetupFlyCameraControls(Rndr::Application& app, Rndr::FlyCamera& camera);
 void DrawScene(Rndr::Canvas::PbrRenderer& renderer, const Rndr::Canvas::Texture& default_albedo_texture,
                const Rndr::Canvas::PbrModel& helmet_model);
 
+/** A 4-sample RGBA8 target with a 4-sample depth buffer, for the scene before it is resolved into the window. */
+Rndr::Canvas::RenderTarget MakeSceneTarget(Rndr::i32 width, Rndr::i32 height)
+{
+    Rndr::Canvas::TextureDesc color_desc;
+    color_desc.width = width;
+    color_desc.height = height;
+    color_desc.format = Rndr::Canvas::Format::RGBA8;
+    color_desc.sample_count = 4;
+    Rndr::Canvas::RenderTargetDesc desc;
+    desc.AddColor(color_desc).SetDepthStencil(width, height, Rndr::Canvas::Format::D24S8);
+    desc.depth_stencil_attachment.sample_count = 4;
+    return Rndr::Canvas::RenderTarget::Create(desc, "Scene (4 samples)").GetValue();
+}
+
 int main()
 {
     using namespace Rndr;
@@ -95,13 +109,20 @@ int main()
     ExampleController controller(*app, window_width, window_height, fly_camera_desc, 10.0f, 0.005f, 0.005f);
     controller.Enable(false);
 
+    // The scene is drawn with 4 samples a pixel into this target and resolved into the window, which anti-aliases edges.
+    Canvas::RenderTarget scene_target = MakeSceneTarget(window_width, window_height);
+
     app->on_window_resize.Bind(
-        [&context, &window, &controller](const GenericWindow& w, i32 width, i32 height)
+        [&context, &window, &controller, &scene_target](const GenericWindow& w, i32 width, i32 height)
         {
             if (window.GetPtr() == &w)
             {
                 context.Resize(width, height);
                 controller.SetScreenSize(width, height);
+                if (width > 0 && height > 0)
+                {
+                    scene_target = MakeSceneTarget(width, height);
+                }
             }
         });
 
@@ -234,14 +255,7 @@ int main()
         controller.Tick(delta_seconds);
 
         Canvas::DrawList draw_list;
-        if (screenshot_path != nullptr)
-        {
-            draw_list.SetRenderTarget(screenshot_target);
-        }
-        else
-        {
-            draw_list.SetRenderTarget(context);
-        }
+        draw_list.SetRenderTarget(scene_target);
         draw_list.Clear(Colors::k_black, 1.0f);
 
         const Matrix4x4f vp = controller.GetProjectionTransform() * controller.GetViewTransform();
@@ -267,6 +281,14 @@ int main()
 
         grid_renderer.Render(draw_list, controller.GetViewTransform(), controller.GetProjectionTransform());
 
+        if (screenshot_path != nullptr)
+        {
+            draw_list.Blit(scene_target, screenshot_target);
+        }
+        else
+        {
+            draw_list.Blit(scene_target, context);
+        }
         draw_list.Execute();
 
         if (screenshot_path != nullptr && ++frame_index == 10)

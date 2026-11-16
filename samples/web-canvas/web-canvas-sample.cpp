@@ -14,6 +14,7 @@
 #include "rndr/application.hpp"
 #include "rndr/canvas/context.hpp"
 #include "rndr/canvas/draw-list.hpp"
+#include "rndr/canvas/render-target.hpp"
 #include "rndr/canvas/renderers/bitmap-text-renderer.hpp"
 #include "rndr/canvas/renderers/cubemap-renderer.hpp"
 #include "rndr/canvas/renderers/grid-renderer.hpp"
@@ -48,6 +49,20 @@ constexpr Rndr::f32 k_turn_speed = 1.5f;
 constexpr Rndr::f32 k_look_speed = 0.004f;
 constexpr Rndr::f32 k_min_move_speed = 1.0f;
 constexpr Rndr::f32 k_max_move_speed = 64.0f;
+
+/** A 4-sample RGBA8 target, the canvas's format, with a 4-sample depth buffer: the frame before it is resolved. */
+Rndr::Canvas::RenderTarget MakeSceneTarget(Rndr::i32 width, Rndr::i32 height)
+{
+    Rndr::Canvas::TextureDesc color_desc;
+    color_desc.width = width;
+    color_desc.height = height;
+    color_desc.format = Rndr::Canvas::Format::RGBA8;
+    color_desc.sample_count = 4;
+    Rndr::Canvas::RenderTargetDesc desc;
+    desc.AddColor(color_desc).SetDepthStencil(width, height, Rndr::Canvas::Format::D24S8);
+    desc.depth_stencil_attachment.sample_count = 4;
+    return Rndr::Canvas::RenderTarget::Create(desc, "Scene (4 samples)").GetValue();
+}
 
 /** Owns everything a frame uses, since main returns before the first one. The context is declared before the renderers so that it outlives them. */
 class WebCanvasSample : public Rndr::FrameHandler
@@ -98,11 +113,16 @@ public:
             return false;
         }
 
+        m_scene_target = MakeSceneTarget(m_window.GetSize().x, m_window.GetSize().y);
         m_app->on_window_resize.Bind(
             [this](const Rndr::GenericWindow&, int width, int height)
             {
                 m_context.Resize(width, height);
                 m_camera.SetScreenSize(width, height);
+                if (width > 0 && height > 0)
+                {
+                    m_scene_target = MakeSceneTarget(width, height);
+                }
             });
         BindInput();
         std::printf("WebGPU device ready. W A S D move, arrows turn, drag with a mouse button to look, the wheel sets the speed.\n");
@@ -119,7 +139,7 @@ public:
         MoveCamera(delta_seconds);
 
         Rndr::Canvas::DrawList list;
-        list.SetRenderTarget(m_context);
+        list.SetRenderTarget(m_scene_target);
         list.Clear(k_clear_color, 1.0f);
         // The sky is infinitely far, so it turns with the camera and never moves with it.
         Rndr::Matrix4x4f rotation = m_camera.FromWorldToCamera();
@@ -139,6 +159,7 @@ public:
         DrawOverlay();
         m_shapes.Render(list);
         m_text.Render(list);
+        list.Blit(m_scene_target, m_context);
         list.Execute();
         m_context.Present();
 
@@ -343,6 +364,8 @@ private:
     Opal::ScopePtr<Rndr::Application> m_app;
     Rndr::GenericWindow& m_window;
     Rndr::Canvas::Context m_context;
+    // Everything is drawn with 4 samples a pixel into this target, then resolved onto the canvas.
+    Rndr::Canvas::RenderTarget m_scene_target;
     Rndr::Canvas::CubemapRenderer m_sky;
     Rndr::Canvas::Texture m_checker;
     Rndr::Canvas::PbrRenderer m_pbr;
