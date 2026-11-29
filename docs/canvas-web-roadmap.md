@@ -1261,7 +1261,16 @@ Steps:
        - the checker wrapped the sphere twice;
        - the smooth metal spheres of the row showed highlights that the rough ones did not;
        - the sample kept up with the pane's `requestAnimationFrame`, 21 a second while the pane had no focus.
-     - Not yet run in a visible window of the default browser.
+
+   **Done, 2026-11-29,** with the anti-aliasing and the environment cube map of 2026-11-16 in it.
+   - **Run by hand in a visible window of the default browser:** all five renderers drawn, the input and a resize as
+     above, no problems seen.
+   - **Built against Opal `f22948e`,** the last commit with the web port and the API rndr is written for. `../opal` is
+     0.12.0 now, which rndr does not compile against, and no tag holds `f22948e`, so the branch cannot pin a tag before
+     it moves to 0.12.
+   - **Built with `-Dassimp=false -Dktx=false`.** builder 0.7.0 decides a dependency's `"if"` once, for the web, where
+     both are off, and the host configuration a web build adds, where they are on, then names a package never fetched:
+     `unknown dependency 'assimp::Assimp'`.
 
 Not covered:
 
