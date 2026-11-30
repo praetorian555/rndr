@@ -1,9 +1,7 @@
 #include "builder/rules.hpp"
 
-// rndr as CMakeLists.txt and src/CMakeLists.txt build it, with the CMake options as the project
-// options in builder.json. RNDR_HARDENING is builder's --sanitize=address, and the Forge practice
-// samples, which CMake globs for, are not described yet. Targets are named as CMake's are, with '_'
-// for '-', since a target's name is a C++ identifier.
+// rndr's build, with its options in builder.json. Sanitizers are builder's --sanitize=address. Targets are named
+// with '_' where a file name has '-', since a target's name is a C++ identifier.
 
 static bool RndrHasShaderCompiler(const Builder::Rules::ConfigurationInfo& c)
 {
@@ -27,7 +25,8 @@ static void BakeShader(Builder::Rules::ModuleRules& m, std::string_view source, 
         .Restat();
 }
 
-// slangc's options for SPIR-V, cmake/shaders.cmake's, which ShaderCompiler's session for SPIR-V matches.
+// slangc's options for SPIR-V, which ShaderCompiler's session for SPIR-V matches (CreateSession in
+// src/core/shader-compiler.cpp). Change one and the other follows; a [forge] case compares the two.
 static std::vector<std::string> SlangcSpirvOptions(const Builder::Rules::TargetInfo& t)
 {
     return {"-target", "spirv", "-profile", t.GetBool("forge-vulkan-1-1") ? "spirv_1_4" : "spirv_1_5", "-emit-spirv-directly",
@@ -68,8 +67,9 @@ static void PreloadAssets(Builder::Rules::ModuleRules& m, std::initializer_list<
     }
 }
 
-// Every module starts from cmake/compiler-warnings.cmake and cmake/compiler-options.cmake: strict, as
-// errors, with the few checks rndr turns back off. Vendored code opts out with Warnings::Off.
+// Every module starts strict, warnings as errors, with the few checks rndr turns back off: on GCC and Clang
+// they fire on idioms used throughout, partially filled descriptors and i32 counts against Opal's u64 sizes.
+// Vendored code opts out with Warnings::Off.
 BUILDER_MODULE_DEFAULTS(m, t)
 {
     m.warnings = Warnings::Strict;
@@ -249,7 +249,7 @@ BUILDER_MODULE(Rndr, m, t)
         m.private_defines.push_back("RNDR_KTX");
     }
 
-    // The version builder.json gives, which cmake/version.cmake reads too.
+    // The version builder.json gives.
     const std::string version(t.GetPackageVersion());
     Version parsed;
     if (!Parse(version, parsed))
@@ -283,7 +283,7 @@ BUILDER_MODULE(Rndr, m, t)
         m.test_sources.Add("test/forge", {"smoke-test.cpp", "window-test.cpp"});
         if (shader_compiler)
         {
-            // The case that checks slangc and ShaderCompiler produce the same module; the options are cmake/shaders.cmake's.
+            // The case that checks slangc and ShaderCompiler produce the same module, with the options CompileSpirv passes.
             m.DefineToolPath("RNDR_TEST_SLANGC", "slang::Slangc");
             std::string options;
             for (const std::string& option : SlangcSpirvOptions(t))
@@ -424,7 +424,6 @@ BUILDER_MODULE(SamplesShared, m, t)
     m.public_defines = {"RNDR_SAMPLES_SHADERS_DIR=\"" + BUILDER_HERE("samples/shared/shaders") + "\""};
 }
 
-// The samples build with rndr's warnings, as errors, where CMake builds them with none.
 BUILDER_MODULE(WindowSample, m, t)
 {
     m.sources.Add("samples/window/window-sample.cpp");
@@ -470,6 +469,20 @@ BUILDER_MODULE(AudioSample, m, t)
 {
     m.sources.Add("samples/audio/audio-sample.cpp");
     m.private_deps = {"SamplesShared"};
+}
+
+// One Forge practice sample, the file its target is named for: practice_01_array_squarer builds
+// samples/forge-practice/01-array-squarer.cpp. RNDR_PRACTICE_DIR is where a sample keeps its Slang files.
+BUILDER_MODULE(ForgePractice, m, t)
+{
+    std::string stem = t.name.substr(std::string_view("practice_").size());
+    for (char& c : stem)
+    {
+        c = c == '_' ? '-' : c;
+    }
+    m.sources.Add("samples/forge-practice/" + stem + ".cpp");
+    m.private_deps = {"SamplesShared", "imgui::Imgui"};
+    m.private_defines.push_back(DefineString("RNDR_PRACTICE_DIR", BUILDER_HERE("samples/forge-practice")));
 }
 
 // WebGPU's C API comes from emscripten's emdawnwebgpu port, as for WebWindowSample.
@@ -560,7 +573,7 @@ BUILDER_TARGET(modern_vulkan, t, c)
     if (c.platform.Is(Platform::Android))
     {
         t.kind = TargetKind::SharedLibrary;
-        t.android = {"dev.rndr.modernvulkan", "samples/android/modern-vulkan/src/main/AndroidManifest.xml", 1, "1.0"};
+        t.android = {"dev.rndr.modernvulkan", "samples/modern-vulkan/AndroidManifest.xml", 1, "1.0"};
     }
     t.enabled = c.GetBool("samples") && c.GetBool("forge");
 }
@@ -569,7 +582,7 @@ BUILDER_TARGET(android_video, t, c)
 {
     t.modules = {"AndroidVideoSample"};
     t.kind = TargetKind::SharedLibrary;
-    t.android = {"dev.rndr.androidvideo", "samples/android/android-video/src/main/AndroidManifest.xml", 1, "1.0"};
+    t.android = {"dev.rndr.androidvideo", "samples/android-video/AndroidManifest.xml", 1, "1.0"};
     t.enabled = c.GetBool("samples") && c.GetBool("forge") && c.platform.Is(Platform::Android);
 }
 
@@ -584,6 +597,36 @@ BUILDER_TARGET(audio_sample, t, c)
     t.modules = {"AudioSample"};
     t.enabled = c.GetBool("samples") && c.GetBool("audio");
 }
+
+// The Forge practice samples, exercises that are work in progress by design: off unless forge-practice asks for them,
+// and desktop only. A new file in samples/forge-practice needs a line here.
+#define RNDR_PRACTICE_SAMPLE(stem)                                                                                      \
+    BUILDER_TARGET(practice_##stem, t, c)                                                                               \
+    {                                                                                                                   \
+        t.modules = {"ForgePractice"};                                                                                  \
+        t.enabled = c.GetBool("samples") && c.GetBool("forge") && c.GetBool("forge-practice") &&                        \
+                    !c.platform.Is(Platform::Android) && !c.platform.Is(Platform::Web);                                 \
+    }
+
+RNDR_PRACTICE_SAMPLE(01_array_squarer)
+RNDR_PRACTICE_SAMPLE(02_histogram_scan)
+RNDR_PRACTICE_SAMPLE(03_mandelbrot)
+RNDR_PRACTICE_SAMPLE(04_triangle)
+RNDR_PRACTICE_SAMPLE(05_sprite_grid)
+RNDR_PRACTICE_SAMPLE(06_split_screen)
+RNDR_PRACTICE_SAMPLE(07_hdr_bloom)
+RNDR_PRACTICE_SAMPLE(08_msaa)
+RNDR_PRACTICE_SAMPLE(09_shadows)
+RNDR_PRACTICE_SAMPLE(10_stencil_outline)
+RNDR_PRACTICE_SAMPLE(11_deferred)
+RNDR_PRACTICE_SAMPLE(12_particles)
+RNDR_PRACTICE_SAMPLE(13_frustum_culling)
+RNDR_PRACTICE_SAMPLE(14_hiz_culling)
+RNDR_PRACTICE_SAMPLE(15_meshlets)
+RNDR_PRACTICE_SAMPLE(16_visibility_buffer)
+RNDR_PRACTICE_SAMPLE(s1_tessellated_terrain)
+RNDR_PRACTICE_SAMPLE(s2_normals_visualizer)
+RNDR_PRACTICE_SAMPLE(s3_half_kernel)
 
 // The web backend in a browser, which rndr_test cannot cover since html5.h does not run under Node:
 // test/web/run-web-platform-test.py runs the page in a headless browser.

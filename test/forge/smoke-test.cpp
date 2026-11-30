@@ -15513,8 +15513,8 @@ TEST_CASE("Forge shaders built from SPIR-V rather than from source", "[forge]")
 }
 
 /**
- * Android has no Slang, so its shaders are compiled on the host by slangc at build time (rndr_compile_shader in
- * cmake/shaders.cmake) and loaded as SPIR-V. That is the shader the desktop compiles from the same source only as
+ * Android has no Slang, so its shaders are compiled on the host by slangc at build time (CompileSpirv in
+ * rndr.rules.cpp) and loaded as SPIR-V. That is the shader the desktop compiles from the same source only as
  * long as slangc is given what ShaderCompiler sets on its session, and nothing else says it is: this compiles one
  * entry point both ways, slangc with the very option list the build uses, and wants the same bytes.
  *

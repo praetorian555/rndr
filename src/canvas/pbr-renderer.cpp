@@ -893,7 +893,7 @@ Opal::Expected<Rndr::Canvas::PbrModel, Rndr::ErrorCode> Rndr::Canvas::PbrRendere
     (void)file_path;
     (void)texture_desc;
     (void)flip_vertically;
-    RNDR_LOG_ERROR("Canvas: PbrRenderer::LoadModel requires Assimp support; rebuild with RNDR_ASSIMP=ON");
+    RNDR_LOG_ERROR("Canvas: PbrRenderer::LoadModel requires Assimp support; rebuild with -Dassimp=true");
     return Opal::Expected<PbrModel, ErrorCode>(ErrorCode::FeatureNotSupported);
 }
 

@@ -800,7 +800,7 @@ Rndr::ErrorCode CreateSession(Rndr::ShaderOutputFormat format, Slang::ComPtr<sla
     // their original name. GLSL has no such option - its entry point is always "main".
     //
     // The SPIR-V options here - this one, the spirv_1_5 profile and GENERATE_SPIRV_DIRECTLY below, and the
-    // row-major matrix layout - are repeated as slangc flags in RNDR_SLANGC_OPTIONS (cmake/shaders.cmake), which
+    // row-major matrix layout - are repeated as slangc flags in SlangcSpirvOptions (rndr.rules.cpp), which
     // compiles Android's shaders on the host. Change one list and the other has to follow; a [forge] case compares
     // the output. The layout is the session's default already and slangc's opposite, so it is spelled out here.
     slang::CompilerOptionEntry session_options[] = {

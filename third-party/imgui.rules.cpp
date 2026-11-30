@@ -1,6 +1,6 @@
 #include "builder/rules.hpp"
 
-// Dear ImGui 1.91.9b with the backends rndr uses, as rndr's CMake builds it: the core, the OpenGL 3
+// Dear ImGui 1.91.9b with the backends rndr uses: the core, the OpenGL 3
 // renderer and, on Windows, the Win32 platform backend.
 BUILDER_MODULE(Imgui, m, t)
 {

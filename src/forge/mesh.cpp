@@ -19,7 +19,7 @@ Rndr::ErrorCode Rndr::Forge::LoadMesh(const Opal::StringUtf8& file_path, Mesh& o
 #if !defined(RNDR_ASSIMP)
     (void)file_path;
     (void)out_mesh;
-    RNDR_LOG_ERROR("Forge: LoadMesh needs assimp; rebuild with RNDR_ASSIMP=ON");
+    RNDR_LOG_ERROR("Forge: LoadMesh needs assimp; rebuild with -Dassimp=true");
     return ErrorCode::FeatureNotSupported;
 #else
     constexpr u32 k_ai_process_flags = aiProcess_JoinIdenticalVertices | aiProcess_Triangulate | aiProcess_GenSmoothNormals |

@@ -393,10 +393,9 @@ on a device without the feature is refused.
 `samples/android-video` draws both kinds: a test card the CPU writes into a YUV buffer of its own
 (`AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420`, the picture `samples/video-frame` draws), and a clip pushed to the app's
 external files directory, decoded by `AMediaCodec` into an `AImageReader` and played in a loop; a tap switches between
-them. It is packaged by `samples/android/` beside `modern-vulkan`, debuggable with the validation layer:
+them. It builds as an APK beside `modern_vulkan`, debuggable with the validation layer:
 
-    cd samples/android
-    ./gradlew :android-video:installDebug '-Prndr.abis=x86_64'     # the emulator; arm64-v8a, the default, for a phone
+    builder run --platform=android --arch=x64 -Dforge=true -Dforge-validation=true android_video   # the emulator; --arch=arm64 for a phone
     adb push clip.mkv /sdcard/Android/data/dev.rndr.androidvideo/files/clip.mkv
     adb shell am start -n dev.rndr.androidvideo/dev.rndr.RndrActivity
 
@@ -593,7 +592,7 @@ that has it; a program would do it only for a driver that misbehaves with a feat
 ### Vulkan 1.3, or 1.1 and extensions
 
 Forge asks for Vulkan 1.3 and turns away a device that reports less. Configured with
-`-DRNDR_FORGE_VULKAN_1_1=ON`, it takes a 1.1 device too, and takes what it relies on from 1.2 and 1.3 from the
+`-Dforge-vulkan-1-1=true`, it takes a 1.1 device too, and takes what it relies on from 1.2 and 1.3 from the
 extensions those releases promoted: `VK_KHR_spirv_1_4` (with `VK_KHR_shader_float_controls`) always,
 `VK_KHR_timeline_semaphore` when the device has it (below), `VK_KHR_dynamic_rendering` (with the `VK_KHR_depth_stencil_resolve` and `VK_KHR_create_renderpass2` it needs)
 or else render passes, `VK_KHR_synchronization2` or else the commands it replaced (both below),
@@ -751,18 +750,13 @@ everything else, and `Shader::FromSourceInMemory` passes on what it reported ins
 ### Nothing throws, and the build says so
 
 "Nothing throws" is a claim about the whole program rather than about Forge's own code, because Forge calls
-Opal underneath and Opal's own rule lands on the same wall this one does: anything that can report does, and a
-constructor, which cannot, has only a throw left. A sized `Opal::DynamicArray` or a `StringUtf8` that outgrows
-its inline buffer therefore had one failure - running out of memory - that no `ErrorCode` described.
+Opal underneath. Opal keeps the same rule: no constructor allocates, so a container is filled through `Create`,
+`Append` or `Assign`, and running out of memory comes back as `ErrorCode::OutOfMemory` like any other failure.
+A broken contract, such as `GetValue` on an `Expected` that holds an error, goes to Opal's contract violation
+handler, which prints and ends the program rather than unwinding.
 
-Opal is configured here with `OPAL_EXCEPTIONS=OFF` (in `cmake/dependencies.cmake`), which replaces that throw
-with its contract violation handler: the failure prints and ends the program rather than unwinding. So there
-is no exception to catch anywhere in Rndr, `try` and `catch` do not appear in the library, and on MSVC the
-build carries `/EHs-c-` and `_HAS_EXCEPTIONS=0` through Opal's `PUBLIC` interface. An application that wants
-to unwind out of memory exhaustion instead wants that option back on.
-
-What this costs is that out of memory is fatal rather than reportable. It was never reportable here - the
-throw had no catch in Rndr either - so what changed is where it stops, not whether it does.
+So there is no exception to catch anywhere in Rndr, and `try` and `catch` do not appear in the library. builder
+builds without exceptions unless `--exceptions` is given.
 
 ### Expected outcomes are values, not errors
 
@@ -1066,7 +1060,7 @@ underneath it. There is a comment saying so where the paths would go.
 
 ## Debugging
 
-Build with `-DRNDR_FORGE_VALIDATION=ON` and the validation layer is enabled whenever it is installed, with its handle
+Build with `-Dforge-validation=true` and the validation layer is enabled whenever it is installed, with its handle
 wrapping off (see [Video decode](#video-decode) for why). Its messages are logged, and the context also keeps them:
 
 ```cpp

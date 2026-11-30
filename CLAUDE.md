@@ -1,16 +1,17 @@
 # rndr
 
 Two rendering APIs live side by side: **Canvas** (OpenGL 4.5, high level, on by default) and **Forge**
-(Vulkan, low level, `RNDR_FORGE=OFF` by default). Current work is on Forge.
+(Vulkan, low level, off by default: `-Dforge=true`). Current work is on Forge.
 
-`Opal::` is first-party — [praetorian555/opal](https://github.com/praetorian555/opal), fetched by CPM at
-configure time. It is not a third-party dependency, and it is not edited from this repo.
+`Opal::` is first-party — [praetorian555/opal](https://github.com/praetorian555/opal), pinned by tag and
+sha256 in `builder.json`. It is not a third-party dependency, and it is not edited from this repo.
 
 Read its source locally rather than on GitHub, which serves whatever `main` is today and not the commit
-this build is pinned to. CPM unpacks it under a hash-named directory that changes with the pin, so ask the
-generated cache where it went:
+this build is pinned to. builder unpacks it into its package cache under the pin's sha256, so the directory
+changes with the pin:
 
-    grep OPAL_SOURCE_DIR build/msvc-debug/CMakeCache.txt
+    %LOCALAPPDATA%\builder\packages\<sha256>\opal-opal-<version>    # Windows
+    ~/.cache/builder/packages/<sha256>/opal-opal-<version>          # Linux, WSL
 
 Worth doing before relying on any `Opal::` behaviour that is not obvious from the call site — whether a
 container's size constructor value-initializes, whether a move steals the buffer, what `GetData()` returns.
@@ -35,31 +36,35 @@ Guessing at those produces code that compiles and is wrong.
 
 ## Building here
 
-There is no `CMakePresets.json`. Build directories in use: `build/msvc-debug`, `build/msvc-release`,
-`build/msvc-test`.
+rndr builds with builder, the engine's own build system, from `builder.json` (options and pinned
+dependencies) and `*.rules.cpp` files: `rndr.rules.cpp` for rndr itself, and `third-party/` for the
+dependencies that ship no rules of their own. Options are given with `-D`; `builder options` lists them.
 
-Forge is off by default, so a stock configure compiles none of `src/forge/` and Forge changes appear to
+Forge is off by default, so a stock build compiles none of `src/forge/` and Forge changes appear to
 build cleanly while being skipped entirely:
 
-    cmake -S . -B build/msvc-debug -DRNDR_FORGE=ON -DRNDR_ASSIMP=ON -DRNDR_FORGE_VALIDATION=ON
-    cmake --build build/msvc-debug --config Debug --target rndr-test
+    builder build --build-dir=build/builder -Dforge=true -Dforge-validation=true
+    build/builder/windows-debug/bin/rndr_test.exe
 
-Always configure with `RNDR_ASSIMP=ON` and `RNDR_FORGE_VALIDATION=ON`. Without assimp the Forge sample dies
-at mesh loading; without the validation layer a run proves nothing about correctness.
+Always build with `forge-validation`. Without the validation layer a run proves nothing about correctness.
+assimp is on by default; without it the Forge sample dies at mesh loading.
 
-`RNDR_FORGE_VULKAN_1_1=ON` builds Forge on Vulkan 1.1 and the extensions 1.2 and 1.3 promoted, for MoltenVK -
-see the Vulkan 1.1 section of [docs/forge.md](docs/forge.md). It lives in its own directory, `build/msvc-vk11`,
-configured as above plus the flag. A change to device creation, the commands Forge calls or the shader compiler
-is only checked once the `[forge]` suite passes in both.
+`-Dforge-vulkan-1-1=true` builds Forge on Vulkan 1.1 and the extensions 1.2 and 1.3 promoted, for MoltenVK -
+see the Vulkan 1.1 section of [docs/forge.md](docs/forge.md). It lives in its own directory, `build/builder-vk11`.
+A change to device creation, the commands Forge calls or the shader compiler is only checked once the `[forge]`
+suite passes in both.
 
-`RNDR_HARDENING` defaults to ON and instruments the build with AddressSanitizer. CI configures with it
-OFF, and hardened builds refuse to install.
+`--sanitize=address` instruments the build with AddressSanitizer. It is off by default; run with it after
+touching lifetimes or raw memory, since a plain run passes over reads past the end of a buffer.
 
-Android is a cross build with the NDK's toolchain file (`build/android-debug`) and, for the sample APK, a
-Gradle project in `samples/android`. There is no Slang on the device, so `RNDR_SHADER_COMPILER` is off there
-and shaders are compiled on the host at build time. The configure line, the Gradle invocation and what is and
-is not checked yet are in [docs/android-plan.md](docs/android-plan.md); adb, logcat, stack traces and the rest of
-running it on a phone are in [docs/android-debugging.md](docs/android-debugging.md).
+Linux builds in WSL with builder's Linux release, into `build/builder-linux`, with `--toolchain=gcc` or
+`--toolchain=clang`. Point `VK_LAYER_PATH` and `LD_LIBRARY_PATH` at a Vulkan SDK there: the validation layer apt
+ships is too old and fails Forge cases.
+
+Android cross builds with `--platform=android`. There is no Slang on the device, so shaders are compiled to
+SPIR-V on the host by slangc steps and packaged as assets. `rndr_test` is off there by default and needs
+`--exceptions -Dtests=true`. adb, logcat, stack traces and the rest of running it on a phone are in
+[docs/android-debugging.md](docs/android-debugging.md).
 
 The emulator always runs from F:, never C: - launch it with `ANDROID_AVD_HOME='F:\Android\avd'` as in
 [docs/android-debugging.md](docs/android-debugging.md#the-emulator). It wants 12 GB free where the AVD lives
@@ -67,28 +72,19 @@ and C: does not have it. When done with it, shut it down (`adb -e emu kill`) and
 `emulator` or `qemu-system-*` process left in `Get-Process` - before moving on. The kill leaves
 `emulator -kill <pid> -sleep 20` watchdogs behind for up to 20 seconds; wait them out and check again.
 
-rndr also builds with builder, the engine's own build system, from
-`builder.json` (options and pinned dependencies) and `*.rules.cpp` files: `rndr.rules.cpp` for rndr itself, and
-`third-party/` for the dependencies that ship no rules of their own. The CMake options are project options,
-given with `-D`; `RNDR_HARDENING` is `--sanitize=address`. Targets are named as in CMake with `_` for `-`.
-
-    builder build --build-dir=build/builder -Dforge=true -Dforge-validation=true
-    build/builder/windows-debug/bin/rndr_test.exe
-
-The Android samples build as APKs, `modern_vulkan` and `android_video`, their shaders compiled to SPIR-V on the host
-by slangc steps and packaged as assets, and run on a device or the emulator with `builder run`:
+The Android samples build as APKs, `modern_vulkan` and `android_video`, each with its manifest beside its source,
+and run on a device or the emulator with `builder run`:
 
     builder run --platform=android --arch=x64 -Dforge=true -Dforge-validation=true modern_vulkan
 
-A file, option or dependency added to the CMake build goes into the rules too, until CMake is retired. The Forge
-practice samples are CMake-only for now. The other way round, the shader bake is builder-only: `rndr_bake`,
-the `BakeTest` cases in `rndr_test`, and `web_bake_test`.
+The Forge practice samples are off unless `-Dforge-practice=true`, one program per file in `samples/forge-practice`,
+named `practice_` and the file's stem with `_` for `-`. A new file there needs its line in `rndr.rules.cpp`.
 
 ## Tests
 
-Catch2, single `rndr-test` binary, run a subset by tag:
+Catch2, single `rndr_test` binary, run a subset by tag:
 
-    ./build/msvc-debug/Debug/rndr-test.exe "[input]"
+    ./build/builder/windows-debug/bin/rndr_test.exe "[input]"
 
 Tags in use: `[input]` `[window]` `[canvas]` `[mesh]` `[bitmap]` `[fps]` `[init]` `[forge]` `[forge-window]` `[audio]`
 `[audio-device]` `[shader-compiler]` `[shader-bake]`. `[shader-compiler]` is `ShaderCompiler` alone and `[shader-bake]` the
@@ -143,7 +139,7 @@ back blank. Use the Release build, since the Debug one takes over a minute to lo
 
 `type(Scope): Sentence-case subject`, imperative, no trailing period — e.g.
 `fix(Forge): Return descriptor sets to their pool`. Scopes are subsystems: `Forge`, `Canvas`, `Window`,
-`CMake`. A change to the tests alone is `test(Forge): Cover the bitmap upload path`; one that fixes what the
+`builder`. A change to the tests alone is `test(Forge): Cover the bitmap upload path`; one that fixes what the
 test found is `fix(Forge): ...` in its own commit.
 
 Keep the body terse: a few lines on what changed and why, not a prose retelling of the diff. Do not cite

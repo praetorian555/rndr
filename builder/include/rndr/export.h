@@ -1,5 +1,4 @@
-/* rndr/export.h for builder's build of rndr, which is static: what CMake's generate_export_header writes
-   with RNDR_STATIC_DEFINE set. The CMake build generates its own into its build tree. */
+/* rndr/export.h: rndr is a static library, so the export macros expand to nothing. */
 #ifndef RNDR_EXPORT_H
 #define RNDR_EXPORT_H
 

@@ -12,104 +12,40 @@ Core features:
 * __Audio__ WAV and OGG clips and streams fed while they play, a software mixer with volume, pan, pitch, looping and volume buses, played through WASAPI on Windows and AAudio on Android.
 * __Window Management__ Native window creation and event handling.
 
-## Setup ##
+## Building ##
 
-To generate a build system go to the root of a project and use:
+rndr builds with [builder](https://github.com/praetorian555/builder) from `builder.json`, which pins every
+dependency, and `rndr.rules.cpp`. Dependencies are downloaded once into builder's package cache.
 
-	cmake -S <path_to_lib_root> -B <path_to_build_dir>
+	builder build --build-dir=build/builder -Dforge=true -Dforge-validation=true
+	builder test --build-dir=build/builder -Dforge=true -Dforge-validation=true
 
-To build project using the cmake from command line:
+`builder targets` lists what can be built, `builder options` the options and their values, and
+`--platform=web` or `--platform=android` cross builds. `--sanitize=address` instruments the build with
+AddressSanitizer. Runtime libraries rndr needs, such as Slang's, are copied next to the programs that use them.
 
-	cmake --build <path_to_build_dir> --config <config_name>
-
-Dependencies are fetched at configure time by [CPM](https://github.com/cpm-cmake/CPM.cmake). By default each
-dependency is downloaded into the build directory, so every build directory re-downloads them. Set
-_CPM_SOURCE_CACHE_ to a shared folder to download each dependency only once and reuse it across build
-directories:
-
-	cmake -S <path_to_lib_root> -B <path_to_build_dir> -DCPM_SOURCE_CACHE=<path_to_cache>
-
-Alternatively, set the _CPM_SOURCE_CACHE_ environment variable.
-
-If you installed the _clang-format_ tool you will have access to _clang-format_ and target. It can be run either by
-building it in IDE or with following directive in command-line:
-
-	cmake --build <build_dir> --target clang-format
-
-The _clang-format_ target will apply formatting to all files under apps, include and src folders. To see the rules
-applied take a look at _.clang-format_ file at the project's root.
-
-Project also has _.clang-tidy_ file to be used with _clang-tidy_ tool in your favourite IDE.
+The project has _.clang-format_ and _.clang-tidy_ files at its root for the tools of the same name.
 
 ## Build Configuration ##
 
-The library currently offers following options for compile-time configuration:
+Options are given to builder with `-D<name>=<true|false>`:
 
-* __RNDR_CANVAS__ Enable the Canvas API, a simplified graphics API. Default is ON.
-* __RNDR_FORGE__ Enable the Forge API, a more advanced and powerful rendering API. Default is OFF.
-* __RNDR_SHARED_LIBS__ Build as a shared library. Default is OFF.
-* __RNDR_HARDENING__ Enable hardened mode. Default is ON.
-* __RNDR_BUILD_TESTS__ Build tests. Default is ON.
-* __RNDR_BUILD_SAMPLES__ Build sample executables. Default is ON.
-* __RNDR_ASSIMP__ Pull in the Assimp dependency and enable mesh/model loading (`Forge::LoadMesh`,
-  `Canvas::PbrRenderer::LoadModel`). When OFF, Assimp is not fetched and those functions throw if
-  called. Default is ON.
-* __RNDR_KTX__ Pull in the KTX-Software dependency and enable loading of KTX textures. When OFF, KTX
-  is not fetched and `.ktx`/`.ktx2` files are not supported (other formats still load via stb_image).
-  Default is ON.
-* __RNDR_AUDIO__ Enable the audio system: `AudioClip`, `AudioSystem` and the WASAPI or AAudio device, plus
-  the vendored stb_vorbis decoder. No extra dependency to fetch. Default is ON; forced OFF on Linux, which has no
-  device yet.
-
-## Runtime dependencies ##
-
-On Windows, rndr links against runtime libraries that must sit next to any executable that links it —
-Slang (`slang.dll`, `slang-glslang.dll`, ...) and, for hardened builds, the AddressSanitizer runtime.
-For every executable target that links `rndr`, call `rndr_deploy_runtime()` so these DLLs are copied
-next to it after the build:
-
-	add_executable(my-app main.cpp)
-	target_link_libraries(my-app PRIVATE rndr)
-	rndr_deploy_runtime(my-app)
-
-This applies both to rndr's own samples/tests and to downstream projects consuming rndr via CPM or
-`add_subdirectory`. The same `rndr_deploy_runtime()` helper is also provided to `find_package(rndr)`
-consumers of an installed package (see below), and the Slang runtime DLLs are placed in the `bin`
-directory by `cmake --install`, so installed executables are self-contained as well.
-
-## Install ##
-
-To install the library, its public headers, runtime DLLs and CMake package files into a prefix:
-
-	cmake --install <path_to_build_dir> --config <config_name> --prefix <install_dir>
-
-This installs a relocatable, `find_package`-able CMake package:
-
-* `rndr` and the bundled dependencies it links (opal, imgui, assimp, ktx) into `lib`,
-* its public headers into `include`,
-* the Slang runtime DLLs into `bin` and the Slang import library into `lib`,
-* and `rndrConfig.cmake` / `rndrConfigVersion.cmake` into `lib/cmake/rndr`.
-
-The bundled dependencies are installed alongside rndr (each via its own export) and pulled in
-automatically — there is no need to install or locate them separately.
-
-### Consuming an installed rndr ###
-
-Point CMake at the install prefix (`-DCMAKE_PREFIX_PATH=<install_dir>` or `CMAKE_PREFIX_PATH`) and:
-
-	find_package(rndr REQUIRED)
-
-	add_executable(my-app main.cpp)
-	target_link_libraries(my-app PRIVATE rndr::rndr)
-	rndr_deploy_runtime(my-app)   # copies the Slang runtime DLLs next to my-app
-
-`find_package(rndr)` resolves the bundled dependencies (opal/assimp/ktx via `find_dependency`, Slang
-as a re-imported prebuilt target) from the same prefix, so linking `rndr::rndr` is all a consumer
-needs.
-
-Hardened builds cannot be installed. A build configured with __RNDR_HARDENING=ON__ (the default) is
-AddressSanitizer-instrumented and is not meant to be distributed, so `cmake --install` fails with an
-error. Reconfigure with `-DRNDR_HARDENING=OFF` before installing.
+* __canvas__ The Canvas API, OpenGL 4.5 through WGL on Windows and WebGPU on the web. On by default there.
+* __forge__ The Forge API, a lower level API on Vulkan. Default is off.
+* __forge-validation__ The Vulkan validation layer in Forge. Needs the Vulkan SDK at run time on the desktop,
+  and is packaged into the APK on Android. Default is off.
+* __forge-vulkan-1-1__ Forge on Vulkan 1.1 and the extensions 1.2 and 1.3 promoted, for MoltenVK and older
+  drivers. Default is off.
+* __assimp__ Mesh and model loading through Assimp (`Forge::LoadMesh`, `Canvas::PbrRenderer::LoadModel`).
+  Default is on, except on the web.
+* __ktx__ KTX texture loading through KTX-Software; other formats still load through stb_image. Default is on,
+  except on the web.
+* __audio__ The audio system: `AudioClip`, `AudioSystem` and the WASAPI or AAudio device. On by default on
+  Windows and Android, the platforms that have a device.
+* __tests__ The `rndr_test` program. Default is on, except on the web and Android.
+* __samples__ The sample programs. Default is on.
+* __forge-practice__ The Forge practice samples in `samples/forge-practice`, one program per exercise.
+  Default is off.
 
 ## Documentation ##
 

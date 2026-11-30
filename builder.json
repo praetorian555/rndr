@@ -11,7 +11,8 @@
         "ktx": {"type": "bool", "default": {"web": false, "*": true}, "description": "KTX texture loading through KTX-Software"},
         "audio": {"type": "bool", "default": {"windows": true, "android": true, "*": false}, "description": "Clips, streams, a software mixer and a WASAPI or AAudio device"},
         "tests": {"type": "bool", "default": {"web": false, "android": false, "*": true}, "description": "The rndr_test executable; not on Android, where an Application needs a NativeActivity's android_app"},
-        "samples": {"type": "bool", "default": true, "description": "The sample executables"}
+        "samples": {"type": "bool", "default": true, "description": "The sample executables"},
+        "forge-practice": {"type": "bool", "default": false, "description": "The Forge practice samples in samples/forge-practice, one program per exercise; desktop only"}
     },
     "dependencies": {
         "opal": {

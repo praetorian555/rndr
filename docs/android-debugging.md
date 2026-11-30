@@ -23,8 +23,7 @@ export JAVA_HOME='F:\Program Files\Java\jdk-21.0.12.1' ANDROID_HOME='F:\Android\
 export PATH="/f/Android/Sdk/platform-tools:$PATH"
 ```
 
-In PowerShell the wrapper is `.\gradlew.bat`; in Git Bash it is `./gradlew`, since Bash eats the backslash in
-`.\gradlew.bat`. PowerShell also splits an unquoted `-Pa.b=c` at the dot, so quote Gradle properties.
+builder also needs `ANDROID_NDK_HOME`, the NDK it builds with: `F:\Android\Sdk\ndk\30.0.16248370` here.
 
 ## The phone
 
@@ -57,15 +56,14 @@ adb -e shell getprop sys.boot_completed          # 1 once it has booted
 ```
 
 It needs its own APK: the image is x86_64, and the ARM translation it offers arm64 apps crashes in
-`vkCreateInstance`. The ABIs are a Gradle property, `arm64-v8a` alone by default:
+`vkCreateInstance`. Build it with `--arch=x64`; a phone takes `--arch=arm64`:
 
 ```powershell
-.\gradlew.bat installDebug '-Prndr.abis=x86_64'            # the emulator
-.\gradlew.bat installDebug '-Prndr.abis=arm64-v8a,x86_64'  # both, one APK
+builder run --platform=android --arch=x64 -Dforge=true -Dforge-validation=true modern_vulkan
 ```
 
-With a phone and the emulator attached at once, `adb -d` picks the phone and `adb -e` the emulator; Gradle's
-`installDebug` installs on every device whose ABI the APK carries.
+With a phone and the emulator attached at once, `adb -d` picks the phone and `adb -e` the emulator; `builder run`
+takes the device's serial with `--device`.
 
 What differs from a phone:
 
@@ -88,8 +86,7 @@ avdmanager create avd -n rndr-api36 -k "system-images;android-36;google_apis;x86
 ## Build, install, run
 
 ```powershell
-cd samples/android
-.\gradlew.bat installDebug                  # build rndr + the sample for arm64, compile shaders, install
+builder run --platform=android --arch=arm64 -Dforge=true -Dforge-validation=true modern_vulkan   # build, install, start
 adb shell am start -n dev.rndr.modernvulkan/dev.rndr.RndrActivity
 adb shell am force-stop dev.rndr.modernvulkan
 adb shell pidof dev.rndr.modernvulkan       # prints nothing once it is gone
@@ -97,7 +94,7 @@ adb shell pidof dev.rndr.modernvulkan       # prints nothing once it is gone
 
 | What | Command |
 |---|---|
-| Build without installing | `.\gradlew.bat assembleDebug`, APK at `modern-vulkan/build/outputs/apk/debug/modern-vulkan-debug.apk` |
+| Build without installing | `builder build --platform=android --arch=arm64 --build-dir=build/builder -Dforge=true -Dforge-validation=true modern_vulkan`, APK at `build/builder/android-arm64-debug/bin/modern_vulkan.apk` |
 | Install an APK by hand | `adb install -r <apk>` |
 | Uninstall | `adb uninstall dev.rndr.modernvulkan` |
 | Wipe the app's data | `adb shell pm clear dev.rndr.modernvulkan` |
@@ -145,17 +142,17 @@ What to look for:
 
 ## Crashes and stack traces
 
-The backtrace in `logcat -b crash` names `libmodern-vulkan.so` and an offset. The symbols are in the unstripped
+The backtrace in `logcat -b crash` names `libmodern_vulkan.so` and an offset. The symbols are in the unstripped
 library the build keeps:
 
 ```
-samples/android/modern-vulkan/build/intermediates/cxx/Debug/<hash>/obj/arm64-v8a/libmodern-vulkan.so
+build/builder/android-arm64-debug/bin/libmodern_vulkan.so
 ```
 
 Either feed the whole log through `ndk-stack`:
 
 ```bash
-adb logcat -d -b crash | /f/Android/Sdk/ndk/30.0.16248370/ndk-stack.cmd -sym samples/android/modern-vulkan/build/intermediates/cxx/Debug/<hash>/obj/arm64-v8a
+adb logcat -d -b crash | /f/Android/Sdk/ndk/30.0.16248370/ndk-stack.cmd -sym build/builder/android-arm64-debug/bin
 ```
 
 or resolve single frames:

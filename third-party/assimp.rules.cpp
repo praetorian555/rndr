@@ -1,6 +1,6 @@
 #include "builder/rules.hpp"
 
-// assimp 6.0.2 as rndr's CMake configures it: static, import only, the OBJ and glTF importers, its
+// assimp 6.0.2 as rndr uses it: static, import only, the OBJ and glTF importers, its
 // bundled zlib. The paths are relative to the release archive's root; the headers assimp's CMake
 // generates at configure time sit next to this file, in assimp/.
 

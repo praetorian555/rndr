@@ -248,11 +248,11 @@ The stream cases write frames that carry their own index, so the output says whi
 it and checks timing, a stream fed from a second thread included. It skips on a machine with no output
 device, which from the outside looks like a pass; set `RNDR_TEST_REQUIRE_AUDIO=1` to make that a failure.
 
-    ./build/msvc-debug/Debug/rndr-test.exe "[audio]"
-    RNDR_TEST_REQUIRE_AUDIO=1 ./build/msvc-debug/Debug/rndr-test.exe "[audio-device]"
+    ./build/builder/windows-debug/bin/rndr_test.exe "[audio]"
+    RNDR_TEST_REQUIRE_AUDIO=1 ./build/builder/windows-debug/bin/rndr_test.exe "[audio-device]"
 
-On Android the same cases run from `adb shell` in the `rndr-test` executable the NDK build makes (see
-[android-plan.md](android-plan.md)); the decoder cases need the OGG fixture pushed with it, so a run without it filters
+On Android the same cases run from `adb shell` in the `rndr_test` executable an Android build makes with
+`--exceptions -Dtests=true`; the decoder cases need the OGG fixture pushed with it, so a run without it filters
 to `"[audio-device],Mixer*"`.
 
 `audio-sample` is a window that makes noises: Space for a panned blip, O for the OGG fixture, M for a looping chord
