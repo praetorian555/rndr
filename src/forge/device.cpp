@@ -553,18 +553,18 @@ Opal::DynamicArray<const char*> CollectDeviceExtensions(const Forge::PhysicalDev
         // Taken when the device has it; without it a timeline semaphore is refused (Device::HasTimelineSemaphores).
         if (physical_device.IsExtensionSupported(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME))
         {
-            extensions.PushBack(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME));
         }
         // Taken when the device has it; without it the commands it replaced are recorded instead
         // (Device::HasSynchronization2).
         if (physical_device.IsExtensionSupported(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME))
         {
-            extensions.PushBack(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME));
         }
         // Shaders are SPIR-V 1.4 in this build (k_spirv_profile), which 1.2 made core and 1.1 has through this extension,
         // built on the float controls one.
-        extensions.PushBack(VK_KHR_SPIRV_1_4_EXTENSION_NAME);
-        extensions.PushBack(VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME);
+        RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_SPIRV_1_4_EXTENSION_NAME));
+        RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME));
         // Dynamic rendering when the device has it. One without records its passes as render passes instead
         // (Device::UsesRenderPasses), made with VK_KHR_create_renderpass2 and resolving depth and stencil through
         // VK_KHR_depth_stencil_resolve when it has that - without it the device reports no depth stencil resolve modes, and
@@ -578,15 +578,15 @@ Opal::DynamicArray<const char*> CollectDeviceExtensions(const Forge::PhysicalDev
         {
             for (const char* name : k_dynamic_rendering_extensions)
             {
-                extensions.PushBack(name);
+                RNDR_LOG_IF_FAILED(extensions.PushBack(name));
             }
         }
         else
         {
-            extensions.PushBack(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME));
             if (physical_device.IsExtensionSupported(VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME))
             {
-                extensions.PushBack(VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
+                RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME));
             }
         }
         // 1.3 lets a shader read or write a storage image without naming its format, which is what Slang emits for a
@@ -594,49 +594,49 @@ Opal::DynamicArray<const char*> CollectDeviceExtensions(const Forge::PhysicalDev
         // since only such a shader needs it.
         if (physical_device.IsExtensionSupported(VK_KHR_FORMAT_FEATURE_FLAGS_2_EXTENSION_NAME))
         {
-            extensions.PushBack(VK_KHR_FORMAT_FEATURE_FLAGS_2_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_FORMAT_FEATURE_FLAGS_2_EXTENSION_NAME));
         }
         if (features.runtime_descriptor_array || features.variable_descriptor_count ||
             features.partially_bound_descriptors || features.update_after_bind_descriptors ||
             features.update_unused_while_pending_descriptors || features.non_uniform_descriptor_indexing)
         {
-            extensions.PushBack(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME));
         }
         if (features.buffer_device_address)
         {
-            extensions.PushBack(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME));
         }
         if (features.scalar_block_layout)
         {
-            extensions.PushBack(VK_EXT_SCALAR_BLOCK_LAYOUT_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_EXT_SCALAR_BLOCK_LAYOUT_EXTENSION_NAME));
         }
         if (features.host_query_reset)
         {
-            extensions.PushBack(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME));
         }
         if (features.sampler_mirror_clamp_to_edge)
         {
-            extensions.PushBack(VK_KHR_SAMPLER_MIRROR_CLAMP_TO_EDGE_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_SAMPLER_MIRROR_CLAMP_TO_EDGE_EXTENSION_NAME));
         }
         if (features.sampler_filter_minmax)
         {
-            extensions.PushBack(VK_EXT_SAMPLER_FILTER_MINMAX_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_EXT_SAMPLER_FILTER_MINMAX_EXTENSION_NAME));
         }
         if (features.draw_indirect_count)
         {
-            extensions.PushBack(VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME));
         }
         if (features.shader_int8 || features.shader_float16)
         {
-            extensions.PushBack(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME));
         }
         if (features.shader_buffer_int64_atomics || features.shader_shared_int64_atomics)
         {
-            extensions.PushBack(VK_KHR_SHADER_ATOMIC_INT64_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_SHADER_ATOMIC_INT64_EXTENSION_NAME));
         }
         if (features.maintenance4)
         {
-            extensions.PushBack(VK_KHR_MAINTENANCE_4_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_MAINTENANCE_4_EXTENSION_NAME));
         }
     }
 #endif

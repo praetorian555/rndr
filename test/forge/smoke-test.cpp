@@ -1028,9 +1028,9 @@ TEST_CASE("Forge uses a device at the lower of its version and the instance's", 
         Opal::DynamicArray<Forge::PhysicalDevice> physical_devices = ForgeTest::Unwrap(context.EnumeratePhysicalDevices());
 #if defined(RNDR_FORGE_VULKAN_1_1)
         REQUIRE(context.GetApiVersion() == VK_API_VERSION_1_1);
-        REQUIRE(physical_devices[0].GetApiVersion() == VK_API_VERSION_1_1);
+        REQUIRE(physical_devices[0]->GetApiVersion() == VK_API_VERSION_1_1);
         // Below 1.3, so on the extension path: SPIR-V 1.4 comes from its extension, whatever the device reports.
-        Forge::Device device = ForgeTest::Unwrap(Forge::Device::Create(std::move(physical_devices[0]), context, MakeHeadlessDeviceDesc()));
+        Forge::Device device = ForgeTest::Unwrap(Forge::Device::Create(std::move(*physical_devices[0]), context, MakeHeadlessDeviceDesc()));
         REQUIRE(device.IsExtensionEnabled(VK_KHR_SPIRV_1_4_EXTENSION_NAME));
         REQUIRE_NO_VALIDATION_ERROR_IN(context);
 #else
