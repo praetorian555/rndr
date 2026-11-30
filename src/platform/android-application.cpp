@@ -25,6 +25,7 @@
 
 #include "android_native_app_glue.h"
 
+#include "opal/container/string-format.h"
 #include "opal/file-system.h"
 #include "opal/math-base.h"
 
@@ -125,10 +126,11 @@ void JNICALL NativeCommitText(JNIEnv* env, jclass /*activity_class*/, jstring te
     {
         return;
     }
-    const Opal::StringWide wide_text(reinterpret_cast<const Rndr::char16*>(characters), static_cast<Opal::StringWide::size_type>(length));
-    env->ReleaseStringChars(text, characters);
+    const Opal::StringViewWide wide_text(reinterpret_cast<const Rndr::char16*>(characters), static_cast<Rndr::u64>(length));
     Opal::StringUtf32 code_points;
-    if (Opal::Transcode(wide_text, code_points) != Opal::ErrorCode::Success)
+    const Opal::ErrorCode transcoded = Opal::Transcode(wide_text, code_points);
+    env->ReleaseStringChars(text, characters);
+    if (transcoded != Opal::ErrorCode::Success)
     {
         RNDR_LOG_ERROR("The on-screen keyboard committed text that is not valid UTF-16");
         return;
@@ -222,7 +224,7 @@ Rndr::AndroidApplication::AndroidApplication(SystemMessageHandler* message_handl
     m_logcat_sink = Opal::MakeShared<Opal::LogSink, LogcatSink>(Opal::GetDefaultAllocator());
     if (m_logcat_sink.IsValid())
     {
-        Opal::GetLogger().AddSink(m_logcat_sink);
+        RNDR_LOG_IF_FAILED(Opal::GetLogger().AddSink(m_logcat_sink));
     }
 
     m_app->userData = this;
@@ -259,7 +261,7 @@ Rndr::AndroidApplication::~AndroidApplication()
     {
         auto it = m_generic_windows.begin();
         Opal::ScopePtr<GenericWindow> window = std::move(*it);
-        m_generic_windows.Erase(it);
+        (void)m_generic_windows.Erase(it);
     }
 
     // android_main must not return before the glue asks it to. The activity's own thread hands every window and
@@ -917,7 +919,7 @@ void Rndr::AndroidApplication::QueueCommittedText(const Opal::StringUtf32& text)
         const uchar32 reported = ToReportedCharacter(character);
         if (reported != 0)
         {
-            g_android_app->m_pending_characters.PushBack(reported);
+            RNDR_LOG_IF_FAILED(g_android_app->m_pending_characters.PushBack(reported));
         }
     }
     ALooper_wake(g_android_app->m_app->looper);
@@ -943,7 +945,7 @@ void Rndr::AndroidApplication::QueueLocationFix(const LocationFix& fix)
     {
         return;
     }
-    g_android_app->m_pending_location_fixes.PushBack(fix);
+    RNDR_LOG_IF_FAILED(g_android_app->m_pending_location_fixes.PushBack(fix));
     ALooper_wake(g_android_app->m_app->looper);
 }
 
@@ -1271,15 +1273,17 @@ Rndr::ErrorCode Rndr::AndroidApplication::ExtractAssets(const char* asset_direct
     for (const char* name = AAssetDir_getNextFileName(directory); name != nullptr; name = AAssetDir_getNextFileName(directory))
     {
         ++file_count;
-        Opal::StringUtf8 asset_path(asset_directory);
-        if (!asset_path.IsEmpty())
+        Opal::StringUtf8 asset_path;
+        Opal::StringUtf8 file_path;
+        const Opal::ErrorCode asset_path_status = asset_directory[0] != '\0' ? Opal::AppendFormat(asset_path, "{}/{}", asset_directory, name)
+                                                                            : Opal::AppendFormat(asset_path, "{}", name);
+        if (asset_path_status != Opal::ErrorCode::Success ||
+            Opal::AppendFormat(file_path, "{}/{}", destination, name) != Opal::ErrorCode::Success)
         {
-            asset_path += "/";
+            RNDR_LOG_ERROR("Out of memory building the path of the asset {}", name);
+            status = ErrorCode::OutOfMemory;
+            continue;
         }
-        asset_path += name;
-        Opal::StringUtf8 file_path = destination.Clone();
-        file_path += "/";
-        file_path += name;
 
         AAsset* asset = AAssetManager_open(manager, asset_path.GetData(), AASSET_MODE_STREAMING);
         if (asset == nullptr)
@@ -1295,7 +1299,15 @@ Rndr::ErrorCode Rndr::AndroidApplication::ExtractAssets(const char* asset_direct
             AAsset_close(asset);
             continue;
         }
-        Opal::DynamicArray<u8> content(size);
+        Opal::Expected<Opal::DynamicArray<u8>, Opal::ErrorCode> created = Opal::DynamicArray<u8>::Create(static_cast<u64>(size));
+        if (!created.HasValue())
+        {
+            AAsset_close(asset);
+            RNDR_LOG_ERROR("Out of memory reading the asset {}", asset_path.GetData());
+            status = ErrorCode::OutOfMemory;
+            continue;
+        }
+        Opal::DynamicArray<u8> content = std::move(created.GetValue());
         i64 read_total = 0;
         while (read_total < size)
         {
@@ -1853,12 +1865,13 @@ Opal::Expected<Opal::StringUtf8, Rndr::ErrorCode> Rndr::AndroidApplication::GetC
         (void)jni.Threw("copying the clip's text out");
         return Result(ErrorCode::OutOfMemory);
     }
-    const Opal::StringWide wide_text(reinterpret_cast<const char16*>(characters), static_cast<Opal::StringWide::size_type>(length));
+    const Opal::StringViewWide wide_text(reinterpret_cast<const char16*>(characters), static_cast<u64>(length));
+    Opal::StringUtf8 text;
+    const Opal::ErrorCode transcoded = Opal::Transcode(wide_text, text);
     jni->ReleaseStringChars(java_text, characters);
 
     // A lone surrogate is allowed in a Java string, and has no UTF-8 spelling.
-    Opal::StringUtf8 text;
-    if (Opal::Transcode(wide_text, text) != Opal::ErrorCode::Success)
+    if (transcoded != Opal::ErrorCode::Success)
     {
         RNDR_LOG_ERROR("The clipboard holds text that is not valid UTF-16");
         return Result(ErrorCode::CorruptData);
@@ -1869,7 +1882,7 @@ Opal::Expected<Opal::StringUtf8, Rndr::ErrorCode> Rndr::AndroidApplication::GetC
 Opal::DynamicArray<Rndr::MonitorInfo> Rndr::AndroidApplication::GetMonitors() const
 {
     Opal::DynamicArray<MonitorInfo> monitors;
-    monitors.PushBack(GetPrimaryMonitor());
+    RNDR_LOG_IF_FAILED(monitors.PushBack(GetPrimaryMonitor()));
     return monitors;
 }
 

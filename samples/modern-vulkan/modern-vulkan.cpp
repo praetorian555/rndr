@@ -6,6 +6,7 @@
 #include "opal/assert.h"
 #include "opal/container/dynamic-array.h"
 #include "opal/container/in-place-array.h"
+#include "opal/container/string-format.h"
 #include "opal/math-constants.h"
 #include "opal/paths.h"
 #include "opal/threading/thread.h"
@@ -122,7 +123,7 @@ Rndr::Forge::SwapChainDesc MakeSwapChainDesc(const Rndr::Forge::Device& device, 
 void MatchTouchToView(ExampleController& controller, i32 width, i32 height)
 {
     const Rndr::Matrix4x4f projection = controller.GetProjectionTransform();
-    controller.SetYawSpeed(2.0f * Opal::k_pi_float / static_cast<f32>(width));
+    controller.SetYawSpeed(2.0f * Opal::k_pi<f32> / static_cast<f32>(width));
     controller.SetPitchSpeed(2.0f * std::atan(1.0f / std::abs(projection.elements[1][1])) / static_cast<f32>(height));
 }
 
@@ -156,8 +157,7 @@ void Run(android_app* android_application)
     // own storage first, so that the loaders open them by path there the way they do here; the compiled shaders
     // ride along with them.
 #if RNDR_ANDROID
-    Opal::StringUtf8 model_directory(android_application->activity->internalDataPath);
-    model_directory += "/assets";
+    const Opal::StringUtf8 model_directory = Opal::Format("{}/assets", android_application->activity->internalDataPath).GetValue();
     RequireOk(Rndr::AndroidApplication::Get()->ExtractAssets("", model_directory));
 #else
     const Opal::StringUtf8 model_directory = Opal::Paths::Combine(RNDR_CORE_ASSETS_DIR, "sample-models", "Suzanne", "glTF").GetValue();

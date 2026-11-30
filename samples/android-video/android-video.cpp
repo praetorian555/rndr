@@ -13,6 +13,7 @@
 #include "opal/assert.h"
 #include "opal/container/dynamic-array.h"
 #include "opal/container/scope-ptr.h"
+#include "opal/container/string-format.h"
 #include "opal/paths.h"
 #include "opal/time.h"
 
@@ -568,14 +569,14 @@ ImportedBuffer& FindOrImport(Source& source, const Renderer& renderer, AHardware
         i64 oldest = 0;
         for (i64 i = 1; i < static_cast<i64>(source.buffers.GetSize()); ++i)
         {
-            if (source.buffers[i]->last_frame < source.buffers[oldest]->last_frame)
+            if ((*source.buffers[i])->last_frame < (*source.buffers[oldest])->last_frame)
             {
                 oldest = i;
             }
         }
-        if (source.buffers[oldest]->last_frame <= frame_number - k_frames_in_flight)
+        if ((*source.buffers[oldest])->last_frame <= frame_number - k_frames_in_flight)
         {
-            source.buffers.EraseWithSwap(source.buffers.begin() + oldest);
+            (void)source.buffers.EraseWithSwap(source.buffers.begin() + oldest);
         }
     }
 
@@ -590,9 +591,9 @@ ImportedBuffer& FindOrImport(Source& source, const Renderer& renderer, AHardware
     imported->view = Require(Rndr::Forge::TextureView::Create(renderer.device, imported->texture, source.conversion));
     imported->set = Require(Rndr::Forge::DescriptorSet::Create(source.pool, source.layout));
     RequireOk(imported->set.Update(0, imported->view, source.sampler));
-    source.buffers.PushBack(std::move(imported));
+    OPAL_VERIFY(source.buffers.PushBack(std::move(imported)) == Opal::ErrorCode::Success, "Out of memory for an imported buffer.");
     ++source.import_count;
-    return *source.buffers.Back();
+    return **source.buffers.Back();
 }
 
 /** An image the reader handed out, kept until no frame in flight reads it. */
@@ -620,8 +621,7 @@ void Run(android_app* android_application)
     auto rndr_app = Require(Rndr::Application::Create({.enable_input_system = true, .android_application = android_application}));
     auto window = Require(rndr_app->CreateGenericWindow({.orientation = Rndr::ScreenOrientation::Landscape}));
 
-    Opal::StringUtf8 asset_directory(android_application->activity->internalDataPath);
-    asset_directory += "/assets";
+    const Opal::StringUtf8 asset_directory = Opal::Format("{}/assets", android_application->activity->internalDataPath).GetValue();
     RequireOk(Rndr::AndroidApplication::Get()->ExtractAssets("", asset_directory));
 
     Rndr::Forge::GraphicsContext graphics_context = Require(Rndr::Forge::GraphicsContext::Create({.collect_debug_messages = true}));
@@ -682,8 +682,7 @@ void Run(android_app* android_application)
         {
             break;
         }
-        Opal::StringUtf8 clip_path(external_directory);
-        clip_path += name;
+        const Opal::StringUtf8 clip_path = Opal::Format("{}{}", external_directory, name).GetValue();
         if (!decoder.Open(clip_path.GetData()))
         {
             decoder.Close();
@@ -741,7 +740,7 @@ void Run(android_app* android_application)
             AImage* image = decoder.TakeLatestImage();
             if (image != nullptr)
             {
-                held_images.PushBack({.image = image});
+                OPAL_VERIFY(held_images.PushBack({.image = image}) == Opal::ErrorCode::Success, "Out of memory for a held image.");
                 current_image = image;
                 ++clip_frames;
             }
@@ -758,7 +757,7 @@ void Run(android_app* android_application)
             if (held_images[i]->image != current_image && held_images[i]->last_frame <= completed)
             {
                 AImage_delete(held_images[i]->image);
-                held_images.EraseWithSwap(held_images.begin() + i);
+                (void)held_images.EraseWithSwap(held_images.begin() + i);
                 continue;
             }
             ++i;
