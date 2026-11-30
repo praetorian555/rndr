@@ -25,19 +25,34 @@ struct Writer
     bool out_of_memory = false;
 
     template <typename... Args>
-    void Append(Opal::StringViewUtf8 fmt, Args&&... args)
+    void Append(Opal::FormatString<Args...> fmt, const Args&... args)
     {
-        if (Opal::AppendFormat(text, fmt, std::forward<Args>(args)...) != Opal::ErrorCode::Success)
+        if (Opal::AppendFormat(text, fmt, args...) != Opal::ErrorCode::Success)
         {
             out_of_memory = true;
         }
     }
 
     template <typename... Args>
-    void Line(Opal::StringViewUtf8 fmt, Args&&... args)
+    void Line(Opal::FormatString<Args...> fmt, const Args&... args)
     {
-        Append(fmt, std::forward<Args>(args)...);
-        Append("\n");
+        Append(fmt, args...);
+        AppendText("\n");
+    }
+
+    /** Text as it is, braces included. */
+    void AppendText(Opal::StringViewUtf8 more)
+    {
+        if (text.Append(more) != Opal::ErrorCode::Success)
+        {
+            out_of_memory = true;
+        }
+    }
+
+    void TextLine(Opal::StringViewUtf8 more)
+    {
+        AppendText(more);
+        AppendText("\n");
     }
 };
 
@@ -274,7 +289,7 @@ public:
     Opal::StringUtf8& GetSource() { return m_source.text; }
 
 private:
-    const Rndr::ShaderTypeLayout& Type(i32 index) const { return m_module.types[static_cast<u64>(index)]; }
+    const Rndr::ShaderTypeLayout& Type(i32 index) const { return *m_module.types[static_cast<u64>(index)]; }
 
     /** Log a refusal at a field's declaration, or at the shader's file when there is no field to point at. */
     void Refuse(const Rndr::ShaderField* field, const std::string& where, const std::string& reason)
@@ -415,7 +430,7 @@ private:
         }
         for (u64 i = 0; i < first.fields.GetSize(); ++i)
         {
-            if (first.fields[i].offset != second.fields[i].offset || Type(first.fields[i].type_index).size != Type(second.fields[i].type_index).size)
+            if (first.fields[i]->offset != second.fields[i]->offset || Type(first.fields[i]->type_index).size != Type(second.fields[i]->type_index).size)
             {
                 return false;
             }
@@ -438,14 +453,14 @@ private:
             }
             const Rndr::ShaderTypeLayout& first = Type(emitted.type_index);
             const Rndr::ShaderTypeLayout& second = Type(type_index);
-            const Rndr::ShaderField* field = first.fields.IsEmpty() ? nullptr : &first.fields[0];
+            const Rndr::ShaderField* field = first.fields.IsEmpty() ? nullptr : &*first.fields[0];
             Refuse(field, name,
                    std::format("is laid out two ways, {} bytes in one buffer and {} in another, or with different field offsets; "
                                "declare a struct for each",
                                first.size, second.size));
             return false;
         }
-        m_emitted.PushBack(EmittedStruct{name, type_index});
+        RNDR_LOG_IF_FAILED(m_emitted.PushBack(EmittedStruct{name, type_index}));
 
         const Rndr::ShaderTypeLayout& type = Type(type_index);
         Writer body;
@@ -474,7 +489,7 @@ private:
                 body.Line("    Rndr::u8 padding_{}[{}];", padding_count++, field.offset - cursor);
             }
             body.Line("    {} {}{};", field_type.base.c_str(), field_name.c_str(), field_type.dimensions.c_str());
-            field_names.PushBack(std::string(field_name));
+            RNDR_LOG_IF_FAILED(field_names.PushBack(std::string(field_name)));
             cursor = field.offset + Type(field.type_index).size;
         }
         if (!ok)
@@ -487,15 +502,15 @@ private:
         }
 
         m_structs.Line("struct {}", name.c_str());
-        m_structs.Line("{");
-        m_structs.Append(*body.text);
-        m_structs.Line("};");
+        m_structs.TextLine("{");
+        m_structs.AppendText(body.text);
+        m_structs.TextLine("};");
         m_structs.Line("static_assert(sizeof({}) == {});", name.c_str(), type.size);
         for (u64 i = 0; i < field_names.GetSize(); ++i)
         {
-            m_structs.Line("static_assert(offsetof({}, {}) == {});", name.c_str(), field_names[i].c_str(), type.fields[i].offset);
+            m_structs.Line("static_assert(offsetof({}, {}) == {});", name.c_str(), field_names[i]->c_str(), type.fields[i]->offset);
         }
-        m_structs.Line("");
+        m_structs.TextLine("");
         m_out_of_memory = m_out_of_memory || body.out_of_memory;
         return true;
     }
@@ -512,11 +527,11 @@ private:
         entry.min_size = min_size;
         entry.stages = stages;
         // By group, then binding, so the table reads in the order a bind group layout lists it.
-        m_bindings.PushBack(std::move(entry));
+        RNDR_LOG_IF_FAILED(m_bindings.PushBack(std::move(entry)));
         for (u64 at = m_bindings.GetSize() - 1; at > 0; --at)
         {
-            Binding& before = m_bindings[at - 1];
-            Binding& after = m_bindings[at];
+            Binding& before = *m_bindings[at - 1];
+            Binding& after = *m_bindings[at];
             if (before.group < after.group || (before.group == after.group && before.binding <= after.binding))
             {
                 break;
@@ -683,7 +698,7 @@ private:
         {
             return;
         }
-        out.Line("inline constexpr Rndr::BakedVertexInput k_vertex_inputs[] = {");
+        out.TextLine("inline constexpr Rndr::BakedVertexInput k_vertex_inputs[] = {");
         for (const Rndr::VertexInputAttribute& input : m_module.vertex_inputs)
         {
             const char* scalar = nullptr;
@@ -705,48 +720,47 @@ private:
             out.Line("    {{\"{}\", {}, Rndr::BakedScalarType::{}, {}}},", *input.name, input.location, scalar,
                      static_cast<u32>(input.component_count));
         }
-        out.Line("};");
+        out.TextLine("};");
         m_has_vertex_inputs = true;
     }
 
     std::string SourceFileName() const
     {
-        Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> file_name = Opal::Paths::GetFileName(m_options.source_path);
-        const Opal::StringUtf8& name = file_name.HasValue() ? file_name.GetValue() : m_options.source_path;
-        return std::string(*name, name.GetSize());
+        const Opal::StringViewUtf8 name = Opal::Paths::GetFileName(m_options.source_path);
+        return std::string(name.GetData(), name.GetSize());
     }
 
     void WriteHeader(const Writer& slots, const Writer& constants, const Writer& vertex_inputs)
     {
         m_header.Line("// Generated by rndr_bake from {}. Do not edit.", SourceFileName().c_str());
-        m_header.Line("#pragma once");
-        m_header.Line("");
-        m_header.Line("#include <cstddef>");
-        m_header.Line("");
-        m_header.Line("#include \"rndr/core/baked-shader.hpp\"");
-        m_header.Line("#include \"rndr/math.hpp\"");
-        m_header.Line("");
+        m_header.TextLine("#pragma once");
+        m_header.TextLine("");
+        m_header.TextLine("#include <cstddef>");
+        m_header.TextLine("");
+        m_header.TextLine("#include \"rndr/core/baked-shader.hpp\"");
+        m_header.TextLine("#include \"rndr/math.hpp\"");
+        m_header.TextLine("");
         m_header.Line("namespace {}", *m_options.namespace_name);
-        m_header.Line("{");
-        m_header.Line("");
-        m_header.Append(*m_structs.text);
+        m_header.TextLine("{");
+        m_header.TextLine("");
+        m_header.AppendText(m_structs.text);
         if (!slots.text.IsEmpty())
         {
-            m_header.Append(*slots.text);
-            m_header.Line("");
+            m_header.AppendText(slots.text);
+            m_header.TextLine("");
         }
         if (!constants.text.IsEmpty())
         {
-            m_header.Append(*constants.text);
-            m_header.Line("");
+            m_header.AppendText(constants.text);
+            m_header.TextLine("");
         }
         if (!vertex_inputs.text.IsEmpty())
         {
-            m_header.Append(*vertex_inputs.text);
-            m_header.Line("");
+            m_header.AppendText(vertex_inputs.text);
+            m_header.TextLine("");
         }
-        m_header.Line("extern const Rndr::BakedShader k_shader;");
-        m_header.Line("");
+        m_header.TextLine("extern const Rndr::BakedShader k_shader;");
+        m_header.TextLine("");
         m_header.Line("}}  // namespace {}", *m_options.namespace_name);
     }
 
@@ -754,33 +768,33 @@ private:
     {
         // The code without the terminator Slang may have left, which the array below adds back.
         u64 code_size = m_module.code.GetSize();
-        while (code_size > 0 && m_module.code[code_size - 1] == 0)
+        while (code_size > 0 && *m_module.code[code_size - 1] == 0)
         {
             --code_size;
         }
 
         m_source.Line("// Generated by rndr_bake from {}. Do not edit.", SourceFileName().c_str());
         m_source.Line("#include \"{}\"", *m_options.header_include);
-        m_source.Line("");
+        m_source.TextLine("");
         m_source.Line("namespace {}", *m_options.namespace_name);
-        m_source.Line("{");
-        m_source.Line("");
-        m_source.Line("namespace");
-        m_source.Line("{");
-        m_source.Line("");
+        m_source.TextLine("{");
+        m_source.TextLine("");
+        m_source.TextLine("namespace");
+        m_source.TextLine("{");
+        m_source.TextLine("");
         // Characters rather than a string literal, which MSVC caps at 16 KB before concatenation.
-        m_source.Line("constexpr char k_code[] = {");
+        m_source.TextLine("constexpr char k_code[] = {");
         for (u64 i = 0; i < code_size; i += 16)
         {
             m_source.Append("   ");
             for (u64 j = i; j < i + 16 && j < code_size; ++j)
             {
-                m_source.Append(" {},", CharLiteral(m_module.code[j]).c_str());
+                m_source.Append(" {},", CharLiteral(*m_module.code[j]).c_str());
             }
-            m_source.Line("");
+            m_source.TextLine("");
         }
-        m_source.Line("    '\\0'};");
-        m_source.Line("");
+        m_source.TextLine("    '\\0'};");
+        m_source.TextLine("");
 
         u64 entry_point_count = 0;
         Writer entry_text;
@@ -807,42 +821,42 @@ private:
         }
         if (entry_point_count > 0)
         {
-            m_source.Line("constexpr Rndr::BakedEntryPoint k_entry_points[] = {");
-            m_source.Append(*entry_text.text);
-            m_source.Line("};");
-            m_source.Line("");
+            m_source.TextLine("constexpr Rndr::BakedEntryPoint k_entry_points[] = {");
+            m_source.AppendText(entry_text.text);
+            m_source.TextLine("};");
+            m_source.TextLine("");
         }
         m_out_of_memory = m_out_of_memory || entry_text.out_of_memory;
 
         if (!m_bindings.IsEmpty())
         {
-            m_source.Line("constexpr Rndr::BakedBinding k_bindings[] = {");
+            m_source.TextLine("constexpr Rndr::BakedBinding k_bindings[] = {");
             for (const Binding& binding : m_bindings)
             {
                 m_source.Line("    {{\"{}\", {}, {}, Rndr::BakedBindingKind::{}, Rndr::BakedTextureShape::{}, {}, {}}},", binding.name.c_str(),
                               binding.group, binding.binding, BindingKindName(binding.kind), TextureShapeName(binding.texture_shape),
                               binding.min_size, StageBits(binding.stages).c_str());
             }
-            m_source.Line("};");
-            m_source.Line("");
+            m_source.TextLine("};");
+            m_source.TextLine("");
         }
-        m_source.Line("}  // namespace");
-        m_source.Line("");
+        m_source.TextLine("}  // namespace");
+        m_source.TextLine("");
 
-        m_source.Line("const Rndr::BakedShader k_shader = {");
-        m_source.Line("    k_code,");
+        m_source.TextLine("const Rndr::BakedShader k_shader = {");
+        m_source.TextLine("    k_code,");
         m_source.Line("    {},", code_size);
-        m_source.Line(entry_point_count > 0 ? "    k_entry_points," : "    nullptr,");
+        m_source.TextLine(entry_point_count > 0 ? "    k_entry_points," : "    nullptr,");
         m_source.Line("    {},", entry_point_count);
-        m_source.Line(m_bindings.IsEmpty() ? "    nullptr," : "    k_bindings,");
+        m_source.TextLine(m_bindings.IsEmpty() ? "    nullptr," : "    k_bindings,");
         m_source.Line("    {},", m_bindings.GetSize());
-        m_source.Line(m_has_vertex_inputs ? "    k_vertex_inputs," : "    nullptr,");
+        m_source.TextLine(m_has_vertex_inputs ? "    k_vertex_inputs," : "    nullptr,");
         m_source.Line("    {},", m_has_vertex_inputs ? m_module.vertex_inputs.GetSize() : 0);
         m_source.Line("    {},", m_module.num_threads.x);
         m_source.Line("    {},", m_module.num_threads.y);
         m_source.Line("    {},", m_module.num_threads.z);
-        m_source.Line("};");
-        m_source.Line("");
+        m_source.TextLine("};");
+        m_source.TextLine("");
         m_source.Line("}}  // namespace {}", *m_options.namespace_name);
     }
 

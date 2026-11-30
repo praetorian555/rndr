@@ -30,7 +30,7 @@ public:
      *         or whatever creating the GPU buffers reports. The reason is logged at error level.
      */
     [[nodiscard]] static Opal::Expected<Mesh, ErrorCode> Create(const VertexLayout& layout, Opal::ArrayView<const u8> vertex_data,
-                                                                Opal::ArrayView<const u8> index_data, Opal::StringUtf8 debug_name = "");
+                                                                Opal::ArrayView<const u8> index_data, Opal::StringViewUtf8 debug_name = "");
 
     /**
      * Create an empty mesh with room for the given number of vertices and indices, filled through Append.
@@ -38,7 +38,7 @@ public:
      *         buffers reports.
      */
     [[nodiscard]] static Opal::Expected<Mesh, ErrorCode> Create(const VertexLayout& layout, i32 max_vertex_count, i32 max_index_count,
-                                                                Opal::StringUtf8 debug_name = "");
+                                                                Opal::StringViewUtf8 debug_name = "");
 
     ~Mesh();
 

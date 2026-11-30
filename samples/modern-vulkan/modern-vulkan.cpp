@@ -182,8 +182,8 @@ void Run(android_app* android_application)
     Rndr::Forge::Mesh mesh;
     RequireOk(Rndr::Forge::LoadMesh(mesh_path, mesh));
     Opal::DynamicArray<Rndr::u8> combined_vertex_index_data;
-    combined_vertex_index_data.Append(mesh.vertices);
-    combined_vertex_index_data.Append(mesh.indices);
+    RNDR_LOG_IF_FAILED(combined_vertex_index_data.Append(mesh.vertices));
+    RNDR_LOG_IF_FAILED(combined_vertex_index_data.Append(mesh.indices));
     const Rndr::Forge::Buffer mesh_buffer = Require(
         Rndr::Forge::Buffer::Create(device,
                                     {.size = combined_vertex_index_data.GetSize(),
@@ -194,7 +194,7 @@ void Run(android_app* android_application)
     Opal::InPlaceArray<Rndr::Forge::Buffer, k_frames_in_flight> m_per_frame_buffers;
     for (i32 i = 0; i < k_frames_in_flight; i++)
     {
-        m_per_frame_buffers[i] = Require(Rndr::Forge::Buffer::Create(device, {.size = sizeof(PerFrameData),
+        *m_per_frame_buffers[i] = Require(Rndr::Forge::Buffer::Create(device, {.size = sizeof(PerFrameData),
                                                                               .usage = Rndr::Forge::BufferUsageBits::None,
                                                                               .keep_memory_mapped = true,
                                                                               .use_device_address = true}));
@@ -210,14 +210,14 @@ void Run(android_app* android_application)
     Opal::InPlaceArray<Rndr::Forge::TimestampQueryPool, k_frames_in_flight> gpu_timers;
     for (i32 i = 0; i < k_frames_in_flight; i++)
     {
-        gpu_timers[i] = Require(Rndr::Forge::TimestampQueryPool::Create(device, {.query_count = 2}));
+        *gpu_timers[i] = Require(Rndr::Forge::TimestampQueryPool::Create(device, {.query_count = 2}));
     }
     RequireOk(Rndr::Forge::ImmediateSubmit(device, graphics_queue,
                                            [&](Rndr::Forge::CommandBuffer& command_buffer)
                                            {
                                                for (i32 i = 0; i < k_frames_in_flight; i++)
                                                {
-                                                   RequireOk(command_buffer.CmdResetQueryPool(gpu_timers[i]));
+                                                   RequireOk(command_buffer.CmdResetQueryPool(*gpu_timers[i]));
                                                }
                                            }));
 
@@ -248,7 +248,7 @@ void Run(android_app* android_application)
 #else
     // Slang is the whole of this sample's startup cost - seconds for these two entry points, against
     // milliseconds for everything built out of them. Cached, a second run reads two files instead.
-    Rndr::ShaderCache shader_cache{Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/../build/shader-cache")};
+    Rndr::ShaderCache shader_cache{RNDR_CORE_ASSETS_DIR "/../build/shader-cache"};
     const Opal::StringUtf8 shader_path = Opal::Paths::Combine(RNDR_CORE_ASSETS_DIR, "shaders", "modern-vulkan.slang").GetValue();
     const Rndr::Forge::Shader vertex_shader =
         Require(Rndr::Forge::Shader::FromSource(device, shader_path, {.entry_point = "main_vertex", .cache = shader_cache}));
@@ -261,7 +261,7 @@ void Run(android_app* android_application)
     // shaders has the layout checked against what they declare, and gives each binding the name the shader
     // uses - which is what lets the set be filled by name below.
     Rndr::Forge::DescriptorSetLayoutDesc layout_desc;
-    layout_desc.shaders = {vertex_shader, fragment_shader};
+    layout_desc.shaders = Opal::DynamicArray<Opal::Ref<const Rndr::Forge::Shader>>::Create({Opal::Ref<const Rndr::Forge::Shader>(vertex_shader), Opal::Ref<const Rndr::Forge::Shader>(fragment_shader)}).GetValue();
     RequireOk(layout_desc.AddBinding(0, Rndr::Forge::DescriptorType::CombinedImageSampler, 1, Rndr::ShaderTypeBits::Fragment));
     RequireOk(layout_desc.AddBinding(1, Rndr::Forge::DescriptorType::CombinedImageSampler, 1, Rndr::ShaderTypeBits::Fragment));
     Rndr::Forge::DescriptorSetLayout descriptor_set_layout = Require(Rndr::Forge::DescriptorSetLayout::Create(device, layout_desc));
@@ -277,7 +277,7 @@ void Run(android_app* android_application)
     // here. The mesh is packed the way FromShader assumes - position, normal, uv, in that order and with no
     // padding - and the pipeline checks the result against the shader either way.
     Rndr::Forge::VertexInputDesc vertex_input_desc = Require(Rndr::Forge::VertexInputDesc::FromShader(vertex_shader));
-    RNDR_ASSERT(vertex_input_desc.bindings[0].stride == mesh.vertex_size, "Mesh is not packed the way the shader reads it");
+    RNDR_ASSERT(vertex_input_desc.bindings[0]->stride == mesh.vertex_size, "Mesh is not packed the way the shader reads it");
     const Opal::DynamicArray<Rndr::Forge::PushConstantRange> push_constant_ranges =
         Rndr::Forge::PushConstantRangesFromShaders({pipeline_shaders, 2});
 
@@ -286,11 +286,14 @@ void Run(android_app* android_application)
         .vertex_input = std::move(vertex_input_desc),
         .vertex_shader = vertex_shader,
         .fragment_shader = fragment_shader,
-        .descriptor_set_layouts = {descriptor_set_layout},
-        .push_constant_ranges = push_constant_ranges.Clone(),
+        .descriptor_set_layouts =
+            Opal::DynamicArray<Opal::Ref<const Rndr::Forge::DescriptorSetLayout>>::Create(
+                {Opal::Ref<const Rndr::Forge::DescriptorSetLayout>(descriptor_set_layout)})
+                .GetValue(),
+        .push_constant_ranges = push_constant_ranges.Clone().GetValue(),
         .depth_stencil = {.depth_test_enabled = true, .depth_write_enabled = true, .depth_comparator = Rndr::Comparator::LessEqual},
-        .color_blend_attachments = {color_blend_desc},
-        .color_attachment_formats = {swap_chain.GetDesc().pixel_format},
+        .color_blend_attachments = Opal::DynamicArray<Rndr::Forge::ColorBlendDesc>::Create({color_blend_desc}).GetValue(),
+        .color_attachment_formats = Opal::DynamicArray<Rndr::PixelFormat>::Create({swap_chain.GetDesc().pixel_format}).GetValue(),
         .depth_attachment_format = swap_chain.GetDesc().depth_pixel_format};
     const Rndr::Forge::Pipeline pipeline = Require(Rndr::Forge::Pipeline::Create(device, pipeline_desc));
 
@@ -306,8 +309,8 @@ void Run(android_app* android_application)
     Rndr::Forge::SetDebugName(device, frame_context, "frame");
     for (i32 i = 0; i < k_frames_in_flight; ++i)
     {
-        Rndr::Forge::SetDebugName(device, m_per_frame_buffers[i], "per frame shader data");
-        Rndr::Forge::SetDebugName(device, gpu_timers[i], "frame timing");
+        Rndr::Forge::SetDebugName(device, *m_per_frame_buffers[i], "per frame shader data");
+        Rndr::Forge::SetDebugName(device, *gpu_timers[i], "frame timing");
     }
 
     // Android takes the activity's window away in the background and hands back a new one, and a surface is
@@ -382,12 +385,12 @@ void Run(android_app* android_application)
                 {
                     if (!typed_line.IsEmpty())
                     {
-                        typed_line.PopBack();
+                        RNDR_LOG_IF_FAILED(typed_line.PopBack());
                     }
                 }
                 else if (character >= 0x20)
                 {
-                    typed_line += character;
+                    RNDR_LOG_IF_FAILED(typed_line.Append(character));
                 }
             });
     // Turns a phone between landscape and portrait. A desktop window records it and stays as it is.
@@ -483,7 +486,7 @@ void Run(android_app* android_application)
         // BeginFrame has already waited on the fence of this slot, so the timestamps this pool holds are the
         // ones written k_frames_in_flight frames ago and are there to read without stalling. Read them
         // before the reset below throws them away. The first frames have nothing in the pool yet and say so.
-        const Rndr::Forge::TimestampQueryPool& gpu_timer = gpu_timers[frame_index];
+        const Rndr::Forge::TimestampQueryPool& gpu_timer = *gpu_timers[frame_index];
         f64 measured_gpu_ms = 0.0;
         if (gpu_timer.TryGetElapsedMilliseconds(0, 1, measured_gpu_ms).GetValueOr(false))
         {
@@ -503,9 +506,9 @@ void Run(android_app* android_application)
         shader_data.view = controller.GetViewTransform();
         for (i32 i = 0; i < 3; i++)
         {
-            shader_data.models[i] = Opal::Translate(Rndr::Point3f{(static_cast<f32>(i) - 1) * 3.0f, 0.0f, 0.0f});
+            *shader_data.models[i] = Opal::Translate(Rndr::Point3f{(static_cast<f32>(i) - 1) * 3.0f, 0.0f, 0.0f});
         }
-        RequireOk(m_per_frame_buffers[frame_index].Update(Opal::AsBytes(shader_data)));
+        RequireOk(m_per_frame_buffers[frame_index]->Update(Opal::AsBytes(shader_data)));
 
         auto& command_buffer = Require(frame_context.GetCommandBuffer());
 
@@ -518,19 +521,21 @@ void Run(android_app* android_application)
         // Make sure our color and depth attachment are ready and in proper layout. Neither says what it is
         // coming from: the swap chain texture is undefined again after every acquire, and the depth texture
         // remembers the attachment layout the previous frame left it in.
-        Opal::InPlaceArray<Rndr::Forge::TextureBarrier, 2> barriers{
+        const Rndr::Forge::TextureBarrier barriers[2] = {
             Require(Rndr::Forge::TextureBarrier::ToColorAttachment(Require(frame_context.GetColorTexture()))),
             Require(Rndr::Forge::TextureBarrier::ToDepthStencilAttachment(swap_chain.GetDepthTexture()))};
-        RequireOk(command_buffer.CmdTextureBarriers(barriers));
+        RequireOk(command_buffer.CmdTextureBarriers({barriers, 2}));
 
         // Configure attachments, what happens when they are loaded and how they are stored after rendering
         // Do the actual draw calls
         const Rndr::Forge::RenderingDesc rendering_desc{
             .render_area_extent = render_size,
-            .color_attachments = {Rndr::Forge::RenderingAttachmentDesc{.texture = Require(frame_context.GetColorTexture()),
-                                                                       .load_operation = Rndr::Forge::AttachmentLoadOperation::Clear,
-                                                                       .store_operation = Rndr::Forge::AttachmentStoreOperation::Store,
-                                                                       .clear_value = Rndr::Vector4f{0.0f, 0.0f, 0.2f, 1.0f}}},
+            .color_attachments = Opal::DynamicArray<Rndr::Forge::RenderingAttachmentDesc>::Create(
+                                     {Rndr::Forge::RenderingAttachmentDesc{.texture = Require(frame_context.GetColorTexture()),
+                                                                           .load_operation = Rndr::Forge::AttachmentLoadOperation::Clear,
+                                                                           .store_operation = Rndr::Forge::AttachmentStoreOperation::Store,
+                                                                           .clear_value = Rndr::Vector4f{0.0f, 0.0f, 0.2f, 1.0f}}})
+                                     .GetValue(),
             .depth_attachment =
                 Rndr::Forge::RenderingAttachmentDesc{.texture = swap_chain.GetDepthTexture(),
                                                      .load_operation = Rndr::Forge::AttachmentLoadOperation::Clear,
@@ -547,7 +552,7 @@ void Run(android_app* android_application)
             RequireOk(command_buffer.CmdBindIndexBuffer(mesh_buffer, mesh.vertex_count * mesh.vertex_size, Rndr::IndexSize::uint32));
             RequireOk(command_buffer.CmdBindPipeline(pipeline));
             RequireOk(command_buffer.CmdBindDescriptorSet(pipeline, descriptor_set));
-            VkDeviceAddress device_address = m_per_frame_buffers[frame_index].GetNativeDeviceAddress();
+            VkDeviceAddress device_address = m_per_frame_buffers[frame_index]->GetNativeDeviceAddress();
             RequireOk(command_buffer.CmdPushConstants(pipeline, Rndr::ShaderTypeBits::Vertex, Opal::AsBytes(device_address)));
             RequireOk(command_buffer.CmdDrawIndexed(mesh.index_count, 3));
             RequireOk(command_buffer.CmdEndRendering());
@@ -578,7 +583,7 @@ void Run(android_app* android_application)
                 RNDR_LOG_INFO("{}", title);
             }
 #else
-            window->SetTitle(Opal::StringUtf8(title));
+            window->SetTitle(title);
 #endif
         }
     }

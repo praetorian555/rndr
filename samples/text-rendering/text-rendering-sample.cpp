@@ -35,7 +35,7 @@ int main()
     Canvas::Context context = std::move(context_result).GetValue();
 
     Opal::StringUtf8 font_path = Opal::Paths::Combine(RNDR_CORE_ASSETS_DIR, "OpenSans.ttf").GetValue();
-    Rndr::ImGuiContext imgui_context(*app, window.Clone(), {.font_path = font_path.Clone()});
+    Rndr::ImGuiContext imgui_context(*app, window.Clone(), {.font_path = font_path.Clone().GetValue()});
 
     Canvas::BitmapTextRendererDesc text_renderer_desc{.font_size = 16.0};
     text_renderer_desc.font_file_path = std::move(font_path);

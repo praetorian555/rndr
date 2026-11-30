@@ -48,7 +48,7 @@ Opal::Expected<Rndr::Forge::FrameContext, Rndr::ErrorCode> Rndr::Forge::FrameCon
             {
                 return Result(fence.GetError());
             }
-            frame_context.m_frame_fences.EmplaceBack(std::move(fence.GetValue()));
+            OPAL_TRY(frame_context.m_frame_fences.EmplaceBack(std::move(fence.GetValue())));
         }
         Opal::Expected<Semaphore, ErrorCode> texture_ready = Semaphore::Create(device);
         if (!texture_ready.HasValue())
@@ -60,8 +60,8 @@ Opal::Expected<Rndr::Forge::FrameContext, Rndr::ErrorCode> Rndr::Forge::FrameCon
         {
             return Result(command_buffer.GetError());
         }
-        frame_context.m_texture_ready_semaphores.EmplaceBack(std::move(texture_ready.GetValue()));
-        frame_context.m_command_buffers.EmplaceBack(std::move(command_buffer.GetValue()));
+        OPAL_TRY(frame_context.m_texture_ready_semaphores.EmplaceBack(std::move(texture_ready.GetValue())));
+        OPAL_TRY(frame_context.m_command_buffers.EmplaceBack(std::move(command_buffer.GetValue())));
     }
     RNDR_FORGE_CHECK_EXPECTED(frame_context.MatchRenderSemaphoresToSwapChain(), Result);
     return Result(std::move(frame_context));
@@ -166,7 +166,7 @@ Rndr::ErrorCode Rndr::Forge::FrameContext::MatchRenderSemaphoresToSwapChain()
         {
             return render_finished.GetError();
         }
-        m_render_finished_semaphores.EmplaceBack(std::move(render_finished.GetValue()));
+        OPAL_TRY(m_render_finished_semaphores.EmplaceBack(std::move(render_finished.GetValue())));
     }
     return ErrorCode::Success;
 }
@@ -192,9 +192,9 @@ Opal::Expected<Rndr::Forge::SwapChainStatus, Rndr::ErrorCode> Rndr::Forge::Frame
     {
         // Reset only as the frame is submitted, in EndFrame: a BeginFrame that acquires nothing submits nothing, and a
         // fence reset here would then never be signalled again.
-        RNDR_FORGE_CHECK_EXPECTED(m_frame_fences[static_cast<i32>(frame_index)].Wait(), Result);
+        RNDR_FORGE_CHECK_EXPECTED(m_frame_fences[static_cast<i32>(frame_index)]->Wait(), Result);
     }
-    Opal::Expected<AcquiredTexture, ErrorCode> acquired_texture = m_swap_chain->AcquireTexture(m_texture_ready_semaphores[frame_index]);
+    Opal::Expected<AcquiredTexture, ErrorCode> acquired_texture = m_swap_chain->AcquireTexture(*m_texture_ready_semaphores[frame_index]);
     if (!acquired_texture.HasValue())
     {
         return Result(acquired_texture.GetError());
@@ -212,7 +212,7 @@ Opal::Expected<Rndr::Forge::SwapChainStatus, Rndr::ErrorCode> Rndr::Forge::Frame
         return Result(SwapChainStatus::NotReady);
     }
 
-    const CommandBuffer& command_buffer = m_command_buffers[frame_index];
+    const CommandBuffer& command_buffer = *m_command_buffers[frame_index];
     RNDR_FORGE_CHECK_EXPECTED(command_buffer.Reset(), Result);
     RNDR_FORGE_CHECK_EXPECTED(command_buffer.Begin(), Result);
     m_is_frame_recording = true;
@@ -237,7 +237,7 @@ Opal::Expected<Rndr::Forge::SwapChainStatus, Rndr::ErrorCode> Rndr::Forge::Frame
         return Result(ErrorCode::InvalidArgument);
     }
     const u32 frame_index = GetFrameIndex();
-    CommandBuffer& command_buffer = m_command_buffers[frame_index];
+    CommandBuffer& command_buffer = *m_command_buffers[frame_index];
     Opal::Expected<Texture&, ErrorCode> color_texture = GetColorTexture();
     if (!color_texture.HasValue())
     {
@@ -255,8 +255,8 @@ Opal::Expected<Rndr::Forge::SwapChainStatus, Rndr::ErrorCode> Rndr::Forge::Frame
     RNDR_FORGE_CHECK_EXPECTED(command_buffer.End(), Result);
     m_is_frame_recording = false;
 
-    const Semaphore& image_ready = m_texture_ready_semaphores[frame_index];
-    const Semaphore& render_finished = m_render_finished_semaphores[static_cast<i32>(m_swap_chain->GetCurrentTextureIndex())];
+    const Semaphore& image_ready = *m_texture_ready_semaphores[frame_index];
+    const Semaphore& render_finished = *m_render_finished_semaphores[static_cast<i32>(m_swap_chain->GetCurrentTextureIndex())];
 
     // Two signals, which the convenience overload cannot express: the binary one the present waits on, and the
     // timeline the frame reusing this slot waits on. Both at AllCommands - the host wait on the timeline is the
@@ -278,7 +278,7 @@ Opal::Expected<Rndr::Forge::SwapChainStatus, Rndr::ErrorCode> Rndr::Forge::Frame
     {
         // The fence does what the timeline signal does: it is signalled once this command buffer has finished, which
         // is what the frame reusing the slot waits for.
-        const Fence& fence = m_frame_fences[static_cast<i32>(frame_index)];
+        const Fence& fence = *m_frame_fences[static_cast<i32>(frame_index)];
         RNDR_FORGE_CHECK_EXPECTED(fence.Reset(), Result);
         const SemaphoreSubmit signal{.semaphore = render_finished};
         RNDR_FORGE_CHECK_EXPECTED(m_graphics_queue->Submit({.command_buffers = {&command_buffer_ref, 1},
@@ -313,7 +313,7 @@ Opal::Expected<Rndr::Forge::CommandBuffer&, Rndr::ErrorCode> Rndr::Forge::FrameC
         RNDR_LOG_ERROR("Forge: there is no command buffer outside of a frame - call BeginFrame first");
         return Result(ErrorCode::InvalidArgument);
     }
-    return Result(m_command_buffers[GetFrameIndex()]);
+    return Result(*m_command_buffers[GetFrameIndex()]);
 }
 
 Opal::Expected<const Rndr::Forge::Texture&, Rndr::ErrorCode> Rndr::Forge::FrameContext::GetColorTexture() const

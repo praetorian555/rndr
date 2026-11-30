@@ -134,7 +134,7 @@ public:
 
 private:
     /** Names everything a frame context owns, which is the only reason anything outside needs to see them. */
-    friend void SetDebugName(const Device& device, const FrameContext& frame_context, const Opal::StringUtf8& name);
+    friend void SetDebugName(const Device& device, const FrameContext& frame_context, Opal::StringViewUtf8 name);
 
     /** One semaphore per swap chain texture, rebuilt whenever the swap chain is. */
     ErrorCode MatchRenderSemaphoresToSwapChain();

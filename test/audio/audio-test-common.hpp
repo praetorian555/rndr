@@ -29,13 +29,13 @@ inline Rndr::AudioClip MakeSineClip(Rndr::u32 sample_rate, Rndr::u32 channel_cou
                                     Rndr::f32 amplitude = 0.5f)
 {
     using namespace Rndr;
-    Opal::DynamicArray<f32> samples(frame_count * channel_count);
+    Opal::DynamicArray<f32> samples = Opal::DynamicArray<f32>::Create(frame_count * channel_count).GetValue();
     for (u64 frame = 0; frame < frame_count; frame++)
     {
         const f32 value = amplitude * std::sin(2.0f * k_pi * frequency * static_cast<f32>(frame) / static_cast<f32>(sample_rate));
         for (u32 channel = 0; channel < channel_count; channel++)
         {
-            samples[frame * channel_count + channel] = value;
+            (*samples[frame * channel_count + channel]) = value;
         }
     }
     return AudioClip::Create(sample_rate, channel_count, {samples.GetData(), samples.GetSize()}).GetValue();
@@ -45,7 +45,7 @@ inline Rndr::AudioClip MakeSineClip(Rndr::u32 sample_rate, Rndr::u32 channel_cou
 inline Rndr::AudioClip MakeConstantClip(Rndr::u32 sample_rate, Rndr::u32 channel_count, Rndr::u64 frame_count, Rndr::f32 value)
 {
     using namespace Rndr;
-    Opal::DynamicArray<f32> samples(frame_count * channel_count, value);
+    Opal::DynamicArray<f32> samples = Opal::DynamicArray<f32>::Create(frame_count * channel_count, value).GetValue();
     return AudioClip::Create(sample_rate, channel_count, {samples.GetData(), samples.GetSize()}).GetValue();
 }
 
@@ -69,15 +69,15 @@ namespace Impl
 
 inline void PutU16(Opal::DynamicArray<Rndr::u8>& out, Rndr::u16 value)
 {
-    out.PushBack(static_cast<Rndr::u8>(value & 0xFF));
-    out.PushBack(static_cast<Rndr::u8>((value >> 8) & 0xFF));
+    REQUIRE(out.PushBack(static_cast<Rndr::u8>(value & 0xFF)) == Opal::ErrorCode::Success);
+    REQUIRE(out.PushBack(static_cast<Rndr::u8>((value >> 8) & 0xFF)) == Opal::ErrorCode::Success);
 }
 
 inline void PutU32(Opal::DynamicArray<Rndr::u8>& out, Rndr::u32 value)
 {
     for (int i = 0; i < 4; i++)
     {
-        out.PushBack(static_cast<Rndr::u8>((value >> (8 * i)) & 0xFF));
+        REQUIRE(out.PushBack(static_cast<Rndr::u8>((value >> (8 * i)) & 0xFF)) == Opal::ErrorCode::Success);
     }
 }
 
@@ -85,7 +85,7 @@ inline void PutTag(Opal::DynamicArray<Rndr::u8>& out, const char* tag)
 {
     for (int i = 0; i < 4; i++)
     {
-        out.PushBack(static_cast<Rndr::u8>(tag[i]));
+        REQUIRE(out.PushBack(static_cast<Rndr::u8>(tag[i])) == Opal::ErrorCode::Success);
     }
 }
 
@@ -102,7 +102,7 @@ inline void PutSample(Opal::DynamicArray<Rndr::u8>& out, const WavSpec& spec, Rn
     switch (spec.bits_per_sample)
     {
         case 8:
-            out.PushBack(static_cast<u8>(128.0f + sample * 127.0f));
+            REQUIRE(out.PushBack(static_cast<u8>(128.0f + sample * 127.0f)) == Opal::ErrorCode::Success);
             break;
         case 16:
             PutU16(out, static_cast<u16>(static_cast<i16>(sample * 32767.0f)));
@@ -110,9 +110,9 @@ inline void PutSample(Opal::DynamicArray<Rndr::u8>& out, const WavSpec& spec, Rn
         case 24:
         {
             const auto value = static_cast<i32>(sample * 8388607.0f);
-            out.PushBack(static_cast<u8>(value & 0xFF));
-            out.PushBack(static_cast<u8>((value >> 8) & 0xFF));
-            out.PushBack(static_cast<u8>((value >> 16) & 0xFF));
+            REQUIRE(out.PushBack(static_cast<u8>(value & 0xFF)) == Opal::ErrorCode::Success);
+            REQUIRE(out.PushBack(static_cast<u8>((value >> 8) & 0xFF)) == Opal::ErrorCode::Success);
+            REQUIRE(out.PushBack(static_cast<u8>((value >> 16) & 0xFF)) == Opal::ErrorCode::Success);
             break;
         }
         case 32:
@@ -184,7 +184,7 @@ inline Opal::DynamicArray<Rndr::u8> BuildWav(const WavSpec& spec, Opal::ArrayVie
     }
     if ((data_size & 1) != 0)
     {
-        out.PushBack(0);
+        REQUIRE(out.PushBack(0) == Opal::ErrorCode::Success);
     }
     return out;
 }

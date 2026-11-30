@@ -19,13 +19,13 @@ namespace
 /** A ramp through the whole range, so every bit depth gets exercised at both ends and around zero. */
 Opal::DynamicArray<f32> MakeRamp(u64 sample_count)
 {
-    Opal::DynamicArray<f32> samples(sample_count);
+    Opal::DynamicArray<f32> samples = Opal::DynamicArray<f32>::Create(sample_count).GetValue();
     for (u64 i = 0; i < sample_count; i++)
     {
-        samples[i] = -1.0f + 2.0f * static_cast<f32>(i) / static_cast<f32>(sample_count - 1);
+        (*samples[i]) = -1.0f + 2.0f * static_cast<f32>(i) / static_cast<f32>(sample_count - 1);
     }
     // Full-scale negative is representable; full-scale positive is one step short of it in integer formats.
-    samples[sample_count - 1] = 0.999f;
+    (*samples[sample_count - 1]) = 0.999f;
     return samples;
 }
 
@@ -65,7 +65,7 @@ void RequireClose(Opal::ArrayView<const f32> actual, Opal::ArrayView<const f32> 
     for (u64 i = 0; i < actual.GetSize(); i++)
     {
         INFO("sample " << i);
-        REQUIRE(actual[i] == Catch::Approx(expected[i]).margin(tolerance));
+        REQUIRE((*actual[i]) == Catch::Approx((*expected[i])).margin(tolerance));
     }
 }
 
@@ -91,7 +91,7 @@ TEST_CASE("Audio clip", "[audio]")
         REQUIRE(clip.GetFrameCount() == 2);
         REQUIRE(clip.GetDurationSeconds() == Catch::Approx(0.002));
         REQUIRE(clip.GetData().GetSize() == 4);
-        REQUIRE(clip.GetData()[3] == 0.4f);
+        REQUIRE(*clip.GetData()[3] == 0.4f);
     }
 
     SECTION("Rejects bad arguments, saying which kind")

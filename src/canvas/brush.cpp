@@ -1,7 +1,6 @@
 #include "rndr/canvas/brush.hpp"
 
 #include "glad/glad.h"
-#include "opal/exceptions.h"
 
 #include "rndr/canvas/shader.hpp"
 #include "rndr/canvas/texture.hpp"
@@ -44,8 +43,8 @@ GLenum ToGLCompareFunc(Rndr::Canvas::CompareFunc func)
 
 Rndr::Canvas::Brush::Brush(const BrushDesc& desc) : m_desc(desc) {}
 
-Rndr::Canvas::Brush::Brush(const BrushDesc& desc, Opal::StringUtf8 debug_name)
-    : m_debug_name(std::move(debug_name)), m_desc(desc)
+Rndr::Canvas::Brush::Brush(const BrushDesc& desc, Opal::StringViewUtf8 debug_name)
+    : m_debug_name(debug_name.ToString().GetValue()), m_desc(desc)
 {
 }
 
@@ -85,49 +84,49 @@ Opal::Expected<Rndr::Canvas::Brush, Rndr::ErrorCode> Rndr::Canvas::Brush::Clone(
 {
     using ResultType = Opal::Expected<Brush, ErrorCode>;
     Brush clone(m_desc);
-    clone.m_debug_name = m_debug_name.Clone();
+    OPAL_TRY_LET(clone.m_debug_name, m_debug_name.Clone());
     clone.m_shader = m_shader;
 
     for (u64 i = 0; i < m_uniforms.GetSize(); ++i)
     {
         UniformBinding binding;
-        binding.name = m_uniforms[i].name.Clone();
-        binding.data.Resize(m_uniforms[i].data.GetSize());
-        memcpy(binding.data.GetData(), m_uniforms[i].data.GetData(), m_uniforms[i].data.GetSize());
-        clone.m_uniforms.PushBack(std::move(binding));
+        OPAL_TRY_LET(binding.name, m_uniforms[i]->name.Clone());
+        OPAL_TRY(binding.data.Resize(m_uniforms[i]->data.GetSize()));
+        memcpy(binding.data.GetData(), m_uniforms[i]->data.GetData(), m_uniforms[i]->data.GetSize());
+        OPAL_TRY(clone.m_uniforms.PushBack(std::move(binding)));
     }
 
     for (u64 i = 0; i < m_textures.GetSize(); ++i)
     {
         TextureBinding binding;
-        binding.name = m_textures[i].name.Clone();
-        binding.texture = m_textures[i].texture;
-        clone.m_textures.PushBack(std::move(binding));
+        OPAL_TRY_LET(binding.name, m_textures[i]->name.Clone());
+        binding.texture = m_textures[i]->texture;
+        OPAL_TRY(clone.m_textures.PushBack(std::move(binding)));
     }
 
     for (u64 i = 0; i < m_buffers.GetSize(); ++i)
     {
         BufferBinding binding;
-        binding.name = m_buffers[i].name.Clone();
-        binding.buffer = m_buffers[i].buffer;
-        clone.m_buffers.PushBack(std::move(binding));
+        OPAL_TRY_LET(binding.name, m_buffers[i]->name.Clone());
+        binding.buffer = m_buffers[i]->buffer;
+        OPAL_TRY(clone.m_buffers.PushBack(std::move(binding)));
     }
 
     for (u64 i = 0; i < m_uniform_buffer_slots.GetSize(); ++i)
     {
         UniformBufferSlot slot;
-        if (m_uniform_buffer_slots[i].gpu_buffer.IsValid())
+        if (m_uniform_buffer_slots[i]->gpu_buffer.IsValid())
         {
-            auto gpu_buffer_result = m_uniform_buffer_slots[i].gpu_buffer.Clone();
+            auto gpu_buffer_result = m_uniform_buffer_slots[i]->gpu_buffer.Clone();
             RNDR_CANVAS_CHECK_EXPECTED(gpu_buffer_result.GetErrorOr(ErrorCode::Success), ResultType);
             slot.gpu_buffer = std::move(gpu_buffer_result).GetValue();
         }
-        slot.cpu_data.Resize(m_uniform_buffer_slots[i].cpu_data.GetSize());
-        memcpy(slot.cpu_data.GetData(), m_uniform_buffer_slots[i].cpu_data.GetData(), m_uniform_buffer_slots[i].cpu_data.GetSize());
-        slot.binding_index = m_uniform_buffer_slots[i].binding_index;
-        slot.binding_space = m_uniform_buffer_slots[i].binding_space;
-        slot.dirty = m_uniform_buffer_slots[i].dirty;
-        clone.m_uniform_buffer_slots.PushBack(std::move(slot));
+        OPAL_TRY(slot.cpu_data.Resize(m_uniform_buffer_slots[i]->cpu_data.GetSize()));
+        memcpy(slot.cpu_data.GetData(), m_uniform_buffer_slots[i]->cpu_data.GetData(), m_uniform_buffer_slots[i]->cpu_data.GetSize());
+        slot.binding_index = m_uniform_buffer_slots[i]->binding_index;
+        slot.binding_space = m_uniform_buffer_slots[i]->binding_space;
+        slot.dirty = m_uniform_buffer_slots[i]->dirty;
+        OPAL_TRY(clone.m_uniform_buffer_slots.PushBack(std::move(slot)));
     }
 
     return ResultType(std::move(clone));
@@ -213,34 +212,34 @@ void Rndr::Canvas::Brush::SetTexture(const char* name, const Texture& texture)
 {
     for (u64 i = 0; i < m_textures.GetSize(); ++i)
     {
-        if (m_textures[i].name == name)
+        if (m_textures[i]->name == name)
         {
-            m_textures[i].texture = &texture;
+            m_textures[i]->texture = &texture;
             return;
         }
     }
 
     TextureBinding binding;
-    binding.name = name;
+    RNDR_LOG_IF_FAILED(binding.name.Assign(name));
     binding.texture = &texture;
-    m_textures.PushBack(std::move(binding));
+    RNDR_LOG_IF_FAILED(m_textures.PushBack(std::move(binding)));
 }
 
 void Rndr::Canvas::Brush::SetBuffer(const char* name, const Buffer& buffer)
 {
     for (u64 i = 0; i < m_buffers.GetSize(); ++i)
     {
-        if (m_buffers[i].name == name)
+        if (m_buffers[i]->name == name)
         {
-            m_buffers[i].buffer = &buffer;
+            m_buffers[i]->buffer = &buffer;
             return;
         }
     }
 
     BufferBinding binding;
-    binding.name = name;
+    RNDR_LOG_IF_FAILED(binding.name.Assign(name));
     binding.buffer = &buffer;
-    m_buffers.PushBack(std::move(binding));
+    RNDR_LOG_IF_FAILED(m_buffers.PushBack(std::move(binding)));
 }
 
 const Opal::DynamicArray<Rndr::Canvas::UniformBinding>& Rndr::Canvas::Brush::GetUniforms() const
@@ -290,7 +289,7 @@ Rndr::ErrorCode Rndr::Canvas::Brush::CreateUniformBufferSlots()
 
     for (u64 i = 0; i < params.GetSize(); ++i)
     {
-        const ShaderParameter& p = params[i];
+        const ShaderParameter& p = *params[i];
         if (p.category != ParameterCategory::Uniform || p.size <= 0)
         {
             continue;
@@ -300,9 +299,9 @@ Rndr::ErrorCode Rndr::Canvas::Brush::CreateUniformBufferSlots()
         bool found = false;
         for (u64 j = 0; j < ubo_infos.GetSize(); ++j)
         {
-            if (ubo_infos[j].binding_index == p.binding_index && ubo_infos[j].binding_space == p.binding_space)
+            if (ubo_infos[j]->binding_index == p.binding_index && ubo_infos[j]->binding_space == p.binding_space)
             {
-                ubo_infos[j].total_size = std::max(ubo_infos[j].total_size, end);
+                ubo_infos[j]->total_size = std::max(ubo_infos[j]->total_size, end);
                 found = true;
                 break;
             }
@@ -314,7 +313,7 @@ Rndr::ErrorCode Rndr::Canvas::Brush::CreateUniformBufferSlots()
             info.binding_index = p.binding_index;
             info.binding_space = p.binding_space;
             info.total_size = end;
-            ubo_infos.PushBack(info);
+            OPAL_TRY(ubo_infos.PushBack(info));
         }
     }
 
@@ -324,20 +323,18 @@ Rndr::ErrorCode Rndr::Canvas::Brush::CreateUniformBufferSlots()
         Opal::StringUtf8 ubo_name;
         if (!m_debug_name.IsEmpty())
         {
-            char buf[256];
-            snprintf(buf, sizeof(buf), "%s - Uniform Buffer bound at %d", m_debug_name.GetData(), ubo_infos[i].binding_index);
-            ubo_name = buf;
+            OPAL_TRY_LET(ubo_name, Opal::Format("{} - Uniform Buffer bound at {}", m_debug_name, ubo_infos[i]->binding_index));
         }
 
         UniformBufferSlot slot;
-        slot.binding_index = ubo_infos[i].binding_index;
-        slot.binding_space = ubo_infos[i].binding_space;
-        slot.cpu_data.Resize(static_cast<u64>(ubo_infos[i].total_size));
+        slot.binding_index = ubo_infos[i]->binding_index;
+        slot.binding_space = ubo_infos[i]->binding_space;
+        OPAL_TRY(slot.cpu_data.Resize(static_cast<u64>(ubo_infos[i]->total_size)));
         memset(slot.cpu_data.GetData(), 0, slot.cpu_data.GetSize());
-        auto gpu_buffer_result = Buffer::Create(BufferUsage::Uniform, static_cast<u64>(ubo_infos[i].total_size), 0, {}, std::move(ubo_name));
+        auto gpu_buffer_result = Buffer::Create(BufferUsage::Uniform, static_cast<u64>(ubo_infos[i]->total_size), 0, {}, std::move(ubo_name));
         RNDR_CANVAS_CHECK(gpu_buffer_result.GetErrorOr(ErrorCode::Success));
         slot.gpu_buffer = std::move(gpu_buffer_result).GetValue();
-        m_uniform_buffer_slots.PushBack(std::move(slot));
+        OPAL_TRY(m_uniform_buffer_slots.PushBack(std::move(slot)));
     }
     return ErrorCode::Success;
 }
@@ -368,7 +365,7 @@ Rndr::ErrorCode Rndr::Canvas::Brush::SetUniformRaw(const char* name, const void*
             }
             for (u64 i = 0; i < m_uniform_buffer_slots.GetSize(); ++i)
             {
-                UniformBufferSlot& slot = m_uniform_buffer_slots[i];
+                UniformBufferSlot& slot = *m_uniform_buffer_slots[i];
                 if (slot.binding_index == param->binding_index && slot.binding_space == param->binding_space)
                 {
                     memcpy(slot.cpu_data.GetData() + param->offset, data, size);
@@ -382,19 +379,19 @@ Rndr::ErrorCode Rndr::Canvas::Brush::SetUniformRaw(const char* name, const void*
     // Fallback: store in m_uniforms for non-shader or non-matched params.
     for (u64 i = 0; i < m_uniforms.GetSize(); ++i)
     {
-        if (m_uniforms[i].name == name)
+        if (m_uniforms[i]->name == name)
         {
-            m_uniforms[i].data.Resize(size);
-            memcpy(m_uniforms[i].data.GetData(), data, size);
+            OPAL_TRY(m_uniforms[i]->data.Resize(size));
+            memcpy(m_uniforms[i]->data.GetData(), data, size);
             return ErrorCode::Success;
         }
     }
 
     UniformBinding binding;
-    binding.name = name;
-    binding.data.Resize(size);
+    OPAL_TRY(binding.name.Assign(name));
+    OPAL_TRY(binding.data.Resize(size));
     memcpy(binding.data.GetData(), data, size);
-    m_uniforms.PushBack(std::move(binding));
+    OPAL_TRY(m_uniforms.PushBack(std::move(binding)));
     return ErrorCode::Success;
 }
 
@@ -451,7 +448,7 @@ Rndr::ErrorCode Rndr::Canvas::Brush::SetUniformRaw(const char* name, i32 index, 
     const i32 element_offset = param->offset + index * param->array_stride;
     for (u64 i = 0; i < m_uniform_buffer_slots.GetSize(); ++i)
     {
-        UniformBufferSlot& slot = m_uniform_buffer_slots[i];
+        UniformBufferSlot& slot = *m_uniform_buffer_slots[i];
         if (slot.binding_index == param->binding_index && slot.binding_space == param->binding_space)
         {
             memcpy(slot.cpu_data.GetData() + element_offset, data, size);
@@ -466,7 +463,7 @@ Rndr::ErrorCode Rndr::Canvas::Brush::UploadUniforms()
 {
     for (u64 i = 0; i < m_uniform_buffer_slots.GetSize(); ++i)
     {
-        UniformBufferSlot& slot = m_uniform_buffer_slots[i];
+        UniformBufferSlot& slot = *m_uniform_buffer_slots[i];
         if (slot.dirty && slot.gpu_buffer.IsValid())
         {
             RNDR_CANVAS_CHECK(slot.gpu_buffer.Update(Opal::ArrayView<const u8>(slot.cpu_data.GetData(), slot.cpu_data.GetSize())));
@@ -570,7 +567,7 @@ Rndr::ErrorCode Rndr::Canvas::Brush::Apply()
     // 6. Bind UBOs to their binding points.
     for (u64 i = 0; i < m_uniform_buffer_slots.GetSize(); ++i)
     {
-        const UniformBufferSlot& slot = m_uniform_buffer_slots[i];
+        const UniformBufferSlot& slot = *m_uniform_buffer_slots[i];
         if (slot.gpu_buffer.IsValid())
         {
             glBindBufferBase(GL_UNIFORM_BUFFER, static_cast<GLuint>(slot.binding_index), slot.gpu_buffer.GetNativeHandle());
@@ -580,7 +577,7 @@ Rndr::ErrorCode Rndr::Canvas::Brush::Apply()
     // 7. Bind textures. Look up the binding index from shader reflection.
     for (u64 i = 0; i < m_textures.GetSize(); ++i)
     {
-        const TextureBinding& tb = m_textures[i];
+        const TextureBinding& tb = *m_textures[i];
         if (tb.texture == nullptr || !tb.texture->IsValid())
         {
             continue;
@@ -595,7 +592,7 @@ Rndr::ErrorCode Rndr::Canvas::Brush::Apply()
     // 8. Bind storage buffers. Look up the binding index from shader reflection.
     for (u64 i = 0; i < m_buffers.GetSize(); ++i)
     {
-        const BufferBinding& bb = m_buffers[i];
+        const BufferBinding& bb = *m_buffers[i];
         if (bb.buffer == nullptr || !bb.buffer->IsValid())
         {
             continue;

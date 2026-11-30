@@ -9,7 +9,7 @@
 
 #include "rndr/log.hpp"
 
-Rndr::WindowsWindow::WindowsWindow(const GenericWindowDesc& desc) : GenericWindow(desc) {}
+Rndr::WindowsWindow::WindowsWindow(CreateKey, const GenericWindowDesc& desc) : GenericWindow(desc) {}
 
 Opal::Expected<Opal::ScopePtr<Rndr::GenericWindow>, Rndr::ErrorCode> Rndr::WindowsWindow::Create(const GenericWindowDesc& desc)
 {
@@ -25,7 +25,7 @@ Opal::Expected<Opal::ScopePtr<Rndr::GenericWindow>, Rndr::ErrorCode> Rndr::Windo
         return ResultType(ErrorCode::InvalidArgument);
     }
 
-    Opal::ScopePtr<GenericWindow> window = Opal::MakeScoped<GenericWindow, WindowsWindow>(Opal::GetDefaultAllocator(), desc);
+    Opal::ScopePtr<GenericWindow> window = Opal::MakeScoped<GenericWindow, WindowsWindow>(Opal::GetDefaultAllocator(), CreateKey{}, desc);
     if (!window.IsValid())
     {
         return ResultType(ErrorCode::OutOfMemory);
@@ -73,9 +73,8 @@ Rndr::ErrorCode Rndr::WindowsWindow::Initialize(const GenericWindowDesc& desc)
     const i32 real_width = rc.right - rc.left;
     const i32 real_height = rc.bottom - rc.top;
 
-    Opal::StringUtf8 name = desc.name;
-    Opal::StringWide wide_name(name.GetSize() + 1, 0);
-    Opal::Transcode(name, wide_name);
+    Opal::StringWide wide_name;
+    OPAL_TRY(Opal::Transcode(Opal::StringViewUtf8(desc.name), wide_name));
     HWND window_handle = CreateWindowEx(extended_style, class_name, wide_name.GetData(), window_style, desc.start_x, desc.start_y,
                                         real_width, real_height, nullptr, nullptr, instance, this);
     if (window_handle == nullptr)
@@ -516,13 +515,13 @@ Rndr::ErrorCode Rndr::WindowsWindow::SetOpacity(f32 opacity)
     return ErrorCode::Success;
 }
 
-Rndr::ErrorCode Rndr::WindowsWindow::SetTitle(const Opal::StringUtf8& title)
+Rndr::ErrorCode Rndr::WindowsWindow::SetTitle(Opal::StringViewUtf8 title)
 {
     if (m_is_closed)
     {
         return ErrorCode::WindowAlreadyClosed;
     }
-    Opal::StringWide win_string(4 * title.GetSize(), '\0');
+    Opal::StringWide win_string;
     const Opal::ErrorCode err = Opal::Transcode(title, win_string);
     if (err != Opal::ErrorCode::Success)
     {
@@ -589,11 +588,11 @@ void Rndr::WindowsWindow::EnableHighPrecisionCursorMode(bool enable)
     constexpr uint16_t k_hid_usage_page_generic = 0x01;
     constexpr uint16_t k_hid_usage_generic_mouse = 0x02;
     Opal::InPlaceArray<RAWINPUTDEVICE, 1> raw_devices;
-    raw_devices[0].usUsagePage = k_hid_usage_page_generic;
-    raw_devices[0].usUsage = k_hid_usage_generic_mouse;
-    raw_devices[0].dwFlags = RIDEV_INPUTSINK;
-    raw_devices[0].hwndTarget = window_handle;
-    RegisterRawInputDevices(raw_devices.GetData(), 1, sizeof(raw_devices[0]));
+    raw_devices[0]->usUsagePage = k_hid_usage_page_generic;
+    raw_devices[0]->usUsage = k_hid_usage_generic_mouse;
+    raw_devices[0]->dwFlags = RIDEV_INPUTSINK;
+    raw_devices[0]->hwndTarget = window_handle;
+    RegisterRawInputDevices(raw_devices.GetData(), 1, sizeof(*raw_devices[0]));
     m_high_precision_cursor = enable;
 }
 

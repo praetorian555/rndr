@@ -359,7 +359,7 @@ public:
      *         ErrorCode::ShaderCompilationError when the source did not compile - the Slang diagnostic is
      *         logged.
      */
-    [[nodiscard]] ErrorCode LoadModule(const Opal::StringUtf8& source, ShaderOutputFormat format = ShaderOutputFormat::SpirV);
+    [[nodiscard]] ErrorCode LoadModule(Opal::StringViewUtf8 source, ShaderOutputFormat format = ShaderOutputFormat::SpirV);
 
     /**
      * Load a Slang module from a file. Slang looks for its imports in the file's directory, so the module may `import`
@@ -408,7 +408,7 @@ public:
      * @return The compiled code and its reflection, ErrorCode::InvalidArgument when no module has been
      *         loaded, or ErrorCode::ShaderCompilationError when Slang refused the entry point.
      */
-    [[nodiscard]] Opal::Expected<CompileResult, ErrorCode> CompileEntryPoint(const Opal::StringUtf8& entry_point) const;
+    [[nodiscard]] Opal::Expected<CompileResult, ErrorCode> CompileEntryPoint(Opal::StringViewUtf8 entry_point) const;
 
     /**
      * Find exactly one entry point of the given stage.

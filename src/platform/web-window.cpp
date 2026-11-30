@@ -79,7 +79,7 @@ Opal::Expected<Opal::ScopePtr<Rndr::GenericWindow>, Rndr::ErrorCode> Rndr::WebWi
         RNDR_LOG_ERROR("The page has no canvas element '{}'", desc.web_canvas_selector != nullptr ? desc.web_canvas_selector : "");
         return ResultType(ErrorCode::InvalidArgument);
     }
-    Opal::ScopePtr<GenericWindow> window = Opal::MakeScoped<GenericWindow, WebWindow>(Opal::GetDefaultAllocator(), desc);
+    Opal::ScopePtr<GenericWindow> window = Opal::MakeScoped<GenericWindow, WebWindow>(Opal::GetDefaultAllocator(), CreateKey{}, desc);
     static_cast<WebWindow*>(window.Get())->Initialize();
     g_is_window_live = true;
     return ResultType(std::move(window));
@@ -200,9 +200,10 @@ Rndr::ErrorCode Rndr::WebWindow::SetOpacity(f32 opacity)
     return ErrorCode::FeatureNotSupported;
 }
 
-Rndr::ErrorCode Rndr::WebWindow::SetTitle(const Opal::StringUtf8& title)
+Rndr::ErrorCode Rndr::WebWindow::SetTitle(Opal::StringViewUtf8 title)
 {
-    emscripten_set_window_title(*title);
+    OPAL_TRY_LET(const Opal::StringUtf8 terminated, title.ToString());
+    emscripten_set_window_title(*terminated);
     return ErrorCode::Success;
 }
 

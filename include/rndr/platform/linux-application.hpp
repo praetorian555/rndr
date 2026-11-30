@@ -62,7 +62,7 @@ public:
     void SetCursorPosition(const Vector2i& pos) override;
     [[nodiscard]] Vector2i GetCursorPosition() const override;
 
-    ErrorCode SetClipboardText(const Opal::StringUtf8& text) override;
+    ErrorCode SetClipboardText(Opal::StringViewUtf8 text) override;
     [[nodiscard]] Opal::Expected<Opal::StringUtf8, ErrorCode> GetClipboardText() override;
 
     [[nodiscard]] Opal::DynamicArray<MonitorInfo> GetMonitors() const override;

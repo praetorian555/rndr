@@ -35,7 +35,7 @@ TEST_CASE("Bitmap", "[bitmap]")
         Opal::InPlaceArray<uint8_t, k_size> data;
         for (int i = 0; i < k_size; ++i)
         {
-            data[i] = static_cast<uint8_t>(i + 1);
+            (*data[i]) = static_cast<uint8_t>(i + 1);
         }
         auto bitmap_result = Rndr::Bitmap::Create(k_width, k_height, k_depth, Rndr::PixelFormat::R8G8B8A8_UNORM, 1, Opal::AsWritableBytes(data));
         REQUIRE(bitmap_result.HasValue());
@@ -78,7 +78,7 @@ TEST_CASE("Bitmap", "[bitmap]")
         Opal::InPlaceArray<float, k_size> data_float;
         for (int i = 0; i < k_size; ++i)
         {
-            data_float[i] = static_cast<float>(i + 1);
+            (*data_float[i]) = static_cast<float>(i + 1);
         }
         Opal::InPlaceArray<uint8_t, k_size * sizeof(float)> data;
         memcpy(data.GetData(), data_float.GetData(), k_size * sizeof(float));
@@ -119,7 +119,7 @@ TEST_CASE("Bitmap", "[bitmap]")
         Opal::InPlaceArray<uint8_t, k_size / 2> data;
         for (int i = 0; i < k_size / 2; ++i)
         {
-            data[i] = static_cast<uint8_t>(i + 1);
+            (*data[i]) = static_cast<uint8_t>(i + 1);
         }
         auto bitmap_result = Rndr::Bitmap::Create(k_width, k_height, k_depth, Rndr::PixelFormat::R8G8B8A8_UNORM, 1, Opal::AsWritableBytes(data));
         REQUIRE(bitmap_result.HasValue());
@@ -149,7 +149,7 @@ TEST_CASE("Bitmap", "[bitmap]")
         Opal::InPlaceArray<uint8_t, k_size * 2> data;
         for (int i = 0; i < k_size * 2; ++i)
         {
-            data[i] = static_cast<uint8_t>(i + 1);
+            (*data[i]) = static_cast<uint8_t>(i + 1);
         }
         auto bitmap_result = Rndr::Bitmap::Create(k_width, k_height, k_depth, Rndr::PixelFormat::R8G8B8A8_UNORM, 1, Opal::AsWritableBytes(data));
         REQUIRE(bitmap_result.HasValue());

@@ -78,7 +78,7 @@ constexpr Rndr::u32 k_wm_state_iconic = 3;
 
 }  // namespace
 
-Rndr::LinuxWindow::LinuxWindow(const GenericWindowDesc& desc) : GenericWindow(desc) {}
+Rndr::LinuxWindow::LinuxWindow(CreateKey, const GenericWindowDesc& desc) : GenericWindow(desc) {}
 
 Opal::Expected<Opal::ScopePtr<Rndr::GenericWindow>, Rndr::ErrorCode> Rndr::LinuxWindow::Create(const GenericWindowDesc& desc)
 {
@@ -94,7 +94,7 @@ Opal::Expected<Opal::ScopePtr<Rndr::GenericWindow>, Rndr::ErrorCode> Rndr::Linux
         return ResultType(ErrorCode::InvalidArgument);
     }
 
-    Opal::ScopePtr<GenericWindow> window = Opal::MakeScoped<GenericWindow, LinuxWindow>(Opal::GetDefaultAllocator(), desc);
+    Opal::ScopePtr<GenericWindow> window = Opal::MakeScoped<GenericWindow, LinuxWindow>(Opal::GetDefaultAllocator(), CreateKey{}, desc);
     if (!window.IsValid())
     {
         return ResultType(ErrorCode::OutOfMemory);
@@ -477,7 +477,7 @@ Rndr::ErrorCode Rndr::LinuxWindow::SetOpacity(f32 opacity)
     return ErrorCode::Success;
 }
 
-Rndr::ErrorCode Rndr::LinuxWindow::SetTitle(const Opal::StringUtf8& title)
+Rndr::ErrorCode Rndr::LinuxWindow::SetTitle(Opal::StringViewUtf8 title)
 {
     if (m_is_closed)
     {

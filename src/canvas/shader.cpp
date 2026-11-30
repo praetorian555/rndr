@@ -4,7 +4,6 @@
 
 #include "rndr/canvas/gl-result.hpp"
 #include "rndr/core/shader-compiler.hpp"
-#include "opal/exceptions.h"
 #include "opal/file-system.h"
 
 #include "rndr/file.hpp"
@@ -105,7 +104,7 @@ Opal::Expected<Rndr::Canvas::VertexLayout, Rndr::ErrorCode> BuildVertexLayout(
 
     for (Rndr::u64 i = 0; i < vertex_inputs.GetSize(); ++i)
     {
-        const Rndr::VertexInputAttribute& input = vertex_inputs[i];
+        const Rndr::VertexInputAttribute& input = *vertex_inputs[i];
 
         const Rndr::Canvas::Attrib attrib = AttribFromName(input.name.GetData());
         if (attrib == Rndr::Canvas::Attrib::EnumCount)
@@ -162,7 +161,7 @@ Opal::Expected<GLuint, Rndr::ErrorCode> CreateShaderFromGlsl(GLenum stage, const
         Opal::StringUtf8 log;
         if (log_len > 0)
         {
-            log.Resize(static_cast<Rndr::u64>(log_len));
+            OPAL_TRY(log.Resize(static_cast<Rndr::u64>(log_len)));
             glGetShaderInfoLog(shader, log_len, &log_len, log.GetData());
         }
         glDeleteShader(shader);
@@ -197,7 +196,7 @@ Opal::Expected<GLuint, Rndr::ErrorCode> LinkProgram(GLuint vertex_shader, GLuint
         Opal::StringUtf8 log;
         if (log_len > 0)
         {
-            log.Resize(static_cast<Rndr::u64>(log_len));
+            OPAL_TRY(log.Resize(static_cast<Rndr::u64>(log_len)));
             glGetProgramInfoLog(program, log_len, &log_len, log.GetData());
         }
         glDeleteProgram(program);
@@ -231,7 +230,7 @@ Opal::Expected<GLuint, Rndr::ErrorCode> LinkProgram(GLuint shader)
         Opal::StringUtf8 log;
         if (log_len > 0)
         {
-            log.Resize(static_cast<Rndr::u64>(log_len));
+            OPAL_TRY(log.Resize(static_cast<Rndr::u64>(log_len)));
             glGetProgramInfoLog(program, log_len, &log_len, log.GetData());
         }
         glDeleteProgram(program);
@@ -308,7 +307,7 @@ Opal::Expected<ShaderBuildResult, Rndr::ErrorCode> BuildFromSingleSource(const O
         int compute_count = 0;
         for (Rndr::u64 i = 0; i < entries.GetSize(); ++i)
         {
-            switch (entries[i].stage)
+            switch (entries[i]->stage)
             {
                 case Rndr::ShaderStage::Vertex:
                     ++vertex_count;
@@ -362,7 +361,7 @@ Opal::Expected<ShaderBuildResult, Rndr::ErrorCode> BuildFromSingleSource(const O
             return ResultType(cs_gl_result.GetError());
         }
         const GLuint cs = cs_gl_result.GetValue();
-        const Opal::StringUtf8 shader_name = debug_name + " - Compute Shader";
+        OPAL_TRY_LET(const Opal::StringUtf8 shader_name, Opal::Format("{} - Compute Shader", debug_name));
         glObjectLabel(GL_SHADER, cs, static_cast<GLsizei>(shader_name.GetSize()), *shader_name);
 
         const auto program_result = LinkProgram(cs);
@@ -372,7 +371,7 @@ Opal::Expected<ShaderBuildResult, Rndr::ErrorCode> BuildFromSingleSource(const O
             return ResultType(program_result.GetError());
         }
         const GLuint program = program_result.GetValue();
-        const Opal::StringUtf8 program_name = debug_name + " - Shader Program";
+        OPAL_TRY_LET(const Opal::StringUtf8 program_name, Opal::Format("{} - Shader Program", debug_name));
         glObjectLabel(GL_PROGRAM, program, static_cast<GLsizei>(program_name.GetSize()), *program_name);
 
         ShaderBuildResult out;
@@ -400,7 +399,7 @@ Opal::Expected<ShaderBuildResult, Rndr::ErrorCode> BuildFromSingleSource(const O
         return ResultType(vs_gl_result.GetError());
     }
     const GLuint vs = vs_gl_result.GetValue();
-    const Opal::StringUtf8 vertex_shader_name = debug_name + " - Vertex Shader";
+    OPAL_TRY_LET(const Opal::StringUtf8 vertex_shader_name, Opal::Format("{} - Vertex Shader", debug_name));
     glObjectLabel(GL_SHADER, vs, static_cast<GLsizei>(vertex_shader_name.GetSize()), *vertex_shader_name);
 
     const auto fs_gl_result = CreateShaderFromGlsl(GL_FRAGMENT_SHADER, fs_result.code.GetData(), fs_result.code.GetSize());
@@ -410,7 +409,7 @@ Opal::Expected<ShaderBuildResult, Rndr::ErrorCode> BuildFromSingleSource(const O
         return ResultType(fs_gl_result.GetError());
     }
     const GLuint fs = fs_gl_result.GetValue();
-    const Opal::StringUtf8 fragment_shader_name = debug_name + " - Fragment Shader";
+    OPAL_TRY_LET(const Opal::StringUtf8 fragment_shader_name, Opal::Format("{} - Fragment Shader", debug_name));
     glObjectLabel(GL_SHADER, fs, static_cast<GLsizei>(fragment_shader_name.GetSize()), *fragment_shader_name);
 
     const auto program_result = LinkProgram(vs, fs);
@@ -421,7 +420,7 @@ Opal::Expected<ShaderBuildResult, Rndr::ErrorCode> BuildFromSingleSource(const O
         return ResultType(program_result.GetError());
     }
     const GLuint program = program_result.GetValue();
-    const Opal::StringUtf8 program_name = debug_name + " - Shader Program";
+    OPAL_TRY_LET(const Opal::StringUtf8 program_name, Opal::Format("{} - Shader Program", debug_name));
     glObjectLabel(GL_PROGRAM, program, static_cast<GLsizei>(program_name.GetSize()), *program_name);
 
     auto layout_result = BuildVertexLayout(vs_result.vertex_inputs);
@@ -498,7 +497,7 @@ Opal::Expected<ShaderBuildResult, Rndr::ErrorCode> BuildFromTwoSources(const Opa
         return ResultType(vs_gl_result.GetError());
     }
     const GLuint vs = vs_gl_result.GetValue();
-    const Opal::StringUtf8 vertex_shader_name = debug_name + " - Vertex Shader";
+    OPAL_TRY_LET(const Opal::StringUtf8 vertex_shader_name, Opal::Format("{} - Vertex Shader", debug_name));
     glObjectLabel(GL_SHADER, vs, static_cast<GLsizei>(vertex_shader_name.GetSize()), *vertex_shader_name);
 
     const auto fs_gl_result = CreateShaderFromGlsl(GL_FRAGMENT_SHADER, fs_result.code.GetData(), fs_result.code.GetSize());
@@ -508,7 +507,7 @@ Opal::Expected<ShaderBuildResult, Rndr::ErrorCode> BuildFromTwoSources(const Opa
         return ResultType(fs_gl_result.GetError());
     }
     const GLuint fs = fs_gl_result.GetValue();
-    const Opal::StringUtf8 fragment_shader_name = debug_name + " - Fragment Shader";
+    OPAL_TRY_LET(const Opal::StringUtf8 fragment_shader_name, Opal::Format("{} - Fragment Shader", debug_name));
     glObjectLabel(GL_SHADER, fs, static_cast<GLsizei>(fragment_shader_name.GetSize()), *fragment_shader_name);
 
     const auto program_result = LinkProgram(vs, fs);
@@ -519,7 +518,7 @@ Opal::Expected<ShaderBuildResult, Rndr::ErrorCode> BuildFromTwoSources(const Opa
         return ResultType(program_result.GetError());
     }
     const GLuint program = program_result.GetValue();
-    const Opal::StringUtf8 program_name = debug_name + " - Shader Program";
+    OPAL_TRY_LET(const Opal::StringUtf8 program_name, Opal::Format("{} - Shader Program", debug_name));
     glObjectLabel(GL_PROGRAM, program, static_cast<GLsizei>(program_name.GetSize()), *program_name);
 
     auto layout_result = BuildVertexLayout(vs_result.vertex_inputs);
@@ -540,32 +539,35 @@ Opal::Expected<ShaderBuildResult, Rndr::ErrorCode> BuildFromTwoSources(const Opa
 
 }  // namespace
 
-Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::FromSource(const Opal::StringUtf8& path,
-                                                                                       Opal::StringUtf8 debug_name)
+Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::FromSource(Opal::StringViewUtf8 path,
+                                                                                       Opal::StringViewUtf8 debug_name_view)
 {
+    OPAL_TRY_LET(Opal::StringUtf8 debug_name, debug_name_view.ToString());
     RNDR_CPU_EVENT_SCOPED("Canvas::Shader::FromSource");
     using ResultType = Opal::Expected<Shader, ErrorCode>;
 
     if (!Opal::Exists(path))
     {
-        RNDR_LOG_ERROR("Canvas: Shader file does not exist: {}", *path);
+        RNDR_LOG_ERROR("Canvas: Shader file does not exist: {}", path);
         return ResultType(ErrorCode::FileNotFound);
     }
     const Opal::StringUtf8 source = File::ReadEntireTextFile(path);
     if (source.IsEmpty())
     {
-        RNDR_LOG_ERROR("Canvas: Failed to read shader file or file is empty: {}", *path);
+        RNDR_LOG_ERROR("Canvas: Failed to read shader file or file is empty: {}", path);
         return ResultType(ErrorCode::InvalidArgument);
     }
 
     return FromSourceInMemory(source, std::move(debug_name));
 }
 
-Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::FromSourceInMemory(const Opal::StringUtf8& source,
-                                                                                               Opal::StringUtf8 debug_name)
+Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::FromSourceInMemory(Opal::StringViewUtf8 source_view,
+                                                                                               Opal::StringViewUtf8 debug_name_view)
 {
     RNDR_CPU_EVENT_SCOPED("Canvas::Shader::FromSourceInMemory");
     using ResultType = Opal::Expected<Shader, ErrorCode>;
+    OPAL_TRY_LET(const Opal::StringUtf8 source, source_view.ToString());
+    OPAL_TRY_LET(Opal::StringUtf8 debug_name, debug_name_view.ToString());
 
     if (source.IsEmpty())
     {
@@ -573,13 +575,14 @@ Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::From
         return ResultType(ErrorCode::InvalidArgument);
     }
 
-    auto build_result = BuildFromSingleSource(source, debug_name.Clone());
+    OPAL_TRY_LET(Opal::StringUtf8 build_name, debug_name.Clone());
+    auto build_result = BuildFromSingleSource(source, std::move(build_name));
     RNDR_CANVAS_CHECK_EXPECTED(build_result.GetErrorOr(ErrorCode::Success), ResultType);
     ShaderBuildResult build = std::move(build_result).GetValue();
 
     Shader shader;
     shader.m_program = build.program;
-    shader.m_vertex_source = source.Clone();
+    OPAL_TRY_LET(shader.m_vertex_source, source.Clone());
     shader.m_vertex_entry = std::move(build.vertex_entry);
     shader.m_fragment_entry = std::move(build.fragment_entry);
     shader.m_parameters = std::move(build.parameters);
@@ -590,41 +593,45 @@ Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::From
     return ResultType(std::move(shader));
 }
 
-Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::FromSources(const Opal::StringUtf8& vertex_path,
-                                                                                        const Opal::StringUtf8& fragment_path,
-                                                                                        Opal::StringUtf8 debug_name)
+Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::FromSources(Opal::StringViewUtf8 vertex_path,
+                                                                                        Opal::StringViewUtf8 fragment_path,
+                                                                                        Opal::StringViewUtf8 debug_name_view)
 {
+    OPAL_TRY_LET(Opal::StringUtf8 debug_name, debug_name_view.ToString());
     RNDR_CPU_EVENT_SCOPED("Canvas::Shader::FromSources");
     using ResultType = Opal::Expected<Shader, ErrorCode>;
 
     if (!Opal::Exists(vertex_path) || !Opal::Exists(fragment_path))
     {
-        RNDR_LOG_ERROR("Canvas: Shader file does not exist: {} or {}", *vertex_path, *fragment_path);
+        RNDR_LOG_ERROR("Canvas: Shader file does not exist: {} or {}", vertex_path, fragment_path);
         return ResultType(ErrorCode::FileNotFound);
     }
     const Opal::StringUtf8 vs_source = File::ReadEntireTextFile(vertex_path);
     if (vs_source.IsEmpty())
     {
-        RNDR_LOG_ERROR("Canvas: Failed to read vertex shader file or file is empty: {}", *vertex_path);
+        RNDR_LOG_ERROR("Canvas: Failed to read vertex shader file or file is empty: {}", vertex_path);
         return ResultType(ErrorCode::InvalidArgument);
     }
 
     const Opal::StringUtf8 fs_source = File::ReadEntireTextFile(fragment_path);
     if (fs_source.IsEmpty())
     {
-        RNDR_LOG_ERROR("Canvas: Failed to read fragment shader file or file is empty: {}", *fragment_path);
+        RNDR_LOG_ERROR("Canvas: Failed to read fragment shader file or file is empty: {}", fragment_path);
         return ResultType(ErrorCode::InvalidArgument);
     }
 
     return FromSourcesInMemory(vs_source, fs_source, std::move(debug_name));
 }
 
-Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::FromSourcesInMemory(const Opal::StringUtf8& vertex_source,
-                                                                                                const Opal::StringUtf8& fragment_source,
-                                                                                                Opal::StringUtf8 debug_name)
+Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::FromSourcesInMemory(Opal::StringViewUtf8 vertex_source_view,
+                                                                                                Opal::StringViewUtf8 fragment_source_view,
+                                                                                                Opal::StringViewUtf8 debug_name_view)
 {
     RNDR_CPU_EVENT_SCOPED("Canvas::Shader::FromSourcesInMemory");
     using ResultType = Opal::Expected<Shader, ErrorCode>;
+    OPAL_TRY_LET(const Opal::StringUtf8 vertex_source, vertex_source_view.ToString());
+    OPAL_TRY_LET(const Opal::StringUtf8 fragment_source, fragment_source_view.ToString());
+    OPAL_TRY_LET(Opal::StringUtf8 debug_name, debug_name_view.ToString());
 
     if (vertex_source.IsEmpty())
     {
@@ -643,9 +650,9 @@ Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::From
 
     Shader shader;
     shader.m_program = build.program;
-    shader.m_vertex_source = vertex_source.Clone();
+    OPAL_TRY_LET(shader.m_vertex_source, vertex_source.Clone());
     shader.m_vertex_entry = std::move(build.vertex_entry);
-    shader.m_fragment_source = fragment_source.Clone();
+    OPAL_TRY_LET(shader.m_fragment_source, fragment_source.Clone());
     shader.m_fragment_entry = std::move(build.fragment_entry);
     shader.m_parameters = std::move(build.parameters);
     shader.m_vertex_layout = std::move(build.vertex_layout);
@@ -700,7 +707,7 @@ Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::Clon
         return Opal::Expected<Shader, ErrorCode>(ErrorCode::InvalidArgument);
     }
 
-    Opal::StringUtf8 clone_debug_name = m_debug_name.Clone() + " Clone";
+    OPAL_TRY_LET(Opal::StringUtf8 clone_debug_name, Opal::Format("{} Clone", m_debug_name));
     if (m_fragment_source.IsEmpty())
     {
         return FromSourceInMemory(m_vertex_source, std::move(clone_debug_name));
@@ -735,13 +742,13 @@ const Opal::DynamicArray<Rndr::ShaderParameter>& Rndr::Canvas::Shader::GetParame
     return m_parameters;
 }
 
-const Rndr::ShaderParameter* Rndr::Canvas::Shader::FindParameter(const Opal::StringUtf8& name) const
+const Rndr::ShaderParameter* Rndr::Canvas::Shader::FindParameter(Opal::StringViewUtf8 name) const
 {
     for (u64 i = 0; i < m_parameters.GetSize(); ++i)
     {
-        if (m_parameters[i].name == name)
+        if (m_parameters[i]->name == name)
         {
-            return &m_parameters[i];
+            return &*m_parameters[i];
         }
     }
     return nullptr;

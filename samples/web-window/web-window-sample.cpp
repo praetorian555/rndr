@@ -223,7 +223,7 @@ private:
 
         WGPUSurfaceCapabilities capabilities = WGPU_SURFACE_CAPABILITIES_INIT;
         wgpuSurfaceGetCapabilities(sample->m_surface, sample->m_adapter, &capabilities);
-        sample->m_format = capabilities.formatCount > 0 ? capabilities.formats[0] : WGPUTextureFormat_BGRA8Unorm;
+        sample->m_format = capabilities.formatCount > 0 ? *capabilities.formats[0] : WGPUTextureFormat_BGRA8Unorm;
         wgpuSurfaceCapabilitiesFreeMembers(capabilities);
 
         sample->m_status = "clearing through WebGPU";

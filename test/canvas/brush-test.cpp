@@ -295,11 +295,11 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         REQUIRE(brush.SetUniform("brightness", value) == Rndr::ErrorCode::Success);
 
         REQUIRE(brush.GetUniforms().GetSize() == 1);
-        REQUIRE(brush.GetUniforms()[0].name == "brightness");
-        REQUIRE(brush.GetUniforms()[0].data.GetSize() == sizeof(float));
+        REQUIRE(brush.GetUniforms()[0]->name == "brightness");
+        REQUIRE(brush.GetUniforms()[0]->data.GetSize() == sizeof(float));
 
         float stored = 0.0f;
-        memcpy(&stored, brush.GetUniforms()[0].data.GetData(), sizeof(float));
+        memcpy(&stored, brush.GetUniforms()[0]->data.GetData(), sizeof(float));
         REQUIRE(stored == 42.0f);
     }
 
@@ -312,7 +312,7 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         REQUIRE(brush.GetUniforms().GetSize() == 1);
 
         float stored = 0.0f;
-        memcpy(&stored, brush.GetUniforms()[0].data.GetData(), sizeof(float));
+        memcpy(&stored, brush.GetUniforms()[0]->data.GetData(), sizeof(float));
         REQUIRE(stored == 2.0f);
     }
 
@@ -332,10 +332,10 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         REQUIRE(brush.SetUniform("mvp", mvp) == Rndr::ErrorCode::Success);
 
         REQUIRE(brush.GetUniforms().GetSize() == 1);
-        REQUIRE(brush.GetUniforms()[0].data.GetSize() == sizeof(MVP));
+        REQUIRE(brush.GetUniforms()[0]->data.GetSize() == sizeof(MVP));
 
         MVP stored = {};
-        memcpy(&stored, brush.GetUniforms()[0].data.GetData(), sizeof(MVP));
+        memcpy(&stored, brush.GetUniforms()[0]->data.GetData(), sizeof(MVP));
         REQUIRE(stored.data[0] == 1.0f);
         REQUIRE(stored.data[15] == 1.0f);
     }
@@ -348,9 +348,9 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         REQUIRE(brush.SetUniform("offset", 10) == Rndr::ErrorCode::Success);
 
         REQUIRE(brush.GetUniforms().GetSize() == 3);
-        REQUIRE(brush.GetUniforms()[0].name == "alpha");
-        REQUIRE(brush.GetUniforms()[1].name == "scale");
-        REQUIRE(brush.GetUniforms()[2].name == "offset");
+        REQUIRE(brush.GetUniforms()[0]->name == "alpha");
+        REQUIRE(brush.GetUniforms()[1]->name == "scale");
+        REQUIRE(brush.GetUniforms()[2]->name == "offset");
     }
 
     SECTION("SetTexture stores binding")
@@ -366,8 +366,8 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         brush.SetTexture("diffuse", tex);
 
         REQUIRE(brush.GetTextures().GetSize() == 1);
-        REQUIRE(brush.GetTextures()[0].name == "diffuse");
-        REQUIRE(brush.GetTextures()[0].texture == &tex);
+        REQUIRE(brush.GetTextures()[0]->name == "diffuse");
+        REQUIRE(brush.GetTextures()[0]->texture == &tex);
     }
 
     SECTION("SetTexture updates existing binding")
@@ -385,7 +385,7 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         brush.SetTexture("diffuse", tex2);
 
         REQUIRE(brush.GetTextures().GetSize() == 1);
-        REQUIRE(brush.GetTextures()[0].texture == &tex2);
+        REQUIRE(brush.GetTextures()[0]->texture == &tex2);
     }
 
     SECTION("SetBuffer stores binding")
@@ -396,8 +396,8 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         brush.SetBuffer("data", buf);
 
         REQUIRE(brush.GetBuffers().GetSize() == 1);
-        REQUIRE(brush.GetBuffers()[0].name == "data");
-        REQUIRE(brush.GetBuffers()[0].buffer == &buf);
+        REQUIRE(brush.GetBuffers()[0]->name == "data");
+        REQUIRE(brush.GetBuffers()[0]->buffer == &buf);
     }
 
     SECTION("Move transfers bindings")
@@ -418,9 +418,9 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         Rndr::Canvas::Brush const moved(std::move(brush));
         REQUIRE(moved.IsValid());
         REQUIRE(moved.GetUniforms().GetSize() == 1);
-        REQUIRE(moved.GetUniforms()[0].name == "alpha");
+        REQUIRE(moved.GetUniforms()[0]->name == "alpha");
         REQUIRE(moved.GetTextures().GetSize() == 1);
-        REQUIRE(moved.GetTextures()[0].name == "diffuse");
+        REQUIRE(moved.GetTextures()[0]->name == "diffuse");
         REQUIRE_FALSE(brush.IsValid());
     }
 
@@ -435,10 +435,10 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         Rndr::Canvas::Brush const clone = CanvasTest::Unwrap(brush.Clone());
         REQUIRE(clone.IsValid());
         REQUIRE(clone.GetUniforms().GetSize() == 1);
-        REQUIRE(clone.GetUniforms()[0].name == "brightness");
+        REQUIRE(clone.GetUniforms()[0]->name == "brightness");
 
         float stored = 0.0f;
-        memcpy(&stored, clone.GetUniforms()[0].data.GetData(), sizeof(float));
+        memcpy(&stored, clone.GetUniforms()[0]->data.GetData(), sizeof(float));
         REQUIRE(stored == 0.8f);
 
         // Original still valid.
@@ -511,8 +511,8 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         REQUIRE(brush.SetShader(shader) == Rndr::ErrorCode::Success);
 
         REQUIRE(brush.GetUniformBufferSlots().GetSize() == 1);
-        REQUIRE(brush.GetUniformBufferSlots()[0].gpu_buffer.IsValid());
-        REQUIRE(brush.GetUniformBufferSlots()[0].dirty == false);
+        REQUIRE(brush.GetUniformBufferSlots()[0]->gpu_buffer.IsValid());
+        REQUIRE(brush.GetUniformBufferSlots()[0]->dirty == false);
     }
 
     SECTION("SetShader creates UBO slots for standalone uniforms")
@@ -522,7 +522,7 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         REQUIRE(brush.SetShader(shader) == Rndr::ErrorCode::Success);
 
         REQUIRE(brush.GetUniformBufferSlots().GetSize() >= 1);
-        REQUIRE(brush.GetUniformBufferSlots()[0].gpu_buffer.IsValid());
+        REQUIRE(brush.GetUniformBufferSlots()[0]->gpu_buffer.IsValid());
     }
 
     SECTION("SetShader with no uniforms creates no UBO slots")
@@ -543,7 +543,7 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         const float roughness = 0.75f;
         REQUIRE(brush.SetUniform("roughness", roughness) == Rndr::ErrorCode::Success);
 
-        REQUIRE(brush.GetUniformBufferSlots()[0].dirty == true);
+        REQUIRE(brush.GetUniformBufferSlots()[0]->dirty == true);
         // Value went to UBO slot, not to m_uniforms.
         REQUIRE(brush.GetUniforms().IsEmpty());
     }
@@ -558,7 +558,7 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         REQUIRE(brush.SetUniform("unknown_param", unknown) == Rndr::ErrorCode::Success);
 
         REQUIRE(brush.GetUniforms().GetSize() == 1);
-        REQUIRE(brush.GetUniforms()[0].name == "unknown_param");
+        REQUIRE(brush.GetUniforms()[0]->name == "unknown_param");
     }
 
     SECTION("UploadUniforms clears dirty flag")
@@ -569,10 +569,10 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
 
         const float roughness = 0.75f;
         REQUIRE(brush.SetUniform("roughness", roughness) == Rndr::ErrorCode::Success);
-        REQUIRE(brush.GetUniformBufferSlots()[0].dirty == true);
+        REQUIRE(brush.GetUniformBufferSlots()[0]->dirty == true);
 
         REQUIRE(brush.UploadUniforms() == Rndr::ErrorCode::Success);
-        REQUIRE(brush.GetUniformBufferSlots()[0].dirty == false);
+        REQUIRE(brush.GetUniformBufferSlots()[0]->dirty == false);
     }
 
     SECTION("Move transfers UBO slots")
@@ -586,7 +586,7 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         const Rndr::Canvas::Brush moved(std::move(brush));
         REQUIRE(moved.IsValid());
         REQUIRE(moved.GetUniformBufferSlots().GetSize() == 1);
-        REQUIRE(moved.GetUniformBufferSlots()[0].gpu_buffer.IsValid());
+        REQUIRE(moved.GetUniformBufferSlots()[0]->gpu_buffer.IsValid());
     }
 
     SECTION("Clone deep-copies UBO slots")
@@ -600,8 +600,8 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
 
         Rndr::Canvas::Brush const clone = CanvasTest::Unwrap(brush.Clone());
         REQUIRE(clone.GetUniformBufferSlots().GetSize() == 1);
-        REQUIRE(clone.GetUniformBufferSlots()[0].gpu_buffer.IsValid());
-        REQUIRE(clone.GetUniformBufferSlots()[0].dirty == true);
+        REQUIRE(clone.GetUniformBufferSlots()[0]->gpu_buffer.IsValid());
+        REQUIRE(clone.GetUniformBufferSlots()[0]->dirty == true);
 
         // Original still valid.
         REQUIRE(brush.IsValid());
@@ -631,9 +631,9 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         bool found_dirty = false;
         for (Rndr::u64 i = 0; i < brush.GetUniformBufferSlots().GetSize(); ++i)
         {
-            if (brush.GetUniformBufferSlots()[i].binding_index == param->binding_index)
+            if (brush.GetUniformBufferSlots()[i]->binding_index == param->binding_index)
             {
-                found_dirty = brush.GetUniformBufferSlots()[i].dirty;
+                found_dirty = brush.GetUniformBufferSlots()[i]->dirty;
                 break;
             }
         }
@@ -665,9 +665,9 @@ TEST_CASE("Canvas Brush", "[canvas][brush]")
         const Rndr::Canvas::UniformBufferSlot* slot = nullptr;
         for (Rndr::u64 i = 0; i < brush.GetUniformBufferSlots().GetSize(); ++i)
         {
-            if (brush.GetUniformBufferSlots()[i].binding_index == param->binding_index)
+            if (brush.GetUniformBufferSlots()[i]->binding_index == param->binding_index)
             {
-                slot = &brush.GetUniformBufferSlots()[i];
+                slot = &*brush.GetUniformBufferSlots()[i];
                 break;
             }
         }

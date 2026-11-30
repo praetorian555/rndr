@@ -123,7 +123,7 @@ Rndr::i32 Rndr::WindowsApplication::ProcessMessage(HWND window_handle, UINT msg_
             Opal::EncodingUtf16LE<char16> encoding = Opal::EncodingUtf16LE<char16>();
             uchar32 utf32_char = 0;
             Opal::ArrayView<const char16> input_view{&character, &character + 1};
-            encoding.DecodeOne(input_view, utf32_char);
+            RNDR_LOG_IF_FAILED(encoding.DecodeOne(input_view, utf32_char));
             const bool is_repeated = (param_l & 0x40000000) == 0;
             m_message_handler->OnCharacter(window_checked, utf32_char, is_repeated);
             return 0;
@@ -520,7 +520,7 @@ bool OpenClipboardRetrying()
 }
 }  // namespace
 
-Rndr::ErrorCode Rndr::WindowsApplication::SetClipboardText(const Opal::StringUtf8& text)
+Rndr::ErrorCode Rndr::WindowsApplication::SetClipboardText(Opal::StringViewUtf8 text)
 {
     Opal::StringWide wide_text;
     if (Opal::Transcode(text, wide_text) != Opal::ErrorCode::Success)
@@ -579,7 +579,7 @@ Opal::Expected<Opal::StringUtf8, Rndr::ErrorCode> Rndr::WindowsApplication::GetC
         ::CloseClipboard();
         return Result(Opal::StringUtf8());
     }
-    const Opal::StringWide wide_text(source);
+    const Opal::StringViewWide wide_text(source);
     ::GlobalUnlock(memory);
     ::CloseClipboard();
 
@@ -623,8 +623,8 @@ Opal::StringUtf8 GetMonitorFriendlyName(const wchar_t* gdi_device_name)
         return Opal::StringUtf8();
     }
 
-    Opal::DynamicArray<DISPLAYCONFIG_PATH_INFO> paths(path_count);
-    Opal::DynamicArray<DISPLAYCONFIG_MODE_INFO> modes(mode_count);
+    Opal::DynamicArray<DISPLAYCONFIG_PATH_INFO> paths = Opal::DynamicArray<DISPLAYCONFIG_PATH_INFO>::Create(path_count).GetValue();
+    Opal::DynamicArray<DISPLAYCONFIG_MODE_INFO> modes = Opal::DynamicArray<DISPLAYCONFIG_MODE_INFO>::Create(mode_count).GetValue();
     if (::QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, paths.GetData(), &mode_count, modes.GetData(), nullptr) != ERROR_SUCCESS)
     {
         return Opal::StringUtf8();
@@ -635,8 +635,8 @@ Opal::StringUtf8 GetMonitorFriendlyName(const wchar_t* gdi_device_name)
         DISPLAYCONFIG_SOURCE_DEVICE_NAME source_name = {};
         source_name.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
         source_name.header.size = sizeof(source_name);
-        source_name.header.adapterId = paths[i].sourceInfo.adapterId;
-        source_name.header.id = paths[i].sourceInfo.id;
+        source_name.header.adapterId = paths[i]->sourceInfo.adapterId;
+        source_name.header.id = paths[i]->sourceInfo.id;
         if (::DisplayConfigGetDeviceInfo(&source_name.header) != ERROR_SUCCESS)
         {
             continue;
@@ -650,8 +650,8 @@ Opal::StringUtf8 GetMonitorFriendlyName(const wchar_t* gdi_device_name)
         DISPLAYCONFIG_TARGET_DEVICE_NAME target_name = {};
         target_name.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
         target_name.header.size = sizeof(target_name);
-        target_name.header.adapterId = paths[i].targetInfo.adapterId;
-        target_name.header.id = paths[i].targetInfo.id;
+        target_name.header.adapterId = paths[i]->targetInfo.adapterId;
+        target_name.header.id = paths[i]->targetInfo.id;
         if (::DisplayConfigGetDeviceInfo(&target_name.header) != ERROR_SUCCESS)
         {
             continue;
@@ -659,9 +659,8 @@ Opal::StringUtf8 GetMonitorFriendlyName(const wchar_t* gdi_device_name)
 
         if (target_name.flags.friendlyNameFromEdid)
         {
-            Opal::StringWide wide_name(target_name.monitorFriendlyDeviceName);
-            Opal::StringUtf8 utf8_name(wide_name.GetSize() * 4, '\0');
-            if (Opal::Transcode(wide_name, utf8_name) == Opal::ErrorCode::Success)
+            Opal::StringUtf8 utf8_name;
+            if (Opal::Transcode(Opal::StringViewWide(target_name.monitorFriendlyDeviceName), utf8_name) == Opal::ErrorCode::Success)
             {
                 return utf8_name;
             }
@@ -702,9 +701,8 @@ Rndr::MonitorInfo MonitorInfoFromHMONITOR(HMONITOR hmonitor, Rndr::i32 index)
     if (info.name.IsEmpty())
     {
         // Fallback to GDI device name if friendly name is unavailable.
-        Opal::StringWide wide_name(mi.szDevice);
-        Opal::StringUtf8 utf8_name(wide_name.GetSize() * 4, '\0');
-        if (Opal::Transcode(wide_name, utf8_name) == Opal::ErrorCode::Success)
+        Opal::StringUtf8 utf8_name;
+        if (Opal::Transcode(Opal::StringViewWide(mi.szDevice), utf8_name) == Opal::ErrorCode::Success)
         {
             info.name = std::move(utf8_name);
         }
@@ -722,7 +720,7 @@ struct EnumMonitorsData
 BOOL CALLBACK EnumMonitorsCallback(HMONITOR hmonitor, HDC, LPRECT, LPARAM user_data)
 {
     auto* data = reinterpret_cast<EnumMonitorsData*>(user_data);
-    data->monitors->PushBack(MonitorInfoFromHMONITOR(hmonitor, data->current_index));
+    RNDR_LOG_IF_FAILED(data->monitors->PushBack(MonitorInfoFromHMONITOR(hmonitor, data->current_index)));
     data->current_index++;
     return TRUE;
 }

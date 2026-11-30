@@ -148,15 +148,12 @@ template <typename T, Rndr::i32 k_in_place_count>
 class BarrierBatch
 {
 public:
-    explicit BarrierBatch(Rndr::i32 count) : m_count(count)
-    {
-        if (count > k_in_place_count)
-        {
-            m_heap.Resize(count);
-        }
-    }
+    explicit BarrierBatch(Rndr::i32 count) : m_count(count) {}
 
-    T& operator[](Rndr::i32 index) { return m_count > k_in_place_count ? m_heap[index] : m_in_place[index]; }
+    /** Takes the memory a batch that does not fit in place needs. */
+    [[nodiscard]] Opal::ErrorCode Allocate() { return m_count > k_in_place_count ? m_heap.Resize(m_count) : Opal::ErrorCode::Success; }
+
+    T& operator[](Rndr::i32 index) { return m_count > k_in_place_count ? *m_heap[index] : *m_in_place[index]; }
     [[nodiscard]] const T* GetData() const { return m_count > k_in_place_count ? m_heap.GetData() : m_in_place.GetData(); }
     [[nodiscard]] Rndr::u32 GetCount() const { return static_cast<Rndr::u32>(m_count); }
 
@@ -244,19 +241,22 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdBarriers(const Barriers& barriers
     // Eight of each covers every batch this repository issues, and a bigger one still works.
     constexpr i32 k_in_place_count = 8;
     BarrierBatch<VkMemoryBarrier2, k_in_place_count> memory_barriers(static_cast<i32>(barriers.memory.GetSize()));
+    OPAL_TRY(memory_barriers.Allocate());
     for (i32 i = 0; i < barriers.memory.GetSize(); ++i)
     {
-        memory_barriers[i] = ToVkMemoryBarrier(barriers.memory[i]);
+        memory_barriers[i] = ToVkMemoryBarrier(*barriers.memory[i]);
     }
     BarrierBatch<VkBufferMemoryBarrier2, k_in_place_count> buffer_barriers(static_cast<i32>(barriers.buffer.GetSize()));
+    OPAL_TRY(buffer_barriers.Allocate());
     for (i32 i = 0; i < barriers.buffer.GetSize(); ++i)
     {
-        buffer_barriers[i] = ToVkBufferBarrier(barriers.buffer[i]);
+        buffer_barriers[i] = ToVkBufferBarrier(*barriers.buffer[i]);
     }
     BarrierBatch<VkImageMemoryBarrier2, k_in_place_count> image_barriers(static_cast<i32>(barriers.texture.GetSize()));
+    OPAL_TRY(image_barriers.Allocate());
     for (i32 i = 0; i < barriers.texture.GetSize(); ++i)
     {
-        image_barriers[i] = ToVkImageBarrier(barriers.texture[i]);
+        image_barriers[i] = ToVkImageBarrier(*barriers.texture[i]);
     }
 
     const VkDependencyInfo dependency_info{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
@@ -384,7 +384,7 @@ static Opal::Expected<Rndr::Forge::ImageLayout, Rndr::ErrorCode> ResolveTransfer
     Forge::ImageLayout layout = Forge::ImageLayout::Undefined;
     for (i32 i = 0; i < regions.GetSize(); ++i)
     {
-        const Forge::ImageSubresourceLayers& subresource = regions[i].*member;
+        const Forge::ImageSubresourceLayers& subresource = (*regions[i]).*member;
         const Forge::ImageSubresourceRange range{.aspect_mask = subresource.aspect_mask,
                                                  .first_mip_level = subresource.mip_level,
                                                  .mip_level_count = 1,
@@ -643,10 +643,10 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdCopyBuffer(const Buffer& source, 
     }
     RNDR_FORGE_CHECK(ValidateBufferUsage(source, BufferUsageBits::TransferSource, "source", "Buffer copy"));
     RNDR_FORGE_CHECK(ValidateBufferUsage(destination, BufferUsageBits::TransferDestination, "destination", "Buffer copy"));
-    Opal::DynamicArray<VkBufferCopy> copy_regions(regions.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<VkBufferCopy> copy_regions, Opal::DynamicArray<VkBufferCopy>::Create(regions.GetSize()));
     for (i32 i = 0; i < regions.GetSize(); ++i)
     {
-        const BufferCopyRegion& region = regions[i];
+        const BufferCopyRegion& region = *regions[i];
         if (region.source_offset > source.GetSize() || region.destination_offset > destination.GetSize())
         {
             RNDR_LOG_ERROR("Forge: a buffer copy starts past the end of a buffer");
@@ -658,7 +658,7 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdCopyBuffer(const Buffer& source, 
                              : region.size;
         RNDR_FORGE_CHECK(ValidateBufferRange(source, region.source_offset, size, "source", "Buffer copy"));
         RNDR_FORGE_CHECK(ValidateBufferRange(destination, region.destination_offset, size, "destination", "Buffer copy"));
-        copy_regions[i] = {.srcOffset = region.source_offset, .dstOffset = region.destination_offset, .size = size};
+        *copy_regions[i] = {.srcOffset = region.source_offset, .dstOffset = region.destination_offset, .size = size};
     }
     vkCmdCopyBuffer(m_native_command_buffer, source.GetNativeBuffer(), destination.GetNativeBuffer(),
                     static_cast<u32>(copy_regions.GetSize()), copy_regions.GetData());
@@ -724,16 +724,16 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdCopyBufferToTexture(const Buffer&
     }
     RNDR_FORGE_CHECK(ValidateBufferUsage(buffer, BufferUsageBits::TransferSource, "source", "Buffer to texture copy"));
     RNDR_FORGE_CHECK(ValidateTextureUsage(texture, TextureUsageBits::TransferDestination, "destination", "Buffer to texture copy"));
-    Opal::DynamicArray<VkBufferImageCopy> copy_regions(regions.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<VkBufferImageCopy> copy_regions, Opal::DynamicArray<VkBufferImageCopy>::Create(regions.GetSize()));
     for (i32 i = 0; i < regions.GetSize(); ++i)
     {
         Opal::Expected<VkBufferImageCopy, ErrorCode> copy_region =
-            ToVkBufferImageCopy(buffer, texture, regions[i], "source", "Buffer to texture copy");
+            ToVkBufferImageCopy(buffer, texture, *regions[i], "source", "Buffer to texture copy");
         if (!copy_region.HasValue())
         {
             return copy_region.GetError();
         }
-        copy_regions[i] = copy_region.GetValue();
+        *copy_regions[i] = copy_region.GetValue();
     }
     const Opal::Expected<ImageLayout, ErrorCode> texture_layout = ResolveTransferLayout(
         texture, regions, &BufferTextureCopyRegion::texture_subresource, false, "destination", "Buffer to texture copy");
@@ -751,10 +751,10 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdCopyBufferToTexture(const Buffer&
 {
     // One region per mip level, laid out the way the bitmap packs them. The aspect and the extent come from the
     // texture through the general path below, so this no longer assumes a color format.
-    Opal::DynamicArray<BufferTextureCopyRegion> regions(bitmap.GetMipCount());
+    OPAL_TRY_LET(Opal::DynamicArray<BufferTextureCopyRegion> regions, Opal::DynamicArray<BufferTextureCopyRegion>::Create(bitmap.GetMipCount()));
     for (u32 mip_level = 0; mip_level < bitmap.GetMipCount(); ++mip_level)
     {
-        regions[mip_level] = {.buffer_offset = bitmap.GetMipLevelOffset(static_cast<i32>(mip_level)),
+        *regions[mip_level] = {.buffer_offset = bitmap.GetMipLevelOffset(static_cast<i32>(mip_level)),
                               .texture_subresource = {.mip_level = mip_level}};
     }
     return CmdCopyBufferToTexture(buffer, texture, regions);
@@ -769,16 +769,16 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdCopyTextureToBuffer(const Texture
     }
     RNDR_FORGE_CHECK(ValidateTextureUsage(texture, TextureUsageBits::TransferSource, "source", "Texture to buffer copy"));
     RNDR_FORGE_CHECK(ValidateBufferUsage(buffer, BufferUsageBits::TransferDestination, "destination", "Texture to buffer copy"));
-    Opal::DynamicArray<VkBufferImageCopy> copy_regions(regions.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<VkBufferImageCopy> copy_regions, Opal::DynamicArray<VkBufferImageCopy>::Create(regions.GetSize()));
     for (i32 i = 0; i < regions.GetSize(); ++i)
     {
         Opal::Expected<VkBufferImageCopy, ErrorCode> copy_region =
-            ToVkBufferImageCopy(buffer, texture, regions[i], "destination", "Texture to buffer copy");
+            ToVkBufferImageCopy(buffer, texture, *regions[i], "destination", "Texture to buffer copy");
         if (!copy_region.HasValue())
         {
             return copy_region.GetError();
         }
-        copy_regions[i] = copy_region.GetValue();
+        *copy_regions[i] = copy_region.GetValue();
     }
     const Opal::Expected<ImageLayout, ErrorCode> texture_layout =
         ResolveTransferLayout(texture, regions, &BufferTextureCopyRegion::texture_subresource, true, "source", "Texture to buffer copy");
@@ -800,10 +800,10 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdCopyTexture(const Texture& source
     }
     RNDR_FORGE_CHECK(ValidateTextureUsage(source, TextureUsageBits::TransferSource, "source", "Texture copy"));
     RNDR_FORGE_CHECK(ValidateTextureUsage(destination, TextureUsageBits::TransferDestination, "destination", "Texture copy"));
-    Opal::DynamicArray<VkImageCopy> copy_regions(regions.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<VkImageCopy> copy_regions, Opal::DynamicArray<VkImageCopy>::Create(regions.GetSize()));
     for (i32 i = 0; i < regions.GetSize(); ++i)
     {
-        const TextureCopyRegion& region = regions[i];
+        const TextureCopyRegion& region = *regions[i];
         // The extent is resolved against the source and then checked against the destination, so a zero extent
         // means the rest of the source mip level and still has to fit where it is going.
         const Opal::Expected<VkExtent3D, ErrorCode> extent_result =
@@ -820,7 +820,7 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdCopyTexture(const Texture& source
         {
             return destination_extent.GetError();
         }
-        copy_regions[i] = {
+        *copy_regions[i] = {
             .srcSubresource = ToVkSubresourceLayers(region.source, source.GetDesc().format),
             .srcOffset = {.x = region.source_offset.x, .y = region.source_offset.y, .z = region.source_offset.z},
             .dstSubresource = ToVkSubresourceLayers(region.destination, destination.GetDesc().format),
@@ -872,10 +872,10 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdResolveTexture(const Texture& sou
         RNDR_LOG_ERROR("Forge: Texture resolve needs the source and the destination texture in the same format");
         return ErrorCode::InvalidArgument;
     }
-    Opal::DynamicArray<VkImageResolve> resolve_regions(regions.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<VkImageResolve> resolve_regions, Opal::DynamicArray<VkImageResolve>::Create(regions.GetSize()));
     for (i32 i = 0; i < regions.GetSize(); ++i)
     {
-        const TextureCopyRegion& region = regions[i];
+        const TextureCopyRegion& region = *regions[i];
         // The extent is resolved against the source and then checked against the destination, the way a copy
         // does, so a zero extent means the rest of the source mip level and still has to fit where it is going.
         const Opal::Expected<VkExtent3D, ErrorCode> extent_result =
@@ -892,7 +892,7 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdResolveTexture(const Texture& sou
         {
             return destination_extent.GetError();
         }
-        resolve_regions[i] = {
+        *resolve_regions[i] = {
             .srcSubresource = ToVkSubresourceLayers(region.source, source.GetDesc().format),
             .srcOffset = {.x = region.source_offset.x, .y = region.source_offset.y, .z = region.source_offset.z},
             .dstSubresource = ToVkSubresourceLayers(region.destination, destination.GetDesc().format),
@@ -958,17 +958,17 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdBlitTexture(const Texture& source
         return ErrorCode::FeatureNotSupported;
     }
     RNDR_FORGE_TRANSLATE(vk_filter, ToVkFilter(filter), "the blit filter");
-    Opal::DynamicArray<VkImageBlit> blit_regions(regions.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<VkImageBlit> blit_regions, Opal::DynamicArray<VkImageBlit>::Create(regions.GetSize()));
     for (i32 i = 0; i < regions.GetSize(); ++i)
     {
-        const TextureBlitRegion& region = regions[i];
+        const TextureBlitRegion& region = *regions[i];
         VkImageBlit blit{.srcSubresource = ToVkSubresourceLayers(region.source, source.GetDesc().format),
                          .dstSubresource = ToVkSubresourceLayers(region.destination, destination.GetDesc().format)};
         RNDR_FORGE_CHECK(
             ResolveBlitBox(source, region.source, region.source_offset, region.source_extent, "source", "Texture blit", blit.srcOffsets));
         RNDR_FORGE_CHECK(ResolveBlitBox(destination, region.destination, region.destination_offset, region.destination_extent,
                                         "destination", "Texture blit", blit.dstOffsets));
-        blit_regions[i] = blit;
+        *blit_regions[i] = blit;
     }
     const Opal::Expected<ImageLayout, ErrorCode> source_layout =
         ResolveTransferLayout(source, regions, &TextureBlitRegion::source, true, "source", "Texture blit");
@@ -1040,7 +1040,7 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdGenerateMips(Texture& texture, Im
     }
     last_to_final.GetValue().subresource_range.first_mip_level = desc.mip_level_count - 1;
     last_to_final.GetValue().subresource_range.mip_level_count = 1;
-    const TextureBarrier final_barriers[2] = {sources_to_final.GetValue().Clone(), last_to_final.GetValue().Clone()};
+    const TextureBarrier final_barriers[2] = {std::move(sources_to_final).GetValue(), std::move(last_to_final).GetValue()};
     return CmdTextureBarriers({final_barriers, 2});
 }
 
@@ -1325,7 +1325,7 @@ static Opal::Expected<VkRenderingAttachmentInfo, Rndr::ErrorCode> ToVkRenderingA
                                role);
                 return Result(ErrorCode::InvalidArgument);
             }
-            const Vector4f& color = attachment.clear_value.Get<Vector4f>();
+            const Vector4f& color = attachment.clear_value.GetUnchecked<Vector4f>();
             info.clearValue = {.color = {.float32 = {color.r, color.g, color.b, color.a}}};
         }
         else
@@ -1338,7 +1338,7 @@ static Opal::Expected<VkRenderingAttachmentInfo, Rndr::ErrorCode> ToVkRenderingA
                     role);
                 return Result(ErrorCode::InvalidArgument);
             }
-            const Forge::DepthStencilClearValue& depth_stencil = attachment.clear_value.Get<Forge::DepthStencilClearValue>();
+            const Forge::DepthStencilClearValue& depth_stencil = attachment.clear_value.GetUnchecked<Forge::DepthStencilClearValue>();
             info.clearValue = {.depthStencil = {.depth = depth_stencil.depth, .stencil = depth_stencil.stencil}};
         }
     }
@@ -1371,22 +1371,22 @@ static Rndr::ErrorCode BeginRenderPass(const Rndr::Forge::Device& device, VkComm
     Opal::DynamicArray<VkClearValue> clear_values;
     for (i32 i = 0; i < color_attachments.GetSize(); ++i)
     {
-        const VkRenderingAttachmentInfo& info = color_attachments[i];
-        key.color_attachments.PushBack(Forge::RenderPassAttachment{.format = color_shapes[i].format,
-                                                                   .samples = color_shapes[i].samples,
+        const VkRenderingAttachmentInfo& info = *color_attachments[i];
+        OPAL_TRY(key.color_attachments.PushBack(Forge::RenderPassAttachment{.format = color_shapes[i]->format,
+                                                                   .samples = color_shapes[i]->samples,
                                                                    .load_op = info.loadOp,
                                                                    .store_op = info.storeOp,
-                                                                   .layout = info.imageLayout});
-        key.color_resolve_layouts.PushBack(info.resolveMode != VK_RESOLVE_MODE_NONE ? info.resolveImageLayout : VK_IMAGE_LAYOUT_UNDEFINED);
-        views.PushBack(info.imageView);
-        clear_values.PushBack(info.clearValue);
+                                                                   .layout = info.imageLayout}));
+        OPAL_TRY(key.color_resolve_layouts.PushBack(info.resolveMode != VK_RESOLVE_MODE_NONE ? info.resolveImageLayout : VK_IMAGE_LAYOUT_UNDEFINED));
+        OPAL_TRY(views.PushBack(info.imageView));
+        OPAL_TRY(clear_values.PushBack(info.clearValue));
     }
     for (const VkRenderingAttachmentInfo& info : color_attachments)
     {
         if (info.resolveMode != VK_RESOLVE_MODE_NONE)
         {
-            views.PushBack(info.resolveImageView);
-            clear_values.PushBack(VkClearValue{});
+            OPAL_TRY(views.PushBack(info.resolveImageView));
+            OPAL_TRY(clear_values.PushBack(VkClearValue{}));
         }
     }
     if (depth_attachment != nullptr || stencil_attachment != nullptr)
@@ -1428,11 +1428,11 @@ static Rndr::ErrorCode BeginRenderPass(const Rndr::Forge::Device& device, VkComm
         key.depth_stencil_attachment = attachment;
         key.depth_resolve_mode = depth_attachment != nullptr ? depth_attachment->resolveMode : VK_RESOLVE_MODE_NONE;
         key.stencil_resolve_mode = stencil_attachment != nullptr ? stencil_attachment->resolveMode : VK_RESOLVE_MODE_NONE;
-        views.PushBack(either.imageView);
+        OPAL_TRY(views.PushBack(either.imageView));
         VkClearValue clear_value{};
         clear_value.depthStencil.depth = depth_attachment != nullptr ? depth_attachment->clearValue.depthStencil.depth : 0.0f;
         clear_value.depthStencil.stencil = stencil_attachment != nullptr ? stencil_attachment->clearValue.depthStencil.stencil : 0;
-        clear_values.PushBack(clear_value);
+        OPAL_TRY(clear_values.PushBack(clear_value));
         const VkRenderingAttachmentInfo* resolving = nullptr;
         if (key.depth_resolve_mode != VK_RESOLVE_MODE_NONE)
         {
@@ -1445,8 +1445,8 @@ static Rndr::ErrorCode BeginRenderPass(const Rndr::Forge::Device& device, VkComm
         if (resolving != nullptr)
         {
             key.depth_stencil_resolve_layout = resolving->resolveImageLayout;
-            views.PushBack(resolving->resolveImageView);
-            clear_values.PushBack(VkClearValue{});
+            OPAL_TRY(views.PushBack(resolving->resolveImageView));
+            OPAL_TRY(clear_values.PushBack(VkClearValue{}));
         }
     }
 
@@ -1525,8 +1525,8 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdBeginRendering(const RenderingDes
         {
             return info.GetError();
         }
-        color_attachments.PushBack(info.GetValue());
-        color_shapes.PushBack(shape);
+        OPAL_TRY(color_attachments.PushBack(info.GetValue()));
+        OPAL_TRY(color_shapes.PushBack(shape));
     }
     // Both sides name one texture when both are there, so one shape does for the two.
     AttachmentShape depth_stencil_shape;
@@ -1607,7 +1607,7 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdBeginRendering(const RenderingDes
                             has_stencil ? &stencil_attachment : nullptr, depth_stencil_shape, framebuffer);
         if (framebuffer != VK_NULL_HANDLE)
         {
-            m_framebuffers.PushBack(framebuffer);
+            OPAL_TRY(m_framebuffers.PushBack(framebuffer));
         }
         return status;
     }
@@ -1799,7 +1799,7 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdBindDescriptorSets(const Pipeline
     Opal::DynamicArray<VkDescriptorSet> native_sets;
     for (const auto& set : descriptor_sets)
     {
-        native_sets.PushBack(set->GetNativeDescriptorSet());
+        OPAL_TRY(native_sets.PushBack(set->GetNativeDescriptorSet()));
     }
     vkCmdBindDescriptorSets(m_native_command_buffer, pipeline.GetBindPoint(), pipeline.GetNativePipelineLayout(), first_set,
                             static_cast<u32>(native_sets.GetSize()), native_sets.GetData(), 0, nullptr);
@@ -2320,11 +2320,11 @@ Rndr::ErrorCode CheckAv1Decode(const Rndr::Forge::VideoDecodeDesc& desc, const R
     }
     for (u64 i = 0; i < desc.av1_tile_offsets.GetSize(); ++i)
     {
-        const u64 offset = desc.av1_tile_offsets[i];
-        if (offset >= desc.bitstream_size || desc.av1_tile_sizes[i] > desc.bitstream_size - offset)
+        const u64 offset = *desc.av1_tile_offsets[i];
+        if (offset >= desc.bitstream_size || *desc.av1_tile_sizes[i] > desc.bitstream_size - offset)
         {
             RNDR_LOG_ERROR("Forge: AV1 tile {} at {}, {} bytes long, reaches past the decode's bitstream range of {} bytes", i, offset,
-                           desc.av1_tile_sizes[i], desc.bitstream_size);
+                           *desc.av1_tile_sizes[i], desc.bitstream_size);
             return ErrorCode::InvalidArgument;
         }
     }
@@ -2414,14 +2414,14 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdBeginVideoCoding(const VideoCodin
         RNDR_LOG_ERROR("Forge: an AV1 video coding scope needs the stream's session parameters, which hold its sequence header");
         return ErrorCode::InvalidArgument;
     }
-    Opal::DynamicArray<VkVideoPictureResourceInfoKHR> pictures(desc.reference_slots.GetSize());
-    Opal::DynamicArray<VkVideoReferenceSlotInfoKHR> slots(desc.reference_slots.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<VkVideoPictureResourceInfoKHR> pictures, Opal::DynamicArray<VkVideoPictureResourceInfoKHR>::Create(desc.reference_slots.GetSize()));
+    OPAL_TRY_LET(Opal::DynamicArray<VkVideoReferenceSlotInfoKHR> slots, Opal::DynamicArray<VkVideoReferenceSlotInfoKHR>::Create(desc.reference_slots.GetSize()));
     for (i32 i = 0; i < desc.reference_slots.GetSize(); ++i)
     {
-        const VideoReferenceSlot& slot = desc.reference_slots[i];
+        const VideoReferenceSlot& slot = *desc.reference_slots[i];
         RNDR_FORGE_CHECK(CheckSlotIndex(session, slot.slot_index, true));
-        RNDR_FORGE_CHECK(ToVkPictureResource(slot.picture, pictures[i]));
-        slots[i] = {.sType = VK_STRUCTURE_TYPE_VIDEO_REFERENCE_SLOT_INFO_KHR, .slotIndex = slot.slot_index, .pPictureResource = &pictures[i]};
+        RNDR_FORGE_CHECK(ToVkPictureResource(slot.picture, *pictures[i]));
+        *slots[i] = {.sType = VK_STRUCTURE_TYPE_VIDEO_REFERENCE_SLOT_INFO_KHR, .slotIndex = slot.slot_index, .pPictureResource = &*pictures[i]};
     }
     const VkVideoBeginCodingInfoKHR begin_info{
         .sType = VK_STRUCTURE_TYPE_VIDEO_BEGIN_CODING_INFO_KHR,
@@ -2584,57 +2584,57 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdDecodeVideo(const VideoDecodeDesc
                         .pPictureResource = &r.setup_picture};
     }
     const i64 reference_count = desc.references.GetSize();
-    r.reference_pictures = Opal::DynamicArray<VkVideoPictureResourceInfoKHR>(reference_count);
-    r.reference_slots = Opal::DynamicArray<VkVideoReferenceSlotInfoKHR>(reference_count);
+    OPAL_TRY_LET(r.reference_pictures, Opal::DynamicArray<VkVideoPictureResourceInfoKHR>::Create(reference_count));
+    OPAL_TRY_LET(r.reference_slots, Opal::DynamicArray<VkVideoReferenceSlotInfoKHR>::Create(reference_count));
     if (codec == VideoCodec::H264)
     {
-        r.reference_h264 = Opal::DynamicArray<VkVideoDecodeH264DpbSlotInfoKHR>(reference_count);
-        r.reference_h264_infos = Opal::DynamicArray<StdVideoDecodeH264ReferenceInfo>(reference_count);
+        OPAL_TRY_LET(r.reference_h264, Opal::DynamicArray<VkVideoDecodeH264DpbSlotInfoKHR>::Create(reference_count));
+        OPAL_TRY_LET(r.reference_h264_infos, Opal::DynamicArray<StdVideoDecodeH264ReferenceInfo>::Create(reference_count));
     }
     else if (codec == VideoCodec::H265)
     {
-        r.reference_h265 = Opal::DynamicArray<VkVideoDecodeH265DpbSlotInfoKHR>(reference_count);
-        r.reference_h265_infos = Opal::DynamicArray<StdVideoDecodeH265ReferenceInfo>(reference_count);
+        OPAL_TRY_LET(r.reference_h265, Opal::DynamicArray<VkVideoDecodeH265DpbSlotInfoKHR>::Create(reference_count));
+        OPAL_TRY_LET(r.reference_h265_infos, Opal::DynamicArray<StdVideoDecodeH265ReferenceInfo>::Create(reference_count));
     }
     else
     {
-        r.reference_av1 = Opal::DynamicArray<VkVideoDecodeAV1DpbSlotInfoKHR>(reference_count);
-        r.reference_av1_infos = Opal::DynamicArray<StdVideoDecodeAV1ReferenceInfo>(reference_count);
+        OPAL_TRY_LET(r.reference_av1, Opal::DynamicArray<VkVideoDecodeAV1DpbSlotInfoKHR>::Create(reference_count));
+        OPAL_TRY_LET(r.reference_av1_infos, Opal::DynamicArray<StdVideoDecodeAV1ReferenceInfo>::Create(reference_count));
     }
     for (i64 i = 0; i < reference_count; ++i)
     {
-        const VideoReferenceSlot& reference = desc.references[i];
+        const VideoReferenceSlot& reference = *desc.references[i];
         RNDR_FORGE_CHECK(CheckSlotIndex(session, reference.slot_index, false));
-        RNDR_FORGE_CHECK(ToVkPictureResource(reference.picture, r.reference_pictures[i]));
+        RNDR_FORGE_CHECK(ToVkPictureResource(reference.picture, *r.reference_pictures[i]));
         const void* codec_info = nullptr;
         if (codec == VideoCodec::H264)
         {
-            r.reference_h264_infos[i] = reference.h264_reference;
-            r.reference_h264[i] = {.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H264_DPB_SLOT_INFO_KHR,
-                                   .pStdReferenceInfo = &r.reference_h264_infos[i]};
-            codec_info = &r.reference_h264[i];
+            *r.reference_h264_infos[i] = reference.h264_reference;
+            *r.reference_h264[i] = {.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H264_DPB_SLOT_INFO_KHR,
+                                   .pStdReferenceInfo = &*r.reference_h264_infos[i]};
+            codec_info = &*r.reference_h264[i];
         }
         else if (codec == VideoCodec::H265)
         {
-            r.reference_h265_infos[i] = reference.h265_reference;
-            r.reference_h265[i] = {.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_DPB_SLOT_INFO_KHR,
-                                   .pStdReferenceInfo = &r.reference_h265_infos[i]};
-            codec_info = &r.reference_h265[i];
+            *r.reference_h265_infos[i] = reference.h265_reference;
+            *r.reference_h265[i] = {.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_DPB_SLOT_INFO_KHR,
+                                   .pStdReferenceInfo = &*r.reference_h265_infos[i]};
+            codec_info = &*r.reference_h265[i];
         }
         else
         {
-            r.reference_av1_infos[i] = reference.av1_reference;
-            r.reference_av1[i] = {.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_AV1_DPB_SLOT_INFO_KHR,
-                                  .pStdReferenceInfo = &r.reference_av1_infos[i]};
-            codec_info = &r.reference_av1[i];
+            *r.reference_av1_infos[i] = reference.av1_reference;
+            *r.reference_av1[i] = {.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_AV1_DPB_SLOT_INFO_KHR,
+                                  .pStdReferenceInfo = &*r.reference_av1_infos[i]};
+            codec_info = &*r.reference_av1[i];
         }
-        r.reference_slots[i] = {.sType = VK_STRUCTURE_TYPE_VIDEO_REFERENCE_SLOT_INFO_KHR,
+        *r.reference_slots[i] = {.sType = VK_STRUCTURE_TYPE_VIDEO_REFERENCE_SLOT_INFO_KHR,
                                 .pNext = codec_info,
                                 .slotIndex = reference.slot_index,
-                                .pPictureResource = &r.reference_pictures[i]};
+                                .pPictureResource = &*r.reference_pictures[i]};
     }
 
-    r.slice_offsets = Opal::DynamicArray<u32>(desc.slice_offsets.GetData(), desc.slice_offsets.GetSize());
+    OPAL_TRY_LET(r.slice_offsets, Opal::DynamicArray<u32>::Create(desc.slice_offsets.GetData(), desc.slice_offsets.GetSize()));
     const void* picture_info = nullptr;
     if (codec == VideoCodec::H264)
     {
@@ -2659,10 +2659,10 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdDecodeVideo(const VideoDecodeDesc
         r.av1_picture = desc.av1_picture;
         const StdVideoAV1TileInfo& tile_info = *desc.av1_picture.pTileInfo;
         r.av1_tile_info = tile_info;
-        r.av1_mi_col_starts = Opal::DynamicArray<u16>(tile_info.pMiColStarts, tile_info.TileCols);
-        r.av1_mi_row_starts = Opal::DynamicArray<u16>(tile_info.pMiRowStarts, tile_info.TileRows);
-        r.av1_width_in_sbs_minus_1 = Opal::DynamicArray<u16>(tile_info.pWidthInSbsMinus1, tile_info.TileCols);
-        r.av1_height_in_sbs_minus_1 = Opal::DynamicArray<u16>(tile_info.pHeightInSbsMinus1, tile_info.TileRows);
+        OPAL_TRY_LET(r.av1_mi_col_starts, Opal::DynamicArray<u16>::Create(tile_info.pMiColStarts, tile_info.TileCols));
+        OPAL_TRY_LET(r.av1_mi_row_starts, Opal::DynamicArray<u16>::Create(tile_info.pMiRowStarts, tile_info.TileRows));
+        OPAL_TRY_LET(r.av1_width_in_sbs_minus_1, Opal::DynamicArray<u16>::Create(tile_info.pWidthInSbsMinus1, tile_info.TileCols));
+        OPAL_TRY_LET(r.av1_height_in_sbs_minus_1, Opal::DynamicArray<u16>::Create(tile_info.pHeightInSbsMinus1, tile_info.TileRows));
         r.av1_tile_info.pMiColStarts = r.av1_mi_col_starts.GetData();
         r.av1_tile_info.pMiRowStarts = r.av1_mi_row_starts.GetData();
         r.av1_tile_info.pWidthInSbsMinus1 = r.av1_width_in_sbs_minus_1.GetData();
@@ -2675,8 +2675,8 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdDecodeVideo(const VideoDecodeDesc
         r.av1_picture.pLoopRestoration = CopyInto(desc.av1_picture.pLoopRestoration, r.av1_loop_restoration);
         r.av1_picture.pGlobalMotion = CopyInto(desc.av1_picture.pGlobalMotion, r.av1_global_motion);
         r.av1_picture.pFilmGrain = CopyInto(desc.av1_picture.pFilmGrain, r.av1_film_grain);
-        r.av1_tile_offsets = Opal::DynamicArray<u32>(desc.av1_tile_offsets.GetData(), desc.av1_tile_offsets.GetSize());
-        r.av1_tile_sizes = Opal::DynamicArray<u32>(desc.av1_tile_sizes.GetData(), desc.av1_tile_sizes.GetSize());
+        OPAL_TRY_LET(r.av1_tile_offsets, Opal::DynamicArray<u32>::Create(desc.av1_tile_offsets.GetData(), desc.av1_tile_offsets.GetSize()));
+        OPAL_TRY_LET(r.av1_tile_sizes, Opal::DynamicArray<u32>::Create(desc.av1_tile_sizes.GetData(), desc.av1_tile_sizes.GetSize()));
         r.av1_info = {.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_AV1_PICTURE_INFO_KHR,
                       .pStdPictureInfo = &r.av1_picture,
                       .frameHeaderOffset = desc.av1_frame_header_offset,
@@ -2709,7 +2709,7 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::CmdDecodeVideo(const VideoDecodeDesc
     {
         vkCmdEndQuery(m_native_command_buffer, desc.status_query_pool->GetNativeQueryPool(), desc.status_query);
     }
-    m_video_decodes.PushBack(std::move(record));
+    OPAL_TRY(m_video_decodes.PushBack(std::move(record)));
     return ErrorCode::Success;
 }
 

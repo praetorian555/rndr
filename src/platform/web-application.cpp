@@ -632,9 +632,10 @@ Rndr::Vector2i Rndr::WebApplication::GetCursorPosition() const
     return m_cursor_position;
 }
 
-Rndr::ErrorCode Rndr::WebApplication::SetClipboardText(const Opal::StringUtf8& text)
+Rndr::ErrorCode Rndr::WebApplication::SetClipboardText(Opal::StringViewUtf8 text)
 {
-    if (RndrWriteClipboard(*text) == 0)
+    OPAL_TRY_LET(const Opal::StringUtf8 terminated, text.ToString());
+    if (RndrWriteClipboard(*terminated) == 0)
     {
         RNDR_LOG_ERROR("The page has no clipboard, which takes a secure context such as https or localhost");
         return ErrorCode::FeatureNotSupported;

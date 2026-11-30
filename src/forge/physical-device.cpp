@@ -32,18 +32,19 @@ Opal::Expected<Rndr::Forge::PhysicalDevice, Rndr::ErrorCode> Rndr::Forge::Physic
         return Result(ErrorCode::GraphicsAPIError);
     }
 
-    device.m_queue_family_properties.Resize(queue_family_count);
+    OPAL_TRY(device.m_queue_family_properties.Resize(queue_family_count));
     vkGetPhysicalDeviceQueueFamilyProperties(physical_device, &queue_family_count, device.m_queue_family_properties.GetData());
 
     u32 extension_count = 0;
     vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &extension_count, nullptr);
     if (extension_count > 0)
     {
-        Opal::DynamicArray<VkExtensionProperties> extensions(extension_count);
+        OPAL_TRY_LET(Opal::DynamicArray<VkExtensionProperties> extensions, Opal::DynamicArray<VkExtensionProperties>::Create(extension_count));
         vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &extension_count, extensions.GetData());
         for (const VkExtensionProperties& extension : extensions)
         {
-            device.m_supported_extensions.PushBack(extension.extensionName);
+            OPAL_TRY_LET(Opal::StringUtf8 extension_name, Opal::StringUtf8::Create(extension.extensionName));
+            OPAL_TRY(device.m_supported_extensions.PushBack(std::move(extension_name)));
         }
     }
 
@@ -51,22 +52,22 @@ Opal::Expected<Rndr::Forge::PhysicalDevice, Rndr::ErrorCode> Rndr::Forge::Physic
     // extension, and chaining it without the extension is not allowed.
     if (device.IsExtensionSupported(VK_KHR_VIDEO_QUEUE_EXTENSION_NAME))
     {
-        Opal::DynamicArray<VkQueueFamilyVideoPropertiesKHR> video_properties(queue_family_count);
-        Opal::DynamicArray<VkQueueFamilyQueryResultStatusPropertiesKHR> status_properties(queue_family_count);
-        Opal::DynamicArray<VkQueueFamilyProperties2> properties2(queue_family_count);
+        OPAL_TRY_LET(Opal::DynamicArray<VkQueueFamilyVideoPropertiesKHR> video_properties, Opal::DynamicArray<VkQueueFamilyVideoPropertiesKHR>::Create(queue_family_count));
+        OPAL_TRY_LET(Opal::DynamicArray<VkQueueFamilyQueryResultStatusPropertiesKHR> status_properties, Opal::DynamicArray<VkQueueFamilyQueryResultStatusPropertiesKHR>::Create(queue_family_count));
+        OPAL_TRY_LET(Opal::DynamicArray<VkQueueFamilyProperties2> properties2, Opal::DynamicArray<VkQueueFamilyProperties2>::Create(queue_family_count));
         for (u32 i = 0; i < queue_family_count; ++i)
         {
-            status_properties[i] = {.sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_QUERY_RESULT_STATUS_PROPERTIES_KHR};
-            video_properties[i] = {.sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_VIDEO_PROPERTIES_KHR, .pNext = &status_properties[i]};
-            properties2[i] = {.sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_PROPERTIES_2, .pNext = &video_properties[i]};
+            *status_properties[i] = {.sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_QUERY_RESULT_STATUS_PROPERTIES_KHR};
+            *video_properties[i] = {.sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_VIDEO_PROPERTIES_KHR, .pNext = &*status_properties[i]};
+            *properties2[i] = {.sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_PROPERTIES_2, .pNext = &*video_properties[i]};
         }
         vkGetPhysicalDeviceQueueFamilyProperties2(physical_device, &queue_family_count, properties2.GetData());
-        device.m_video_codec_operations.Resize(queue_family_count, 0u);
-        device.m_query_result_status_support.Resize(queue_family_count, false);
+        OPAL_TRY(device.m_video_codec_operations.Resize(queue_family_count, 0u));
+        OPAL_TRY(device.m_query_result_status_support.Resize(queue_family_count, false));
         for (u32 i = 0; i < queue_family_count; ++i)
         {
-            device.m_video_codec_operations[i] = video_properties[i].videoCodecOperations;
-            device.m_query_result_status_support[i] = status_properties[i].queryResultStatusSupport == VK_TRUE;
+            *device.m_video_codec_operations[i] = video_properties[i]->videoCodecOperations;
+            *device.m_query_result_status_support[i] = status_properties[i]->queryResultStatusSupport == VK_TRUE;
         }
     }
 
@@ -148,7 +149,7 @@ Opal::Optional<Rndr::u32> Rndr::Forge::PhysicalDevice::GetQueueFamilyIndex(VkQue
 {
     for (u32 i = 0; i < m_queue_family_properties.GetSize(); i++)
     {
-        const VkQueueFlags flags = AddImpliedQueueFlags(m_queue_family_properties[i].queueFlags);
+        const VkQueueFlags flags = AddImpliedQueueFlags(m_queue_family_properties[i]->queueFlags);
         if ((flags & queue_flags) == queue_flags && (flags & not_queue_flags) == 0)
         {
             return Opal::Optional<u32>(i);
@@ -189,7 +190,7 @@ Opal::Optional<Rndr::u32> Rndr::Forge::PhysicalDevice::GetPresentQueueFamilyInde
     // surface it cannot present to is caught when a swap chain is created over one.
     for (u32 i = 0; i < m_queue_family_properties.GetSize(); i++)
     {
-        if ((m_queue_family_properties[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0)
+        if ((m_queue_family_properties[i]->queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0)
         {
             return Opal::Optional<u32>(i);
         }
@@ -200,19 +201,19 @@ Opal::Optional<Rndr::u32> Rndr::Forge::PhysicalDevice::GetPresentQueueFamilyInde
 
 VkVideoCodecOperationFlagsKHR Rndr::Forge::PhysicalDevice::GetVideoCodecOperations(u32 queue_family) const
 {
-    return queue_family < m_video_codec_operations.GetSize() ? m_video_codec_operations[queue_family] : 0;
+    return queue_family < m_video_codec_operations.GetSize() ? *m_video_codec_operations[queue_family] : 0;
 }
 
 bool Rndr::Forge::PhysicalDevice::SupportsQueryResultStatus(u32 queue_family) const
 {
-    return queue_family < m_query_result_status_support.GetSize() && m_query_result_status_support[queue_family];
+    return queue_family < m_query_result_status_support.GetSize() && *m_query_result_status_support[queue_family];
 }
 
 Opal::Optional<Rndr::u32> Rndr::Forge::PhysicalDevice::GetDecodeQueueFamilyIndex(VkVideoCodecOperationFlagsKHR codecs) const
 {
     for (u32 i = 0; i < m_queue_family_properties.GetSize(); i++)
     {
-        if ((m_queue_family_properties[i].queueFlags & VK_QUEUE_VIDEO_DECODE_BIT_KHR) != 0 && (GetVideoCodecOperations(i) & codecs) == codecs)
+        if ((m_queue_family_properties[i]->queueFlags & VK_QUEUE_VIDEO_DECODE_BIT_KHR) != 0 && (GetVideoCodecOperations(i) & codecs) == codecs)
         {
             return Opal::Optional<u32>(i);
         }

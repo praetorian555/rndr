@@ -5,8 +5,9 @@
 #include "rndr/log.hpp"
 #include "rndr/trace.hpp"
 
-Opal::Expected<Rndr::Canvas::TimestampQuery, Rndr::ErrorCode> Rndr::Canvas::TimestampQuery::Create(Opal::StringUtf8 name)
+Opal::Expected<Rndr::Canvas::TimestampQuery, Rndr::ErrorCode> Rndr::Canvas::TimestampQuery::Create(Opal::StringViewUtf8 name_view)
 {
+    OPAL_TRY_LET(Opal::StringUtf8 name, name_view.ToString());
     RNDR_CPU_EVENT_SCOPED("Canvas::TimestampQuery::Create");
     using ResultType = Opal::Expected<TimestampQuery, ErrorCode>;
 

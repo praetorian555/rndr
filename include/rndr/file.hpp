@@ -49,7 +49,7 @@ namespace File
  *
  * @return Returns a valid ByteArray object containing the file contents.
  */
-[[nodiscard]] Opal::DynamicArray<u8> ReadEntireFile(const Opal::StringUtf8& file_path);
+[[nodiscard]] Opal::DynamicArray<u8> ReadEntireFile(Opal::StringViewUtf8 file_path);
 
 /**
  * Reads the contents of the entire file in the text form.
@@ -58,7 +58,7 @@ namespace File
  *
  * @return Returns a valid String object containing the text representing the file contents.
  */
-[[nodiscard]] Opal::StringUtf8 ReadEntireTextFile(const Opal::StringUtf8& file_path);
+[[nodiscard]] Opal::StringUtf8 ReadEntireTextFile(Opal::StringViewUtf8 file_path);
 
 /**
  * Reads the contents of the text file that contains a shader. The function will also resolve the includes
@@ -69,14 +69,14 @@ namespace File
  *
  * @return Returns a valid String object containing the text representing the shader contents. Returns empty string in case of an error.
  */
-[[nodiscard]] Opal::StringUtf8 ReadShader(const Opal::StringUtf8& ref_path, const Opal::StringUtf8& shader_path);
+[[nodiscard]] Opal::StringUtf8 ReadShader(Opal::StringViewUtf8 ref_path, Opal::StringViewUtf8 shader_path);
 
 /**
  * Prints the shader contents to the console.
  *
  * @param shader_contents String containing the shader contents.
  */
-void PrintShader(const Opal::StringUtf8& shader_contents);
+void PrintShader(Opal::StringViewUtf8 shader_contents);
 
 /**
  * Save bitmap to the disc. The data is stored from top to bottom, left to right, row by row.
@@ -87,7 +87,7 @@ void PrintShader(const Opal::StringUtf8& shader_contents);
  *
  * @return Returns true in case of a success, false otherwise.
  */
-bool SaveImage(const Bitmap& bitmap, const Opal::StringUtf8& file_path);
+bool SaveImage(const Bitmap& bitmap, Opal::StringViewUtf8 file_path);
 
 /**
  * Load an image from a file. Supports PNG, JPEG (via stbi) and KTX/KTX2 (via libktx).
@@ -102,7 +102,7 @@ bool SaveImage(const Bitmap& bitmap, const Opal::StringUtf8& file_path);
  * @return The bitmap, or ErrorCode::FileNotFound when the path names nothing, or ErrorCode::CorruptData for
  * a file no loader here could decode. The reason is logged at error level.
  */
-[[nodiscard]] Opal::Expected<Bitmap, ErrorCode> LoadImage(const Opal::StringUtf8& file_path, bool flip_vertically, bool generate_mips);
+[[nodiscard]] Opal::Expected<Bitmap, ErrorCode> LoadImage(Opal::StringViewUtf8 file_path, bool flip_vertically, bool generate_mips);
 
 /** The widest and the tallest image DecodeImage decodes, in pixels. */
 inline constexpr i32 k_max_image_dimension = 16384;

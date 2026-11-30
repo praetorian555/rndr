@@ -101,10 +101,10 @@ Opal::Expected<bool, Rndr::ErrorCode> Rndr::Forge::Fence::TryWaitForAll(Opal::Ar
     }
     // The default allocator rather than the scratch one: asking Opal for a scratch allocator asserts unless
     // the application pushed one, and nothing in Forge does, so this asserted on the first call it ever got.
-    Opal::DynamicArray<VkFence> native_fences(fences.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<VkFence> native_fences, Opal::DynamicArray<VkFence>::Create(fences.GetSize()));
     for (i32 i = 0; i < fences.GetSize(); ++i)
     {
-        const Fence& fence = fences[i];
+        const Fence& fence = *fences[i];
         if (!fence.IsValid())
         {
             RNDR_LOG_ERROR("Forge: waiting on an empty fence");
@@ -112,14 +112,14 @@ Opal::Expected<bool, Rndr::ErrorCode> Rndr::Forge::Fence::TryWaitForAll(Opal::Ar
         }
         // One wait is one call into one device, and the call below can only name the first fence's. Reading
         // that one is safe from the second entry on, since the first has been through the check above.
-        if (i > 0 && fence.m_device->GetNativeDevice() != fences[0].m_device->GetNativeDevice())
+        if (i > 0 && fence.m_device->GetNativeDevice() != fences[0]->m_device->GetNativeDevice())
         {
             RNDR_LOG_ERROR("Forge: waiting on fences from more than one device at once");
             return Result(ErrorCode::InvalidArgument);
         }
-        native_fences[i] = fence.GetNativeFence();
+        *native_fences[i] = fence.GetNativeFence();
     }
-    const VkResult wait_result = vkWaitForFences(fences[0].m_device->GetNativeDevice(), static_cast<u32>(native_fences.GetSize()),
+    const VkResult wait_result = vkWaitForFences(fences[0]->m_device->GetNativeDevice(), static_cast<u32>(native_fences.GetSize()),
                                                  native_fences.GetData(), VK_TRUE, timeout);
     if (wait_result == VK_TIMEOUT)
     {
@@ -622,11 +622,11 @@ Opal::Expected<bool, Rndr::ErrorCode> Rndr::Forge::Semaphore::TryWaitForAll(Opal
     }
     // The default allocator rather than the scratch one, for the reason Fence::WaitForAll gives above.
     // vkWaitSemaphores wants the semaphores and their values as two parallel arrays.
-    Opal::DynamicArray<VkSemaphore> native_semaphores(waits.GetSize());
-    Opal::DynamicArray<uint64_t> values(waits.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<VkSemaphore> native_semaphores, Opal::DynamicArray<VkSemaphore>::Create(waits.GetSize()));
+    OPAL_TRY_LET(Opal::DynamicArray<uint64_t> values, Opal::DynamicArray<uint64_t>::Create(waits.GetSize()));
     for (i32 i = 0; i < waits.GetSize(); ++i)
     {
-        const SemaphoreWait& wait = waits[i];
+        const SemaphoreWait& wait = *waits[i];
         // Two checks rather than the one a fence needs: the entry holds a reference, so the reference can be
         // empty and so can the semaphore behind it.
         if (!wait.semaphore.IsValid() || !wait.semaphore->IsValid())
@@ -641,19 +641,19 @@ Opal::Expected<bool, Rndr::ErrorCode> Rndr::Forge::Semaphore::TryWaitForAll(Opal
         }
         // One wait is one call into one device, and the call below can only name the first semaphore's.
         // Reading that one is safe from the second entry on, since the first has been through the checks above.
-        if (i > 0 && wait.semaphore->m_device->GetNativeDevice() != waits[0].semaphore->m_device->GetNativeDevice())
+        if (i > 0 && wait.semaphore->m_device->GetNativeDevice() != waits[0]->semaphore->m_device->GetNativeDevice())
         {
             RNDR_LOG_ERROR("Forge: waiting on semaphores from more than one device at once");
             return Result(ErrorCode::InvalidArgument);
         }
-        native_semaphores[i] = wait.semaphore->GetNativeSemaphore();
-        values[i] = wait.value;
+        *native_semaphores[i] = wait.semaphore->GetNativeSemaphore();
+        *values[i] = wait.value;
     }
     const VkSemaphoreWaitInfo wait_info = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
                                            .semaphoreCount = static_cast<u32>(native_semaphores.GetSize()),
                                            .pSemaphores = native_semaphores.GetData(),
                                            .pValues = values.GetData()};
-    const VkResult result = vkWaitSemaphores(waits[0].semaphore->m_device->GetNativeDevice(), &wait_info, timeout);
+    const VkResult result = vkWaitSemaphores(waits[0]->semaphore->m_device->GetNativeDevice(), &wait_info, timeout);
     if (result == VK_TIMEOUT)
     {
         return Result(false);

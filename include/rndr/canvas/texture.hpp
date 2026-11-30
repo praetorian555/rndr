@@ -151,7 +151,7 @@ public:
      */
     [[nodiscard]] static Opal::Expected<Texture, ErrorCode> Create(const TextureDesc& desc,
                                                                    const Opal::ArrayView<const u8>& init_data = {},
-                                                                   const Opal::StringUtf8& name = {});
+                                                                   Opal::StringViewUtf8 name = {});
     ~Texture();
 
     Texture(const Texture&) = delete;

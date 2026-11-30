@@ -82,7 +82,7 @@ void Rndr::WindowsGamepad::Tick(f32 delta_seconds)
         if (m_is_connected)
         {
             m_is_connected = false;
-            RNDR_LOG_INFO("Gamepad disconnected on slot %d", static_cast<i32>(m_gamepad_index));
+            RNDR_LOG_INFO("Gamepad disconnected on slot {}", static_cast<i32>(m_gamepad_index));
             ReportDisconnect();
             m_message_handler->OnGamepadConnectionChanged(m_gamepad_index, false);
         }
@@ -96,7 +96,7 @@ void Rndr::WindowsGamepad::Tick(f32 delta_seconds)
     {
         m_is_connected = true;
         force_diff = true;
-        RNDR_LOG_INFO("Gamepad connected on slot %d", static_cast<i32>(m_gamepad_index));
+        RNDR_LOG_INFO("Gamepad connected on slot {}", static_cast<i32>(m_gamepad_index));
         m_message_handler->OnGamepadConnectionChanged(m_gamepad_index, true);
     }
 

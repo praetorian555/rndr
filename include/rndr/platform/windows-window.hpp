@@ -21,6 +21,11 @@ HCURSOR GetSystemCursor(CursorShape shape);
 
 class WindowsWindow : public GenericWindow
 {
+    struct CreateKey
+    {
+        explicit CreateKey() = default;
+    };
+
 public:
     /**
      * Creates the OS window described by desc.
@@ -47,7 +52,7 @@ public:
 
     void SetMode(GenericWindowMode mode) override;
     ErrorCode SetOpacity(f32 opacity) override;
-    ErrorCode SetTitle(const Opal::StringUtf8& title) override;
+    ErrorCode SetTitle(Opal::StringViewUtf8 title) override;
 
     void SetResizable(bool resizable) override;
     void SetTitleBarVisible(bool visible) override;
@@ -79,12 +84,11 @@ public:
     [[nodiscard]] NativeWindowHandle GetNativeHandle() const override;
     [[nodiscard]] NativeDisplayHandle GetNativeDisplayHandle() const override;
 
+public:
+    /** Used by Create; call Create instead. */
+    WindowsWindow(CreateKey key, const GenericWindowDesc& desc);
+
 private:
-    WindowsWindow(const GenericWindowDesc& desc);
-
-    template <typename T, typename... Args>
-    friend T* Opal::New(Opal::AllocatorBase* /*allocator*/, Args&&... /*args*/);
-
     /** The Win32 half of Create: registers the class and creates the OS window. */
     ErrorCode Initialize(const GenericWindowDesc& desc);
 

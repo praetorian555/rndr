@@ -46,6 +46,9 @@ struct RenderTargetDesc
     /** Color attachment descriptions. At least one is required unless use_depth_stencil is set. */
     Opal::DynamicArray<RenderTargetAttachmentDesc> color_attachments;
 
+    /** Set when an AddColor call could not store its attachment. RenderTarget::Create then fails with OutOfMemory. */
+    bool out_of_memory = false;
+
     /** Whether to attach a depth/stencil attachment. */
     bool use_depth_stencil = false;
 
@@ -59,7 +62,7 @@ struct RenderTargetDesc
         desc.width = width;
         desc.height = height;
         desc.format = format;
-        color_attachments.PushBack(std::move(desc));
+        AddAttachment(std::move(desc));
         return *this;
     }
 
@@ -68,7 +71,7 @@ struct RenderTargetDesc
     {
         RenderTargetAttachmentDesc attachment;
         static_cast<TextureDesc&>(attachment) = desc;
-        color_attachments.PushBack(std::move(attachment));
+        AddAttachment(std::move(attachment));
         return *this;
     }
 
@@ -85,7 +88,7 @@ struct RenderTargetDesc
         attachment.texture = &texture;
         attachment.mip_level = mip_level;
         attachment.layer = layer;
-        color_attachments.PushBack(std::move(attachment));
+        AddAttachment(std::move(attachment));
         return *this;
     }
 
@@ -116,6 +119,15 @@ struct RenderTargetDesc
         depth_stencil_attachment.layer = layer;
         return *this;
     }
+
+private:
+    void AddAttachment(RenderTargetAttachmentDesc&& attachment)
+    {
+        if (color_attachments.PushBack(std::move(attachment)) != Opal::ErrorCode::Success)
+        {
+            out_of_memory = true;
+        }
+    }
 };
 
 /**
@@ -137,7 +149,7 @@ public:
      *         framebuffer. The reason is logged at error level.
      */
     [[nodiscard]] static Opal::Expected<RenderTarget, ErrorCode> Create(const RenderTargetDesc& desc,
-                                                                        const Opal::StringUtf8& name = {});
+                                                                        Opal::StringViewUtf8 name = {});
     ~RenderTarget();
 
     RenderTarget(const RenderTarget&) = delete;

@@ -23,6 +23,11 @@ struct SystemMessageHandler;
  */
 class WebWindow : public GenericWindow
 {
+    struct CreateKey
+    {
+        explicit CreateKey() = default;
+    };
+
 public:
     /**
      * Takes over the canvas element desc names.
@@ -49,7 +54,7 @@ public:
 
     void SetMode(GenericWindowMode mode) override { (void)mode; }
     ErrorCode SetOpacity(f32 opacity) override;
-    ErrorCode SetTitle(const Opal::StringUtf8& title) override;
+    ErrorCode SetTitle(Opal::StringViewUtf8 title) override;
 
     void SetResizable(bool resizable) override { (void)resizable; }
     void SetTitleBarVisible(bool visible) override { (void)visible; }
@@ -83,12 +88,11 @@ public:
     [[nodiscard]] NativeWindowHandle GetNativeHandle() const override;
     [[nodiscard]] NativeDisplayHandle GetNativeDisplayHandle() const override { return nullptr; }
 
+public:
+    /** Used by Create; call Create instead. */
+    WebWindow(CreateKey, const GenericWindowDesc& desc) : GenericWindow(desc), m_selector(desc.web_canvas_selector) {}
+
 private:
-    explicit WebWindow(const GenericWindowDesc& desc) : GenericWindow(desc), m_selector(desc.web_canvas_selector) {}
-
-    template <typename T, typename... Args>
-    friend T* Opal::New(Opal::AllocatorBase* /*allocator*/, Args&&... /*args*/);
-
     /** ProcessSystemEvents calls Refresh, since a page's layout can change the element at any time without an event. */
     friend class WebApplication;
 

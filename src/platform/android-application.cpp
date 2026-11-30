@@ -1696,7 +1696,7 @@ jobject GetClipboardManager(const Rndr::JniScope& jni)
 }
 }  // namespace
 
-Rndr::ErrorCode Rndr::AndroidApplication::SetClipboardText(const Opal::StringUtf8& text)
+Rndr::ErrorCode Rndr::AndroidApplication::SetClipboardText(Opal::StringViewUtf8 text)
 {
     // Java strings are UTF-16. NewStringUTF takes only modified UTF-8, which spells characters outside the basic
     // plane differently from UTF-8, and CheckJNI aborts a debuggable app that hands it the real thing.

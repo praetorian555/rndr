@@ -43,7 +43,7 @@ Opal::Expected<Opal::ScopePtr<Rndr::GenericWindow>, Rndr::ErrorCode> Rndr::Andro
     }
 
     Opal::ScopePtr<GenericWindow> window =
-        Opal::MakeScoped<GenericWindow, AndroidWindow>(Opal::GetDefaultAllocator(), desc, app, app->GetAndroidApp()->window);
+        Opal::MakeScoped<GenericWindow, AndroidWindow>(Opal::GetDefaultAllocator(), CreateKey{}, desc, app, app->GetAndroidApp()->window);
     if (!window.IsValid())
     {
         return ResultType(ErrorCode::OutOfMemory);
@@ -55,7 +55,7 @@ Opal::Expected<Opal::ScopePtr<Rndr::GenericWindow>, Rndr::ErrorCode> Rndr::Andro
     return ResultType(std::move(window));
 }
 
-Rndr::AndroidWindow::AndroidWindow(const GenericWindowDesc& desc, AndroidApplication* app, ANativeWindow* native_window)
+Rndr::AndroidWindow::AndroidWindow(CreateKey, const GenericWindowDesc& desc, AndroidApplication* app, ANativeWindow* native_window)
     : GenericWindow(desc), m_app(app), m_native_window(native_window)
 {
     m_width = ANativeWindow_getWidth(native_window);
@@ -146,7 +146,7 @@ Rndr::ErrorCode Rndr::AndroidWindow::SetOpacity(f32 opacity)
     return ErrorCode::FeatureNotSupported;
 }
 
-Rndr::ErrorCode Rndr::AndroidWindow::SetTitle(const Opal::StringUtf8& title)
+Rndr::ErrorCode Rndr::AndroidWindow::SetTitle(Opal::StringViewUtf8 title)
 {
     RNDR_UNUSED(title);
     return ErrorCode::FeatureNotSupported;

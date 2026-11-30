@@ -53,7 +53,7 @@ inline bool RegisterLogCategory()
     Opal::Logger& logger = Opal::GetLogger();
     if (!logger.IsCategoryRegistered("Rndr"))
     {
-        logger.RegisterCategory("Rndr", Opal::LogLevel::Warning);
+        (void)logger.RegisterCategory("Rndr", Opal::LogLevel::Warning);
     }
     return true;
 }
@@ -74,14 +74,14 @@ inline Opal::StringUtf8 CollectValidationErrors(const Rndr::Forge::GraphicsConte
     {
         if (message.severity == Forge::DebugMessageSeverity::Error && !!(message.types & Forge::DebugMessageTypeBits::Validation))
         {
-            report += message.text;
+            (void)report.Append(message.text);
             if (!message.objects.IsEmpty())
             {
-                report += Opal::StringUtf8(" [objects: ");
-                report += message.objects;
-                report += Opal::StringUtf8("]");
+                (void)report.Append(" [objects: ");
+                (void)report.Append(message.objects);
+                (void)report.Append("]");
             }
-            report += Opal::StringUtf8("\n");
+            (void)report.Append("\n");
         }
     }
     return report;
@@ -161,22 +161,22 @@ inline Opal::StringUtf8 GetTestDataPath(const char* name)
     size_t size = 0;
     if (_dupenv_s(&value, &size, "RNDR_TEST_DATA_DIR") == 0 && value != nullptr)
     {
-        root = Opal::StringUtf8(value);
+        REQUIRE(root.Assign(value) == Opal::ErrorCode::Success);
         free(value);
     }
 #else
     const char* value = std::getenv("RNDR_TEST_DATA_DIR");
     if (value != nullptr)
     {
-        root = Opal::StringUtf8(value);
+        REQUIRE(root.Assign(value) == Opal::ErrorCode::Success);
     }
 #endif
     if (root.IsEmpty())
     {
-        root = Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/../build");
+        REQUIRE(root.Assign(RNDR_CORE_ASSETS_DIR "/../build") == Opal::ErrorCode::Success);
     }
-    root += "/";
-    root += name;
+    REQUIRE(root.Append("/") == Opal::ErrorCode::Success);
+    REQUIRE(root.Append(name) == Opal::ErrorCode::Success);
     return root;
 }
 

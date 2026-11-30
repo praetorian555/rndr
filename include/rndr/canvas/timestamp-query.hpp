@@ -54,7 +54,7 @@ public:
      * @return The query, or ErrorCode::GraphicsAPIError when the query object could not be created. The
      *         reason is logged at error level.
      */
-    [[nodiscard]] static Opal::Expected<TimestampQuery, ErrorCode> Create(Opal::StringUtf8 name = {});
+    [[nodiscard]] static Opal::Expected<TimestampQuery, ErrorCode> Create(Opal::StringViewUtf8 name = {});
 
     ~TimestampQuery();
 

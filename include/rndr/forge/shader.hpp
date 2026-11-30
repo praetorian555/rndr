@@ -82,7 +82,7 @@ struct ShaderPushConstantInfo
 
 struct ShaderDesc
 {
-    Opal::StringUtf8 entry_point = "main";
+    Opal::StringViewUtf8 entry_point = "main";
 
     /**
      * Where to look for this entry point's compiled code before asking Slang for it, and where to keep it
@@ -107,7 +107,7 @@ public:
      *         FromSpirvInMemory reported about what came out of it. On a build without the Slang
      *         compiler (Android), see FromSourceInMemory.
      */
-    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromSource(const Device& device, const Opal::StringUtf8& path,
+    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromSource(const Device& device, Opal::StringViewUtf8 path,
                                                                       const ShaderDesc& desc = {});
 
     /**
@@ -118,7 +118,7 @@ public:
      *         compiler (RNDR_SHADER_COMPILER undefined, which is Android) a cache hit still loads, and
      *         anything else is ErrorCode::FeatureNotSupported - use FromSpirvFile there.
      */
-    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromSourceInMemory(const Device& device, const Opal::StringUtf8& source,
+    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromSourceInMemory(const Device& device, Opal::StringViewUtf8 source,
                                                                               const ShaderDesc& desc = {});
 
     /**

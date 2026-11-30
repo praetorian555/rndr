@@ -124,8 +124,9 @@ WGPUBindGroupLayoutEntry ToLayoutEntry(const Rndr::BakedBinding& binding)
 
 }  // namespace
 
-Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::FromBaked(const BakedShader& baked, Opal::StringUtf8 debug_name)
+Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::FromBaked(const BakedShader& baked, Opal::StringViewUtf8 debug_name_view)
 {
+    OPAL_TRY_LET(Opal::StringUtf8 debug_name, debug_name_view.ToString());
     RNDR_CPU_EVENT_SCOPED("Canvas::Shader::FromBaked");
     using ResultType = Opal::Expected<Shader, ErrorCode>;
 

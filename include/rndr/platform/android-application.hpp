@@ -49,7 +49,7 @@ public:
     [[nodiscard]] Vector2i GetCursorPosition() const override;
 
     /** ClipboardManager through JNI, since the clipboard is a Java service with no NDK API. Text crosses as UTF-16. */
-    ErrorCode SetClipboardText(const Opal::StringUtf8& text) override;
+    ErrorCode SetClipboardText(Opal::StringViewUtf8 text) override;
     [[nodiscard]] Opal::Expected<Opal::StringUtf8, ErrorCode> GetClipboardText() override;
 
     /**

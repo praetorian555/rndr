@@ -87,7 +87,7 @@ Opal::Expected<Rndr::Canvas::Texture, Rndr::ErrorCode> Rndr::Canvas::Texture::Fr
 
     if (debug_name.IsEmpty())
     {
-        debug_name = file_path.Clone();
+        OPAL_TRY_LET(debug_name, file_path.Clone());
     }
 
     // Load equirectangular image.
@@ -138,7 +138,7 @@ Opal::Expected<Rndr::Canvas::Texture, Rndr::ErrorCode> Rndr::Canvas::Texture::Fr
     const u64 total_bytes = face_bytes * k_face_count;
 
     Opal::DynamicArray<u8> cubemap_data;
-    cubemap_data.Resize(total_bytes);
+    OPAL_TRY(cubemap_data.Resize(total_bytes));
 
     constexpr f32 k_pi = 3.14159265358979323846f;
     constexpr f32 k_two_pi = 2.0f * k_pi;
@@ -249,10 +249,10 @@ Opal::Expected<Rndr::Canvas::Texture, Rndr::ErrorCode> Rndr::Canvas::Texture::Fr
 
     if (debug_name.IsEmpty())
     {
-        debug_name = file_path.Clone();
+        OPAL_TRY_LET(debug_name, file_path.Clone());
     }
 
-    const Opal::StringUtf8 extension = Opal::Paths::GetExtension(file_path).GetValue();
+    const Opal::StringViewUtf8 extension = Opal::Paths::GetExtension(file_path);
 
 #if defined(RNDR_KTX)
     if (extension == ".ktx")

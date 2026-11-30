@@ -116,29 +116,29 @@ VkResult Rndr::Forge::QueueSubmit2(const Device& device, VkQueue queue, const Vk
     {
         return vkQueueSubmit2(queue, 1, &submit_info, fence);
     }
-    Opal::DynamicArray<VkSemaphore> wait_semaphores(submit_info.waitSemaphoreInfoCount);
+    Opal::DynamicArray<VkSemaphore> wait_semaphores = Opal::DynamicArray<VkSemaphore>::Create(submit_info.waitSemaphoreInfoCount).GetValue();
     // uint64_t rather than u64: Vulkan points at the former, which is unsigned long on Linux and not unsigned long long.
-    Opal::DynamicArray<uint64_t> wait_values(submit_info.waitSemaphoreInfoCount);
-    Opal::DynamicArray<VkPipelineStageFlags> wait_stages(submit_info.waitSemaphoreInfoCount);
+    Opal::DynamicArray<uint64_t> wait_values = Opal::DynamicArray<uint64_t>::Create(submit_info.waitSemaphoreInfoCount).GetValue();
+    Opal::DynamicArray<VkPipelineStageFlags> wait_stages = Opal::DynamicArray<VkPipelineStageFlags>::Create(submit_info.waitSemaphoreInfoCount).GetValue();
     for (u32 i = 0; i < submit_info.waitSemaphoreInfoCount; ++i)
     {
         const VkSemaphoreSubmitInfo& info = submit_info.pWaitSemaphoreInfos[i];
-        wait_semaphores[static_cast<i32>(i)] = info.semaphore;
-        wait_values[static_cast<i32>(i)] = info.value;
+        *wait_semaphores[static_cast<i32>(i)] = info.semaphore;
+        *wait_values[static_cast<i32>(i)] = info.value;
         // The stages that wait: nothing named is nothing waiting, which the bottom of the pipe says here.
-        wait_stages[static_cast<i32>(i)] = ToOriginalStages(device, info.stageMask, false);
+        *wait_stages[static_cast<i32>(i)] = ToOriginalStages(device, info.stageMask, false);
     }
-    Opal::DynamicArray<VkSemaphore> signal_semaphores(submit_info.signalSemaphoreInfoCount);
-    Opal::DynamicArray<uint64_t> signal_values(submit_info.signalSemaphoreInfoCount);
+    Opal::DynamicArray<VkSemaphore> signal_semaphores = Opal::DynamicArray<VkSemaphore>::Create(submit_info.signalSemaphoreInfoCount).GetValue();
+    Opal::DynamicArray<uint64_t> signal_values = Opal::DynamicArray<uint64_t>::Create(submit_info.signalSemaphoreInfoCount).GetValue();
     for (u32 i = 0; i < submit_info.signalSemaphoreInfoCount; ++i)
     {
-        signal_semaphores[static_cast<i32>(i)] = submit_info.pSignalSemaphoreInfos[i].semaphore;
-        signal_values[static_cast<i32>(i)] = submit_info.pSignalSemaphoreInfos[i].value;
+        *signal_semaphores[static_cast<i32>(i)] = submit_info.pSignalSemaphoreInfos[i].semaphore;
+        *signal_values[static_cast<i32>(i)] = submit_info.pSignalSemaphoreInfos[i].value;
     }
-    Opal::DynamicArray<VkCommandBuffer> command_buffers(submit_info.commandBufferInfoCount);
+    Opal::DynamicArray<VkCommandBuffer> command_buffers = Opal::DynamicArray<VkCommandBuffer>::Create(submit_info.commandBufferInfoCount).GetValue();
     for (u32 i = 0; i < submit_info.commandBufferInfoCount; ++i)
     {
-        command_buffers[static_cast<i32>(i)] = submit_info.pCommandBufferInfos[i].commandBuffer;
+        *command_buffers[static_cast<i32>(i)] = submit_info.pCommandBufferInfos[i].commandBuffer;
     }
     // Read for the timeline semaphores and ignored for the binary ones, so every semaphore gets a slot either way. Only
     // chained on a device that has timelines: the structure belongs to their extension.

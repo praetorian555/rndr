@@ -75,7 +75,7 @@ Opal::Expected<Rndr::Forge::TimestampQueryPool, Rndr::ErrorCode> Rndr::Forge::Ti
         return Result(queue.GetError());
     }
     const u32 queue_family_index = queue.GetValue().GetQueueFamilyIndex();
-    const VkQueueFamilyProperties& family_properties = device.GetPhysicalDevice().GetQueueFamilyProperties()[queue_family_index];
+    const VkQueueFamilyProperties& family_properties = *device.GetPhysicalDevice().GetQueueFamilyProperties()[queue_family_index];
 
     // A family that writes no valid bits cannot time anything, and every measurement it produced would be a
     // zero that reads like a fast operation rather than like a missing capability.

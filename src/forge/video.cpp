@@ -121,7 +121,7 @@ Opal::DynamicArray<Rndr::PixelFormat> QueryVideoFormats(VkPhysicalDevice physica
     {
         return formats;
     }
-    Opal::DynamicArray<VkVideoFormatPropertiesKHR> properties(count);
+    Opal::DynamicArray<VkVideoFormatPropertiesKHR> properties = Opal::DynamicArray<VkVideoFormatPropertiesKHR>::Create(count).GetValue();
     for (VkVideoFormatPropertiesKHR& entry : properties)
     {
         entry = {.sType = VK_STRUCTURE_TYPE_VIDEO_FORMAT_PROPERTIES_KHR};
@@ -133,7 +133,7 @@ Opal::DynamicArray<Rndr::PixelFormat> QueryVideoFormats(VkPhysicalDevice physica
     for (Rndr::u32 i = 0; i < count; ++i)
     {
         // A device may list a format once per tiling or flag combination; one entry each is all a caller needs.
-        const Rndr::PixelFormat format = Rndr::FromVkFormat(properties[i].format);
+        const Rndr::PixelFormat format = Rndr::FromVkFormat(properties[i]->format);
         bool listed = false;
         for (const Rndr::PixelFormat existing : formats)
         {
@@ -141,7 +141,7 @@ Opal::DynamicArray<Rndr::PixelFormat> QueryVideoFormats(VkPhysicalDevice physica
         }
         if (!listed)
         {
-            formats.PushBack(format);
+            RNDR_LOG_IF_FAILED(formats.PushBack(format));
         }
     }
     return formats;
@@ -331,7 +331,7 @@ Opal::Expected<Rndr::Forge::VideoSession, Rndr::ErrorCode> Rndr::Forge::VideoSes
     u32 requirement_count = 0;
     RNDR_FORGE_VK_CHECK_EXPECTED(vkGetVideoSessionMemoryRequirementsKHR(native_device, session.m_session, &requirement_count, nullptr),
                                  "vkGetVideoSessionMemoryRequirementsKHR", Result);
-    Opal::DynamicArray<VkVideoSessionMemoryRequirementsKHR> requirements(requirement_count);
+    OPAL_TRY_LET(Opal::DynamicArray<VkVideoSessionMemoryRequirementsKHR> requirements, Opal::DynamicArray<VkVideoSessionMemoryRequirementsKHR>::Create(requirement_count));
     for (VkVideoSessionMemoryRequirementsKHR& requirement : requirements)
     {
         requirement = {.sType = VK_STRUCTURE_TYPE_VIDEO_SESSION_MEMORY_REQUIREMENTS_KHR};
@@ -339,23 +339,23 @@ Opal::Expected<Rndr::Forge::VideoSession, Rndr::ErrorCode> Rndr::Forge::VideoSes
     RNDR_FORGE_VK_CHECK_EXPECTED(
         vkGetVideoSessionMemoryRequirementsKHR(native_device, session.m_session, &requirement_count, requirements.GetData()),
         "vkGetVideoSessionMemoryRequirementsKHR", Result);
-    Opal::DynamicArray<VkBindVideoSessionMemoryInfoKHR> binds(requirement_count);
+    OPAL_TRY_LET(Opal::DynamicArray<VkBindVideoSessionMemoryInfoKHR> binds, Opal::DynamicArray<VkBindVideoSessionMemoryInfoKHR>::Create(requirement_count));
     for (u32 i = 0; i < requirement_count; ++i)
     {
         const VmaAllocationCreateInfo allocation_create_info{.preferredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                                             .memoryTypeBits = requirements[i].memoryRequirements.memoryTypeBits};
+                                                             .memoryTypeBits = requirements[i]->memoryRequirements.memoryTypeBits};
         VmaAllocation allocation = VK_NULL_HANDLE;
         VmaAllocationInfo allocation_info{};
-        RNDR_FORGE_VK_CHECK_EXPECTED(vmaAllocateMemory(device.GetGPUAllocator(), &requirements[i].memoryRequirements,
+        RNDR_FORGE_VK_CHECK_EXPECTED(vmaAllocateMemory(device.GetGPUAllocator(), &requirements[i]->memoryRequirements,
                                                        &allocation_create_info, &allocation, &allocation_info),
                                      "vmaAllocateMemory", Result);
-        session.m_allocations.PushBack(allocation);
-        session.m_memory_size += requirements[i].memoryRequirements.size;
-        binds[i] = {.sType = VK_STRUCTURE_TYPE_BIND_VIDEO_SESSION_MEMORY_INFO_KHR,
-                    .memoryBindIndex = requirements[i].memoryBindIndex,
+        OPAL_TRY(session.m_allocations.PushBack(allocation));
+        session.m_memory_size += requirements[i]->memoryRequirements.size;
+        *binds[i] = {.sType = VK_STRUCTURE_TYPE_BIND_VIDEO_SESSION_MEMORY_INFO_KHR,
+                    .memoryBindIndex = requirements[i]->memoryBindIndex,
                     .memory = allocation_info.deviceMemory,
                     .memoryOffset = allocation_info.offset,
-                    .memorySize = requirements[i].memoryRequirements.size};
+                    .memorySize = requirements[i]->memoryRequirements.size};
     }
     if (requirement_count > 0)
     {
@@ -467,7 +467,7 @@ Rndr::u32 CountKind(const Opal::DynamicArray<Rndr::u32>& keys, SetKind kind)
 
 Rndr::ErrorCode Rndr::Forge::VideoSessionParameters::TakeIds(const H264ParameterSets& sets)
 {
-    Opal::Expected<Opal::DynamicArray<u32>, Opal::ErrorCode> held_copy = m_held.TryClone();
+    Opal::Expected<Opal::DynamicArray<u32>, Opal::ErrorCode> held_copy = m_held.Clone();
     if (!held_copy.HasValue())
     {
         return ErrorCode::OutOfMemory;
@@ -483,7 +483,7 @@ Rndr::ErrorCode Rndr::Forge::VideoSessionParameters::TakeIds(const H264Parameter
                            id);
             return ErrorCode::InvalidArgument;
         }
-        held.PushBack(key);
+        OPAL_TRY(held.PushBack(key));
     }
     for (const StdVideoH264PictureParameterSet& pps : sets.picture_parameter_sets)
     {
@@ -495,7 +495,7 @@ Rndr::ErrorCode Rndr::Forge::VideoSessionParameters::TakeIds(const H264Parameter
                            id);
             return ErrorCode::InvalidArgument;
         }
-        held.PushBack(key);
+        OPAL_TRY(held.PushBack(key));
     }
     m_held = std::move(held);
     return ErrorCode::Success;
@@ -503,7 +503,7 @@ Rndr::ErrorCode Rndr::Forge::VideoSessionParameters::TakeIds(const H264Parameter
 
 Rndr::ErrorCode Rndr::Forge::VideoSessionParameters::TakeIds(const H265ParameterSets& sets)
 {
-    Opal::Expected<Opal::DynamicArray<u32>, Opal::ErrorCode> held_copy = m_held.TryClone();
+    Opal::Expected<Opal::DynamicArray<u32>, Opal::ErrorCode> held_copy = m_held.Clone();
     if (!held_copy.HasValue())
     {
         return ErrorCode::OutOfMemory;
@@ -519,7 +519,7 @@ Rndr::ErrorCode Rndr::Forge::VideoSessionParameters::TakeIds(const H265Parameter
                 "Forge: video parameter set {} is past what H.265 allows or already held; a changed set needs parameters of its own", id);
             return ErrorCode::InvalidArgument;
         }
-        held.PushBack(key);
+        OPAL_TRY(held.PushBack(key));
     }
     for (const StdVideoH265SequenceParameterSet& sps : sets.sequence_parameter_sets)
     {
@@ -534,7 +534,7 @@ Rndr::ErrorCode Rndr::Forge::VideoSessionParameters::TakeIds(const H265Parameter
                 id, vps_id);
             return ErrorCode::InvalidArgument;
         }
-        held.PushBack(key);
+        OPAL_TRY(held.PushBack(key));
     }
     for (const StdVideoH265PictureParameterSet& pps : sets.picture_parameter_sets)
     {
@@ -551,7 +551,7 @@ Rndr::ErrorCode Rndr::Forge::VideoSessionParameters::TakeIds(const H265Parameter
                 id, sps_id);
             return ErrorCode::InvalidArgument;
         }
-        held.PushBack(key);
+        OPAL_TRY(held.PushBack(key));
     }
     if (CountKind(held, SetKind::H265Vps) > k_max_h265_video_parameter_sets ||
         CountKind(held, SetKind::H265Sps) > k_h265_sequence_parameter_set_room ||

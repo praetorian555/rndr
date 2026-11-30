@@ -25,6 +25,11 @@ namespace Rndr
  */
 class AndroidWindow : public GenericWindow
 {
+    struct CreateKey
+    {
+        explicit CreateKey() = default;
+    };
+
 public:
     /**
      * Waits for the activity's native window and wraps it.
@@ -50,7 +55,7 @@ public:
     void Focus() override;
     void SetMode(GenericWindowMode mode) override;
     ErrorCode SetOpacity(f32 opacity) override;
-    ErrorCode SetTitle(const Opal::StringUtf8& title) override;
+    ErrorCode SetTitle(Opal::StringViewUtf8 title) override;
     void SetResizable(bool resizable) override;
     void SetTitleBarVisible(bool visible) override;
     void SetBorderVisible(bool visible) override;
@@ -90,11 +95,11 @@ public:
     /** The android_app, for a caller that needs the asset manager or internalDataPath. */
     [[nodiscard]] NativeDisplayHandle GetNativeDisplayHandle() const override;
 
-private:
-    AndroidWindow(const GenericWindowDesc& desc, class AndroidApplication* app, ANativeWindow* native_window);
+public:
+    /** Used by Create; call Create instead. */
+    AndroidWindow(CreateKey key, const GenericWindowDesc& desc, class AndroidApplication* app, ANativeWindow* native_window);
 
-    template <typename T, typename... Args>
-    friend T* Opal::New(Opal::AllocatorBase* /*allocator*/, Args&&... /*args*/);
+private:
     /** The event pump swaps the native window and updates the cached size, focus and cursor position. */
     friend class AndroidApplication;
 

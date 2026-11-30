@@ -1,5 +1,7 @@
 #pragma once
 
+#include "opal/container/expected.h"
+#include "opal/error-codes.h"
 #include "opal/logging.h"
 
 namespace Rndr
@@ -12,6 +14,20 @@ namespace Rndr
  */
 Opal::Logger& GetLogger();
 
+namespace Impl
+{
+inline bool IsFailure(Opal::ErrorCode error)
+{
+    return error != Opal::ErrorCode::Success;
+}
+
+template <typename T>
+bool IsFailure(const Opal::Expected<T, Opal::ErrorCode>& result)
+{
+    return !result.HasValue();
+}
+}  // namespace Impl
+
 }  // namespace Rndr
 
 // The format string travels inside __VA_ARGS__ rather than as a named parameter, so there is always at
@@ -20,3 +36,16 @@ Opal::Logger& GetLogger();
 #define RNDR_LOG_WARNING(...) Rndr::GetLogger().Warning("Rndr", __VA_ARGS__)
 #define RNDR_LOG_DEBUG(...) Rndr::GetLogger().Verbose("Rndr", __VA_ARGS__)
 #define RNDR_LOG_INFO(...) Rndr::GetLogger().Info("Rndr", __VA_ARGS__)
+
+/**
+ * Runs an Opal call that returns an ErrorCode or an Expected and logs an error when it fails, then carries on. Only for a
+ * call site whose own API has no way yet to pass the failure up: a void function, a fluent builder, an OS event callback.
+ */
+#define RNDR_LOG_IF_FAILED(...)                                                                     \
+    do                                                                                              \
+    {                                                                                               \
+        if (Rndr::Impl::IsFailure(__VA_ARGS__))                                                     \
+        {                                                                                           \
+            RNDR_LOG_ERROR("{}({}): {} failed", __FILE__, __LINE__, #__VA_ARGS__);                  \
+        }                                                                                           \
+    } while (false)

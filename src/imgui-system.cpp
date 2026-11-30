@@ -19,137 +19,257 @@
 
 namespace
 {
-Opal::HashMap<Rndr::InputPrimitive, ImGuiKey> g_primitive_to_imgui_key{
-    {Rndr::InputPrimitive::Backspace, ImGuiKey_Backspace},
-    {Rndr::InputPrimitive::Tab, ImGuiKey_Tab},
-    {Rndr::InputPrimitive::Return, ImGuiKey_Enter},
-    {Rndr::InputPrimitive::Shift, ImGuiKey_LeftShift},
-    {Rndr::InputPrimitive::Control, ImGuiKey_LeftCtrl},
-    {Rndr::InputPrimitive::Alt, ImGuiKey_LeftAlt},
-    {Rndr::InputPrimitive::Pause, ImGuiKey_Pause},
-    {Rndr::InputPrimitive::CapsLock, ImGuiKey_CapsLock},
-    {Rndr::InputPrimitive::Escape, ImGuiKey_Escape},
-    {Rndr::InputPrimitive::Space, ImGuiKey_Space},
-    {Rndr::InputPrimitive::PageUp, ImGuiKey_PageUp},
-    {Rndr::InputPrimitive::PageDown, ImGuiKey_PageDown},
-    {Rndr::InputPrimitive::End, ImGuiKey_End},
-    {Rndr::InputPrimitive::Home, ImGuiKey_Home},
-    {Rndr::InputPrimitive::LeftArrow, ImGuiKey_LeftArrow},
-    {Rndr::InputPrimitive::UpArrow, ImGuiKey_UpArrow},
-    {Rndr::InputPrimitive::RightArrow, ImGuiKey_RightArrow},
-    {Rndr::InputPrimitive::DownArrow, ImGuiKey_DownArrow},
-    {Rndr::InputPrimitive::Insert, ImGuiKey_Insert},
-    {Rndr::InputPrimitive::Delete, ImGuiKey_Delete},
-    {Rndr::InputPrimitive::Digit_0, ImGuiKey_0},
-    {Rndr::InputPrimitive::Digit_1, ImGuiKey_1},
-    {Rndr::InputPrimitive::Digit_2, ImGuiKey_2},
-    {Rndr::InputPrimitive::Digit_3, ImGuiKey_3},
-    {Rndr::InputPrimitive::Digit_4, ImGuiKey_4},
-    {Rndr::InputPrimitive::Digit_5, ImGuiKey_5},
-    {Rndr::InputPrimitive::Digit_6, ImGuiKey_6},
-    {Rndr::InputPrimitive::Digit_7, ImGuiKey_7},
-    {Rndr::InputPrimitive::Digit_8, ImGuiKey_8},
-    {Rndr::InputPrimitive::Digit_9, ImGuiKey_9},
-    {Rndr::InputPrimitive::A, ImGuiKey_A},
-    {Rndr::InputPrimitive::B, ImGuiKey_B},
-    {Rndr::InputPrimitive::C, ImGuiKey_C},
-    {Rndr::InputPrimitive::D, ImGuiKey_D},
-    {Rndr::InputPrimitive::E, ImGuiKey_E},
-    {Rndr::InputPrimitive::F, ImGuiKey_F},
-    {Rndr::InputPrimitive::G, ImGuiKey_G},
-    {Rndr::InputPrimitive::H, ImGuiKey_H},
-    {Rndr::InputPrimitive::I, ImGuiKey_I},
-    {Rndr::InputPrimitive::J, ImGuiKey_J},
-    {Rndr::InputPrimitive::K, ImGuiKey_K},
-    {Rndr::InputPrimitive::L, ImGuiKey_L},
-    {Rndr::InputPrimitive::M, ImGuiKey_M},
-    {Rndr::InputPrimitive::N, ImGuiKey_N},
-    {Rndr::InputPrimitive::O, ImGuiKey_O},
-    {Rndr::InputPrimitive::P, ImGuiKey_P},
-    {Rndr::InputPrimitive::Q, ImGuiKey_Q},
-    {Rndr::InputPrimitive::R, ImGuiKey_R},
-    {Rndr::InputPrimitive::S, ImGuiKey_S},
-    {Rndr::InputPrimitive::T, ImGuiKey_T},
-    {Rndr::InputPrimitive::U, ImGuiKey_U},
-    {Rndr::InputPrimitive::V, ImGuiKey_V},
-    {Rndr::InputPrimitive::W, ImGuiKey_W},
-    {Rndr::InputPrimitive::X, ImGuiKey_X},
-    {Rndr::InputPrimitive::Y, ImGuiKey_Y},
-    {Rndr::InputPrimitive::Z, ImGuiKey_Z},
-    {Rndr::InputPrimitive::Numpad_0, ImGuiKey_Keypad0},
-    {Rndr::InputPrimitive::Numpad_1, ImGuiKey_Keypad1},
-    {Rndr::InputPrimitive::Numpad_2, ImGuiKey_Keypad2},
-    {Rndr::InputPrimitive::Numpad_3, ImGuiKey_Keypad3},
-    {Rndr::InputPrimitive::Numpad_4, ImGuiKey_Keypad4},
-    {Rndr::InputPrimitive::Numpad_5, ImGuiKey_Keypad5},
-    {Rndr::InputPrimitive::Numpad_6, ImGuiKey_Keypad6},
-    {Rndr::InputPrimitive::Numpad_7, ImGuiKey_Keypad7},
-    {Rndr::InputPrimitive::Numpad_8, ImGuiKey_Keypad8},
-    {Rndr::InputPrimitive::Numpad_9, ImGuiKey_Keypad9},
-    {Rndr::InputPrimitive::Multiply, ImGuiKey_KeypadMultiply},
-    {Rndr::InputPrimitive::Add, ImGuiKey_KeypadAdd},
-    {Rndr::InputPrimitive::Subtract, ImGuiKey_KeypadSubtract},
-    {Rndr::InputPrimitive::Decimal, ImGuiKey_KeypadDecimal},
-    {Rndr::InputPrimitive::Divide, ImGuiKey_KeypadDivide},
-    {Rndr::InputPrimitive::F1, ImGuiKey_F1},
-    {Rndr::InputPrimitive::F2, ImGuiKey_F2},
-    {Rndr::InputPrimitive::F3, ImGuiKey_F3},
-    {Rndr::InputPrimitive::F4, ImGuiKey_F4},
-    {Rndr::InputPrimitive::F5, ImGuiKey_F5},
-    {Rndr::InputPrimitive::F6, ImGuiKey_F6},
-    {Rndr::InputPrimitive::F7, ImGuiKey_F7},
-    {Rndr::InputPrimitive::F8, ImGuiKey_F8},
-    {Rndr::InputPrimitive::F9, ImGuiKey_F9},
-    {Rndr::InputPrimitive::F10, ImGuiKey_F10},
-    {Rndr::InputPrimitive::F11, ImGuiKey_F11},
-    {Rndr::InputPrimitive::F12, ImGuiKey_F12},
-    {Rndr::InputPrimitive::NumLock, ImGuiKey_NumLock},
-    {Rndr::InputPrimitive::ScrollLock, ImGuiKey_ScrollLock},
-    {Rndr::InputPrimitive::LeftShift, ImGuiKey_LeftShift},
-    {Rndr::InputPrimitive::RightShift, ImGuiKey_RightShift},
-    {Rndr::InputPrimitive::LeftCtrl, ImGuiKey_LeftCtrl},
-    {Rndr::InputPrimitive::RightCtrl, ImGuiKey_RightCtrl},
-    {Rndr::InputPrimitive::LeftAlt, ImGuiKey_LeftAlt},
-    {Rndr::InputPrimitive::RightAlt, ImGuiKey_RightAlt},
-    {Rndr::InputPrimitive::Semicolon, ImGuiKey_Semicolon},
-    {Rndr::InputPrimitive::Plus, ImGuiKey_Equal},
-    {Rndr::InputPrimitive::Comma, ImGuiKey_Comma},
-    {Rndr::InputPrimitive::Minus, ImGuiKey_Minus},
-    {Rndr::InputPrimitive::Period, ImGuiKey_Period},
-    {Rndr::InputPrimitive::Slash, ImGuiKey_Slash},
-    {Rndr::InputPrimitive::Tilde, ImGuiKey_GraveAccent},
-    {Rndr::InputPrimitive::OpenBracket, ImGuiKey_LeftBracket},
-    {Rndr::InputPrimitive::CloseBracket, ImGuiKey_RightBracket},
-    {Rndr::InputPrimitive::Backslash, ImGuiKey_Backslash},
-    {Rndr::InputPrimitive::Apostrophe, ImGuiKey_Apostrophe},
-};
+ImGuiKey ToImGuiKey(Rndr::InputPrimitive primitive)
+{
+    switch (primitive)
+    {
+        case Rndr::InputPrimitive::Backspace:
+            return ImGuiKey_Backspace;
+        case Rndr::InputPrimitive::Tab:
+            return ImGuiKey_Tab;
+        case Rndr::InputPrimitive::Return:
+            return ImGuiKey_Enter;
+        case Rndr::InputPrimitive::Shift:
+            return ImGuiKey_LeftShift;
+        case Rndr::InputPrimitive::Control:
+            return ImGuiKey_LeftCtrl;
+        case Rndr::InputPrimitive::Alt:
+            return ImGuiKey_LeftAlt;
+        case Rndr::InputPrimitive::Pause:
+            return ImGuiKey_Pause;
+        case Rndr::InputPrimitive::CapsLock:
+            return ImGuiKey_CapsLock;
+        case Rndr::InputPrimitive::Escape:
+            return ImGuiKey_Escape;
+        case Rndr::InputPrimitive::Space:
+            return ImGuiKey_Space;
+        case Rndr::InputPrimitive::PageUp:
+            return ImGuiKey_PageUp;
+        case Rndr::InputPrimitive::PageDown:
+            return ImGuiKey_PageDown;
+        case Rndr::InputPrimitive::End:
+            return ImGuiKey_End;
+        case Rndr::InputPrimitive::Home:
+            return ImGuiKey_Home;
+        case Rndr::InputPrimitive::LeftArrow:
+            return ImGuiKey_LeftArrow;
+        case Rndr::InputPrimitive::UpArrow:
+            return ImGuiKey_UpArrow;
+        case Rndr::InputPrimitive::RightArrow:
+            return ImGuiKey_RightArrow;
+        case Rndr::InputPrimitive::DownArrow:
+            return ImGuiKey_DownArrow;
+        case Rndr::InputPrimitive::Insert:
+            return ImGuiKey_Insert;
+        case Rndr::InputPrimitive::Delete:
+            return ImGuiKey_Delete;
+        case Rndr::InputPrimitive::Digit_0:
+            return ImGuiKey_0;
+        case Rndr::InputPrimitive::Digit_1:
+            return ImGuiKey_1;
+        case Rndr::InputPrimitive::Digit_2:
+            return ImGuiKey_2;
+        case Rndr::InputPrimitive::Digit_3:
+            return ImGuiKey_3;
+        case Rndr::InputPrimitive::Digit_4:
+            return ImGuiKey_4;
+        case Rndr::InputPrimitive::Digit_5:
+            return ImGuiKey_5;
+        case Rndr::InputPrimitive::Digit_6:
+            return ImGuiKey_6;
+        case Rndr::InputPrimitive::Digit_7:
+            return ImGuiKey_7;
+        case Rndr::InputPrimitive::Digit_8:
+            return ImGuiKey_8;
+        case Rndr::InputPrimitive::Digit_9:
+            return ImGuiKey_9;
+        case Rndr::InputPrimitive::A:
+            return ImGuiKey_A;
+        case Rndr::InputPrimitive::B:
+            return ImGuiKey_B;
+        case Rndr::InputPrimitive::C:
+            return ImGuiKey_C;
+        case Rndr::InputPrimitive::D:
+            return ImGuiKey_D;
+        case Rndr::InputPrimitive::E:
+            return ImGuiKey_E;
+        case Rndr::InputPrimitive::F:
+            return ImGuiKey_F;
+        case Rndr::InputPrimitive::G:
+            return ImGuiKey_G;
+        case Rndr::InputPrimitive::H:
+            return ImGuiKey_H;
+        case Rndr::InputPrimitive::I:
+            return ImGuiKey_I;
+        case Rndr::InputPrimitive::J:
+            return ImGuiKey_J;
+        case Rndr::InputPrimitive::K:
+            return ImGuiKey_K;
+        case Rndr::InputPrimitive::L:
+            return ImGuiKey_L;
+        case Rndr::InputPrimitive::M:
+            return ImGuiKey_M;
+        case Rndr::InputPrimitive::N:
+            return ImGuiKey_N;
+        case Rndr::InputPrimitive::O:
+            return ImGuiKey_O;
+        case Rndr::InputPrimitive::P:
+            return ImGuiKey_P;
+        case Rndr::InputPrimitive::Q:
+            return ImGuiKey_Q;
+        case Rndr::InputPrimitive::R:
+            return ImGuiKey_R;
+        case Rndr::InputPrimitive::S:
+            return ImGuiKey_S;
+        case Rndr::InputPrimitive::T:
+            return ImGuiKey_T;
+        case Rndr::InputPrimitive::U:
+            return ImGuiKey_U;
+        case Rndr::InputPrimitive::V:
+            return ImGuiKey_V;
+        case Rndr::InputPrimitive::W:
+            return ImGuiKey_W;
+        case Rndr::InputPrimitive::X:
+            return ImGuiKey_X;
+        case Rndr::InputPrimitive::Y:
+            return ImGuiKey_Y;
+        case Rndr::InputPrimitive::Z:
+            return ImGuiKey_Z;
+        case Rndr::InputPrimitive::Numpad_0:
+            return ImGuiKey_Keypad0;
+        case Rndr::InputPrimitive::Numpad_1:
+            return ImGuiKey_Keypad1;
+        case Rndr::InputPrimitive::Numpad_2:
+            return ImGuiKey_Keypad2;
+        case Rndr::InputPrimitive::Numpad_3:
+            return ImGuiKey_Keypad3;
+        case Rndr::InputPrimitive::Numpad_4:
+            return ImGuiKey_Keypad4;
+        case Rndr::InputPrimitive::Numpad_5:
+            return ImGuiKey_Keypad5;
+        case Rndr::InputPrimitive::Numpad_6:
+            return ImGuiKey_Keypad6;
+        case Rndr::InputPrimitive::Numpad_7:
+            return ImGuiKey_Keypad7;
+        case Rndr::InputPrimitive::Numpad_8:
+            return ImGuiKey_Keypad8;
+        case Rndr::InputPrimitive::Numpad_9:
+            return ImGuiKey_Keypad9;
+        case Rndr::InputPrimitive::Multiply:
+            return ImGuiKey_KeypadMultiply;
+        case Rndr::InputPrimitive::Add:
+            return ImGuiKey_KeypadAdd;
+        case Rndr::InputPrimitive::Subtract:
+            return ImGuiKey_KeypadSubtract;
+        case Rndr::InputPrimitive::Decimal:
+            return ImGuiKey_KeypadDecimal;
+        case Rndr::InputPrimitive::Divide:
+            return ImGuiKey_KeypadDivide;
+        case Rndr::InputPrimitive::F1:
+            return ImGuiKey_F1;
+        case Rndr::InputPrimitive::F2:
+            return ImGuiKey_F2;
+        case Rndr::InputPrimitive::F3:
+            return ImGuiKey_F3;
+        case Rndr::InputPrimitive::F4:
+            return ImGuiKey_F4;
+        case Rndr::InputPrimitive::F5:
+            return ImGuiKey_F5;
+        case Rndr::InputPrimitive::F6:
+            return ImGuiKey_F6;
+        case Rndr::InputPrimitive::F7:
+            return ImGuiKey_F7;
+        case Rndr::InputPrimitive::F8:
+            return ImGuiKey_F8;
+        case Rndr::InputPrimitive::F9:
+            return ImGuiKey_F9;
+        case Rndr::InputPrimitive::F10:
+            return ImGuiKey_F10;
+        case Rndr::InputPrimitive::F11:
+            return ImGuiKey_F11;
+        case Rndr::InputPrimitive::F12:
+            return ImGuiKey_F12;
+        case Rndr::InputPrimitive::NumLock:
+            return ImGuiKey_NumLock;
+        case Rndr::InputPrimitive::ScrollLock:
+            return ImGuiKey_ScrollLock;
+        case Rndr::InputPrimitive::LeftShift:
+            return ImGuiKey_LeftShift;
+        case Rndr::InputPrimitive::RightShift:
+            return ImGuiKey_RightShift;
+        case Rndr::InputPrimitive::LeftCtrl:
+            return ImGuiKey_LeftCtrl;
+        case Rndr::InputPrimitive::RightCtrl:
+            return ImGuiKey_RightCtrl;
+        case Rndr::InputPrimitive::LeftAlt:
+            return ImGuiKey_LeftAlt;
+        case Rndr::InputPrimitive::RightAlt:
+            return ImGuiKey_RightAlt;
+        case Rndr::InputPrimitive::Semicolon:
+            return ImGuiKey_Semicolon;
+        case Rndr::InputPrimitive::Plus:
+            return ImGuiKey_Equal;
+        case Rndr::InputPrimitive::Comma:
+            return ImGuiKey_Comma;
+        case Rndr::InputPrimitive::Minus:
+            return ImGuiKey_Minus;
+        case Rndr::InputPrimitive::Period:
+            return ImGuiKey_Period;
+        case Rndr::InputPrimitive::Slash:
+            return ImGuiKey_Slash;
+        case Rndr::InputPrimitive::Tilde:
+            return ImGuiKey_GraveAccent;
+        case Rndr::InputPrimitive::OpenBracket:
+            return ImGuiKey_LeftBracket;
+        case Rndr::InputPrimitive::CloseBracket:
+            return ImGuiKey_RightBracket;
+        case Rndr::InputPrimitive::Backslash:
+            return ImGuiKey_Backslash;
+        case Rndr::InputPrimitive::Apostrophe:
+            return ImGuiKey_Apostrophe;
+        default:
+            return ImGuiKey_None;
+    }
+}
 
-Opal::HashMap<Rndr::InputPrimitive, Rndr::i32> g_mouse_primitive_to_imgui_key{{Rndr::InputPrimitive::Mouse_LeftButton, 0},
-                                                                              {Rndr::InputPrimitive::Mouse_RightButton, 1},
-                                                                              {Rndr::InputPrimitive::Mouse_MiddleButton, 2},
-                                                                              {Rndr::InputPrimitive::Mouse_XButton1, 3},
-                                                                              {Rndr::InputPrimitive::Mouse_XButton2, 4}
-
-};
+/** ImGui's index for a mouse button, or -1 for a primitive that is not one. */
+int ToImGuiMouseButton(Rndr::InputPrimitive primitive)
+{
+    switch (primitive)
+    {
+        case Rndr::InputPrimitive::Mouse_LeftButton:
+            return 0;
+        case Rndr::InputPrimitive::Mouse_RightButton:
+            return 1;
+        case Rndr::InputPrimitive::Mouse_MiddleButton:
+            return 2;
+        case Rndr::InputPrimitive::Mouse_XButton1:
+            return 3;
+        case Rndr::InputPrimitive::Mouse_XButton2:
+            return 4;
+        default:
+            return -1;
+    }
+}
 }  // namespace
 
 Rndr::ImGuiContext::ImGuiContext(Opal::Ref<Application> app, Opal::Ref<GenericWindow> window, const ImGuiContextDesc& desc)
-    : m_app(std::move(app)), m_window(std::move(window)), m_desc(desc.Clone())
+    : m_app(std::move(app)), m_window(std::move(window))
 {
 
     // Setup Dear ImGui context
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags |= m_desc.enable_keyboard_navigation ? ImGuiConfigFlags_NavEnableKeyboard : ImGuiConfigFlags_None;
-    io.ConfigFlags |= m_desc.enable_gamepad_navigation ? ImGuiConfigFlags_NavEnableGamepad : ImGuiConfigFlags_None;
+    io.ConfigFlags |= desc.enable_keyboard_navigation ? ImGuiConfigFlags_NavEnableKeyboard : ImGuiConfigFlags_None;
+    io.ConfigFlags |= desc.enable_gamepad_navigation ? ImGuiConfigFlags_NavEnableGamepad : ImGuiConfigFlags_None;
 
-    if (!m_desc.font_path.IsEmpty())
+    if (!desc.font_path.IsEmpty())
     {
         io.Fonts->Clear();
         ImFontConfig config;
-        config.RasterizerMultiply = m_desc.alpha_multiplier;
-        io.Fonts->AddFontFromFileTTF(m_desc.font_path.GetData(), m_desc.font_size_in_pixels, &config);
+        config.RasterizerMultiply = desc.alpha_multiplier;
+        io.Fonts->AddFontFromFileTTF(desc.font_path.GetData(), desc.font_size_in_pixels, &config);
         io.Fonts->Build();
     }
 
@@ -262,9 +382,9 @@ bool Rndr::ImGuiContext::OnButtonDown(const GenericWindow& window, InputPrimitiv
         return false;
     }
     ImGuiIO& io = ImGui::GetIO();
-    if (g_primitive_to_imgui_key.Contains(primitive))
+    if (const ImGuiKey key = ToImGuiKey(primitive); key != ImGuiKey_None)
     {
-        io.AddKeyEvent(g_primitive_to_imgui_key.GetValue(primitive), true);
+        io.AddKeyEvent(key, true);
     }
     return true;
 }
@@ -276,9 +396,9 @@ bool Rndr::ImGuiContext::OnButtonUp(const GenericWindow& window, InputPrimitive 
         return false;
     }
     ImGuiIO& io = ImGui::GetIO();
-    if (g_primitive_to_imgui_key.Contains(primitive))
+    if (const ImGuiKey key = ToImGuiKey(primitive); key != ImGuiKey_None)
     {
-        io.AddKeyEvent(g_primitive_to_imgui_key.GetValue(primitive), false);
+        io.AddKeyEvent(key, false);
     }
     return true;
 }
@@ -300,10 +420,10 @@ bool Rndr::ImGuiContext::OnMouseButtonDown(const GenericWindow& window, InputPri
     {
         return false;
     }
-    if (g_mouse_primitive_to_imgui_key.Contains(primitive))
+    if (const int button = ToImGuiMouseButton(primitive); button >= 0)
     {
         ImGuiIO& io = ImGui::GetIO();
-        io.AddMouseButtonEvent(g_mouse_primitive_to_imgui_key.GetValue(primitive), true);
+        io.AddMouseButtonEvent(button, true);
     }
     return true;
 }
@@ -315,10 +435,10 @@ bool Rndr::ImGuiContext::OnMouseButtonUp(const GenericWindow& window, InputPrimi
         return false;
     }
 
-    if (g_mouse_primitive_to_imgui_key.Contains(primitive))
+    if (const int button = ToImGuiMouseButton(primitive); button >= 0)
     {
         ImGuiIO& io = ImGui::GetIO();
-        io.AddMouseButtonEvent(g_mouse_primitive_to_imgui_key.GetValue(primitive), false);
+        io.AddMouseButtonEvent(button, false);
     }
     return true;
 }

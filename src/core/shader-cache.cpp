@@ -27,30 +27,21 @@ constexpr const char* k_build_tag_file_name = "build-tag";
 
 Opal::StringUtf8 GetBuildTagPath(const Opal::StringUtf8& directory)
 {
-    Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> path = Opal::Paths::Combine(directory, Opal::StringUtf8(k_build_tag_file_name));
-    return path.HasValue() ? path.GetValue().Clone() : Opal::StringUtf8();
+    Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> path = Opal::Paths::Combine(directory, k_build_tag_file_name);
+    return path.HasValue() ? std::move(path).GetValue() : Opal::StringUtf8();
 }
 
 /** Appends the bytes of a POD value, which is how every length in the blob is written. */
 template <typename T>
-void Append(Opal::DynamicArray<Rndr::u8>& out, const T& value)
+Opal::ErrorCode Append(Opal::DynamicArray<Rndr::u8>& out, const T& value)
 {
-    const auto offset = out.GetSize();
-    out.Resize(offset + static_cast<Rndr::i64>(sizeof(T)));
-    memcpy(out.GetData() + offset, &value, sizeof(T));
+    return out.Append(Opal::ArrayView<const Rndr::u8>(reinterpret_cast<const Rndr::u8*>(&value), sizeof(T)));
 }
 
-void AppendString(Opal::DynamicArray<Rndr::u8>& out, const Opal::StringUtf8& value)
+Opal::ErrorCode AppendString(Opal::DynamicArray<Rndr::u8>& out, const Opal::StringUtf8& value)
 {
-    const auto size = value.GetSize();
-    Append(out, size);
-    if (size == 0)
-    {
-        return;
-    }
-    const auto offset = out.GetSize();
-    out.Resize(offset + static_cast<Rndr::i64>(size));
-    memcpy(out.GetData() + offset, value.GetData(), size);
+    OPAL_TRY(Append(out, value.GetSize()));
+    return out.Append(Opal::ArrayView<const Rndr::u8>(reinterpret_cast<const Rndr::u8*>(value.GetData()), value.GetSize()));
 }
 
 /** Reads a POD value, or reports that the blob ended first. */
@@ -77,26 +68,29 @@ bool ReadString(Opal::ArrayView<const Rndr::u8> blob, Rndr::u64& cursor, Opal::S
     {
         return false;
     }
-    out_value = Opal::StringUtf8(reinterpret_cast<const char*>(blob.GetData() + cursor), static_cast<Rndr::i64>(size));
+    if (out_value.Assign(reinterpret_cast<const char*>(blob.GetData() + cursor), size) != Opal::ErrorCode::Success)
+    {
+        return false;
+    }
     cursor += size;
     return true;
 }
 }  // namespace
 
-Rndr::ShaderCacheKey Rndr::ShaderCacheKey::Make(const Opal::StringUtf8& source, const Opal::StringUtf8& entry_point,
+Rndr::ShaderCacheKey Rndr::ShaderCacheKey::Make(Opal::StringViewUtf8 source, Opal::StringViewUtf8 entry_point,
                                                 ShaderOutputFormat format)
 {
     ShaderCacheKey key;
-    key.source = source.Clone();
-    key.entry_point = entry_point.Clone();
+    key.source = source.ToString().GetValue();
+    key.entry_point = entry_point.ToString().GetValue();
     key.format = format;
 #if RNDR_SHADER_COMPILER
     const char* build_tag = spGetBuildTagString();
-    key.build_tag = build_tag != nullptr ? Opal::StringUtf8(build_tag) : Opal::StringUtf8();
+    RNDR_LOG_IF_FAILED(key.build_tag.Assign(build_tag != nullptr ? build_tag : ""));
     if (format == ShaderOutputFormat::SpirV)
     {
-        key.build_tag += "/";
-        key.build_tag += k_spirv_profile;
+        RNDR_LOG_IF_FAILED(key.build_tag.Append("/"));
+        RNDR_LOG_IF_FAILED(key.build_tag.Append(k_spirv_profile));
     }
 #endif
     // Without a compiler the tag stays empty and matches no entry a compiler wrote, so every lookup misses.
@@ -117,8 +111,15 @@ bool Rndr::ShaderCacheKey::operator==(const ShaderCacheKey& other) const
     return format == other.format && entry_point == other.entry_point && build_tag == other.build_tag && source == other.source;
 }
 
-Rndr::ShaderCache::ShaderCache(const Opal::StringUtf8& directory) : m_directory(directory.Clone())
+Rndr::ShaderCache::ShaderCache(Opal::StringViewUtf8 directory)
 {
+    Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> directory_copy = directory.ToString();
+    if (!directory_copy.HasValue())
+    {
+        RNDR_LOG_ERROR("Out of memory for the shader cache directory, so the cache stays in memory");
+        return;
+    }
+    m_directory = std::move(directory_copy).GetValue();
     if (m_directory.IsEmpty())
     {
         return;
@@ -131,8 +132,8 @@ Rndr::ShaderCache::ShaderCache(const Opal::StringUtf8& directory) : m_directory(
             Opal::Expected<Opal::DynamicArray<u8>, Opal::ErrorCode> tag = Opal::ReadFileAsBytes(tag_path);
             if (tag.HasValue())
             {
-                m_directory_build_tag =
-                    Opal::StringUtf8(reinterpret_cast<const char*>(tag.GetValue().GetData()), static_cast<i64>(tag.GetValue().GetSize()));
+                RNDR_LOG_IF_FAILED(
+                    m_directory_build_tag.Assign(reinterpret_cast<const char*>(tag.GetValue().GetData()), tag.GetValue().GetSize()));
             }
         }
         return;
@@ -146,7 +147,7 @@ Rndr::ShaderCache::ShaderCache(const Opal::StringUtf8& directory) : m_directory(
     }
 }
 
-Rndr::ShaderCacheKey Rndr::ShaderCache::MakeKey(const Opal::StringUtf8& source, const Opal::StringUtf8& entry_point,
+Rndr::ShaderCacheKey Rndr::ShaderCache::MakeKey(Opal::StringViewUtf8 source, Opal::StringViewUtf8 entry_point,
                                                 ShaderOutputFormat format) const
 {
     ShaderCacheKey key = ShaderCacheKey::Make(source, entry_point, format);
@@ -164,8 +165,17 @@ Opal::StringUtf8 Rndr::ShaderCache::GetFilePath(const ShaderCacheKey& key) const
     }
     char name[32] = {};
     snprintf(name, sizeof(name), "%016llx.rsc", key.GetHash());
-    Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> path = Opal::Paths::Combine(m_directory, Opal::StringUtf8(name));
-    return path.HasValue() ? path.GetValue().Clone() : Opal::StringUtf8();
+    Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> path = Opal::Paths::Combine(m_directory, Opal::StringViewUtf8(name));
+    return path.HasValue() ? std::move(path).GetValue() : Opal::StringUtf8();
+}
+
+Opal::ErrorCode Rndr::ShaderCache::AddEntry(u64 hash, const ShaderCacheKey& key, const Opal::DynamicArray<u8>& code) const
+{
+    Entry entry;
+    entry.hash = hash;
+    OPAL_TRY_LET(entry.key, key.Clone());
+    OPAL_TRY_LET(entry.code, code.Clone());
+    return m_entries.PushBack(std::move(entry));
 }
 
 Opal::DynamicArray<Rndr::u8> Rndr::ShaderCache::Find(const ShaderCacheKey& key) const
@@ -173,10 +183,16 @@ Opal::DynamicArray<Rndr::u8> Rndr::ShaderCache::Find(const ShaderCacheKey& key) 
     const u64 hash = key.GetHash();
     for (i32 i = 0; i < m_entries.GetSize(); ++i)
     {
-        if (m_entries[i].hash == hash && m_entries[i].key == key)
+        if (m_entries[i]->hash == hash && m_entries[i]->key == key)
         {
+            Opal::Expected<Opal::DynamicArray<u8>, Opal::ErrorCode> code = m_entries[i]->code.Clone();
+            if (!code.HasValue())
+            {
+                ++m_misses;
+                return {};
+            }
             ++m_hits;
-            return m_entries[i].code.Clone();
+            return std::move(code).GetValue();
         }
     }
 
@@ -226,34 +242,41 @@ Opal::DynamicArray<Rndr::u8> Rndr::ShaderCache::Find(const ShaderCacheKey& key) 
         return {};
     }
 
-    Opal::DynamicArray<u8> code(static_cast<i32>(code_size));
-    if (code_size > 0)
+    Opal::Expected<Opal::DynamicArray<u8>, Opal::ErrorCode> code = Opal::DynamicArray<u8>::Create(bytes.GetData() + cursor, code_size);
+    if (!code.HasValue())
     {
-        memcpy(code.GetData(), bytes.GetData() + cursor, code_size);
+        ++m_misses;
+        return {};
     }
     // Promote it, so a second lookup in this process does not read the file again.
-    m_entries.PushBack(Entry{.hash = hash, .key = key.Clone(), .code = code.Clone()});
+    (void)AddEntry(hash, key, code.GetValue());
     ++m_hits;
-    return code;
+    return std::move(code).GetValue();
 }
 
 void Rndr::ShaderCache::Store(const ShaderCacheKey& key, Opal::ArrayView<const u8> code)
 {
     const u64 hash = key.GetHash();
-    Opal::DynamicArray<u8> owned(static_cast<i32>(code.GetSize()));
-    if (code.GetSize() > 0)
+    Opal::Expected<Opal::DynamicArray<u8>, Opal::ErrorCode> owned_result = Opal::DynamicArray<u8>::Create(code.GetData(), code.GetSize());
+    if (!owned_result.HasValue())
     {
-        memcpy(owned.GetData(), code.GetData(), code.GetSize());
+        RNDR_LOG_ERROR("Out of memory storing {} bytes of shader code in the cache", code.GetSize());
+        return;
     }
+    const Opal::DynamicArray<u8>& owned = owned_result.GetValue();
     for (i32 i = 0; i < m_entries.GetSize(); ++i)
     {
-        if (m_entries[i].hash == hash && m_entries[i].key == key)
+        if (m_entries[i]->hash == hash && m_entries[i]->key == key)
         {
-            m_entries[i].code = owned.Clone();
+            Opal::Expected<Opal::DynamicArray<u8>, Opal::ErrorCode> replacement = owned.Clone();
+            if (replacement.HasValue())
+            {
+                m_entries[i]->code = std::move(replacement).GetValue();
+            }
             return;
         }
     }
-    m_entries.PushBack(Entry{.hash = hash, .key = key.Clone(), .code = owned.Clone()});
+    (void)AddEntry(hash, key, owned);
 
     const Opal::StringUtf8 path = GetFilePath(key);
     if (path.IsEmpty())
@@ -261,18 +284,21 @@ void Rndr::ShaderCache::Store(const ShaderCacheKey& key, Opal::ArrayView<const u
         return;
     }
     Opal::DynamicArray<u8> blob;
-    Append(blob, k_magic);
-    Append(blob, k_version);
-    AppendString(blob, key.source);
-    AppendString(blob, key.entry_point);
-    AppendString(blob, key.build_tag);
-    Append(blob, static_cast<u8>(key.format));
-    Append(blob, owned.GetSize());
-    const auto offset = blob.GetSize();
-    blob.Resize(offset + owned.GetSize());
-    if (owned.GetSize() > 0)
+    const auto serialize = [&]() -> Opal::ErrorCode
     {
-        memcpy(blob.GetData() + offset, owned.GetData(), owned.GetSize());
+        OPAL_TRY(Append(blob, k_magic));
+        OPAL_TRY(Append(blob, k_version));
+        OPAL_TRY(AppendString(blob, key.source));
+        OPAL_TRY(AppendString(blob, key.entry_point));
+        OPAL_TRY(AppendString(blob, key.build_tag));
+        OPAL_TRY(Append(blob, static_cast<u8>(key.format)));
+        OPAL_TRY(Append(blob, owned.GetSize()));
+        return blob.Append(Opal::ArrayView<const u8>(owned.GetData(), owned.GetSize()));
+    };
+    if (serialize() != Opal::ErrorCode::Success)
+    {
+        RNDR_LOG_WARNING("Out of memory writing the shader cache entry {}.", path);
+        return;
     }
     if (Opal::WriteBytesToFile(path, {blob.GetData(), blob.GetSize()}) != Opal::ErrorCode::Success)
     {
@@ -292,5 +318,5 @@ void Rndr::ShaderCache::Store(const ShaderCacheKey& key, Opal::ArrayView<const u
         RNDR_LOG_WARNING("Could not write the shader cache build tag into {}.", m_directory.GetData());
         return;
     }
-    m_directory_build_tag = key.build_tag.Clone();
+    m_directory_build_tag = key.build_tag.Clone().GetValue();
 }

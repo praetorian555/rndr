@@ -12,7 +12,7 @@ bool Rndr::Forge::RenderPassKey::operator==(const RenderPassKey& other) const
     }
     for (i32 i = 0; i < color_attachments.GetSize(); ++i)
     {
-        if (!(color_attachments[i] == other.color_attachments[i]) || color_resolve_layouts[i] != other.color_resolve_layouts[i])
+        if (!(*color_attachments[i] == *other.color_attachments[i]) || *color_resolve_layouts[i] != *other.color_resolve_layouts[i])
         {
             return false;
         }
@@ -88,31 +88,31 @@ Opal::Expected<VkRenderPass, Rndr::ErrorCode> Rndr::Forge::RenderPassCache::Get(
     bool has_color_resolve = false;
     for (i32 i = 0; i < key.color_attachments.GetSize(); ++i)
     {
-        color_references.PushBack(ToReference(static_cast<u32>(attachments.GetSize()), key.color_attachments[i].layout));
-        attachments.PushBack(ToAttachmentDescription(key.color_attachments[i]));
-        has_color_resolve = has_color_resolve || key.color_resolve_layouts[i] != VK_IMAGE_LAYOUT_UNDEFINED;
+        OPAL_TRY(color_references.PushBack(ToReference(static_cast<u32>(attachments.GetSize()), key.color_attachments[i]->layout)));
+        OPAL_TRY(attachments.PushBack(ToAttachmentDescription(*key.color_attachments[i])));
+        has_color_resolve = has_color_resolve || *key.color_resolve_layouts[i] != VK_IMAGE_LAYOUT_UNDEFINED;
     }
     for (i32 i = 0; i < key.color_attachments.GetSize(); ++i)
     {
-        const VkImageLayout resolve_layout = key.color_resolve_layouts[i];
+        const VkImageLayout resolve_layout = *key.color_resolve_layouts[i];
         if (resolve_layout == VK_IMAGE_LAYOUT_UNDEFINED)
         {
-            resolve_references.PushBack(ToReference(VK_ATTACHMENT_UNUSED, VK_IMAGE_LAYOUT_UNDEFINED));
+            OPAL_TRY(resolve_references.PushBack(ToReference(VK_ATTACHMENT_UNUSED, VK_IMAGE_LAYOUT_UNDEFINED)));
             continue;
         }
-        resolve_references.PushBack(ToReference(static_cast<u32>(attachments.GetSize()), resolve_layout));
-        attachments.PushBack(ToResolveDescription(key.color_attachments[i].format, resolve_layout));
+        OPAL_TRY(resolve_references.PushBack(ToReference(static_cast<u32>(attachments.GetSize()), resolve_layout)));
+        OPAL_TRY(attachments.PushBack(ToResolveDescription(key.color_attachments[i]->format, resolve_layout)));
     }
     VkAttachmentReference2 depth_stencil_reference = ToReference(VK_ATTACHMENT_UNUSED, VK_IMAGE_LAYOUT_UNDEFINED);
     VkAttachmentReference2 depth_stencil_resolve_reference = ToReference(VK_ATTACHMENT_UNUSED, VK_IMAGE_LAYOUT_UNDEFINED);
     if (key.has_depth_stencil)
     {
         depth_stencil_reference = ToReference(static_cast<u32>(attachments.GetSize()), key.depth_stencil_attachment.layout);
-        attachments.PushBack(ToAttachmentDescription(key.depth_stencil_attachment));
+        OPAL_TRY(attachments.PushBack(ToAttachmentDescription(key.depth_stencil_attachment)));
         if (key.depth_stencil_resolve_layout != VK_IMAGE_LAYOUT_UNDEFINED)
         {
             depth_stencil_resolve_reference = ToReference(static_cast<u32>(attachments.GetSize()), key.depth_stencil_resolve_layout);
-            attachments.PushBack(ToResolveDescription(key.depth_stencil_attachment.format, key.depth_stencil_resolve_layout));
+            OPAL_TRY(attachments.PushBack(ToResolveDescription(key.depth_stencil_attachment.format, key.depth_stencil_resolve_layout)));
         }
     }
 
@@ -143,8 +143,8 @@ Opal::Expected<VkRenderPass, Rndr::ErrorCode> Rndr::Forge::RenderPassCache::Get(
         .pSubpasses = &subpass,
     };
     Entry entry;
-    entry.key.color_attachments = key.color_attachments.Clone();
-    entry.key.color_resolve_layouts = key.color_resolve_layouts.Clone();
+    OPAL_TRY_LET(entry.key.color_attachments, key.color_attachments.Clone());
+    OPAL_TRY_LET(entry.key.color_resolve_layouts, key.color_resolve_layouts.Clone());
     entry.key.has_depth_stencil = key.has_depth_stencil;
     entry.key.depth_stencil_attachment = key.depth_stencil_attachment;
     entry.key.depth_stencil_resolve_layout = key.depth_stencil_resolve_layout;
@@ -153,7 +153,7 @@ Opal::Expected<VkRenderPass, Rndr::ErrorCode> Rndr::Forge::RenderPassCache::Get(
     entry.key.view_mask = key.view_mask;
     RNDR_FORGE_VK_CHECK_EXPECTED(vkCreateRenderPass2(device, &create_info, nullptr, &entry.render_pass), "vkCreateRenderPass2", Result);
     const VkRenderPass render_pass = entry.render_pass;
-    m_entries.PushBack(std::move(entry));
+    OPAL_TRY(m_entries.PushBack(std::move(entry)));
     return Result(render_pass);
 }
 

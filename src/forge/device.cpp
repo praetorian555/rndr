@@ -1,5 +1,7 @@
 #include "rndr/forge/device.hpp"
 
+#include "opal/container/in-place-string.h"
+
 #define NOMINMAX
 #include "vk_mem_alloc.h"
 
@@ -18,35 +20,35 @@
 
 Opal::DynamicArray<Rndr::u32> Rndr::Forge::QueueFamilyIndices::GetValidQueueFamilies() const
 {
-    Opal::HashSet<u32> unique_indices(6);
+    Opal::HashSet<u32> unique_indices;
     Opal::DynamicArray<u32> valid_queue_families;
     if (graphics_family != k_invalid_index)
     {
-        unique_indices.Insert(graphics_family);
+        RNDR_LOG_IF_FAILED(unique_indices.Insert(graphics_family));
     }
     if (present_family != k_invalid_index)
     {
-        unique_indices.Insert(present_family);
+        RNDR_LOG_IF_FAILED(unique_indices.Insert(present_family));
     }
     if (transfer_family != k_invalid_index)
     {
-        unique_indices.Insert(transfer_family);
+        RNDR_LOG_IF_FAILED(unique_indices.Insert(transfer_family));
     }
     if (compute_family != k_invalid_index)
     {
-        unique_indices.Insert(compute_family);
+        RNDR_LOG_IF_FAILED(unique_indices.Insert(compute_family));
     }
     if (encode_family_index != k_invalid_index)
     {
-        unique_indices.Insert(encode_family_index);
+        RNDR_LOG_IF_FAILED(unique_indices.Insert(encode_family_index));
     }
     if (decode_family_index != k_invalid_index)
     {
-        unique_indices.Insert(decode_family_index);
+        RNDR_LOG_IF_FAILED(unique_indices.Insert(decode_family_index));
     }
     for (auto index : unique_indices)
     {
-        valid_queue_families.PushBack(index);
+        RNDR_LOG_IF_FAILED(valid_queue_families.PushBack(index));
     }
     return valid_queue_families;
 }
@@ -490,56 +492,56 @@ const char* FindIndexTypeUint8Extension(const Forge::PhysicalDevice& physical_de
 Opal::DynamicArray<const char*> CollectDeviceExtensions(const Forge::PhysicalDevice& physical_device, const Forge::DeviceDesc& desc,
                                                         const Forge::DeviceFeatures& features)
 {
-    Opal::DynamicArray<const char*> extensions(desc.extensions.Clone());
+    Opal::DynamicArray<const char*> extensions = desc.extensions.Clone().GetValue();
     if (desc.surface.IsValid() || desc.enable_presentation)
     {
-        extensions.PushBack(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+        RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_SWAPCHAIN_EXTENSION_NAME));
     }
     // A feature that lives in an extension only works when the extension is enabled too, so asking for the
     // feature is taken as asking for both rather than as a puzzle for the caller to solve.
     if (features.mesh_shader || features.task_shader)
     {
-        extensions.PushBack(VK_EXT_MESH_SHADER_EXTENSION_NAME);
+        RNDR_LOG_IF_FAILED(extensions.PushBack(VK_EXT_MESH_SHADER_EXTENSION_NAME));
     }
     if (features.index_type_uint8)
     {
         // Neither name present leaves the newer one to be reported as unsupported, so a device that cannot do
         // this says which extension it is missing rather than enabling nothing and failing later.
         const char* name = FindIndexTypeUint8Extension(physical_device);
-        extensions.PushBack(name != nullptr ? name : VK_KHR_INDEX_TYPE_UINT8_EXTENSION_NAME);
+        RNDR_LOG_IF_FAILED(extensions.PushBack(name != nullptr ? name : VK_KHR_INDEX_TYPE_UINT8_EXTENSION_NAME));
     }
     if (features.dynamic_rendering_local_read)
     {
-        extensions.PushBack(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME);
+        RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME));
     }
     if (features.present_timing)
     {
-        extensions.PushBack(VK_EXT_PRESENT_TIMING_EXTENSION_NAME);
-        extensions.PushBack(VK_KHR_PRESENT_ID_2_EXTENSION_NAME);
-        extensions.PushBack(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME);
+        RNDR_LOG_IF_FAILED(extensions.PushBack(VK_EXT_PRESENT_TIMING_EXTENSION_NAME));
+        RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_PRESENT_ID_2_EXTENSION_NAME));
+        RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME));
     }
     if (features.android_hardware_buffer)
     {
         for (const char* name : k_android_hardware_buffer_extensions)
         {
-            extensions.PushBack(name);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(name));
         }
     }
     if (desc.use_decode_queue)
     {
-        extensions.PushBack(VK_KHR_VIDEO_QUEUE_EXTENSION_NAME);
-        extensions.PushBack(VK_KHR_VIDEO_DECODE_QUEUE_EXTENSION_NAME);
+        RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_VIDEO_QUEUE_EXTENSION_NAME));
+        RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_VIDEO_DECODE_QUEUE_EXTENSION_NAME));
         if (!!(desc.decode_codecs & Forge::VideoCodecBits::H264))
         {
-            extensions.PushBack(VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME));
         }
         if (!!(desc.decode_codecs & Forge::VideoCodecBits::H265))
         {
-            extensions.PushBack(VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME));
         }
         if (!!(desc.decode_codecs & Forge::VideoCodecBits::Av1))
         {
-            extensions.PushBack(VK_KHR_VIDEO_DECODE_AV1_EXTENSION_NAME);
+            RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_VIDEO_DECODE_AV1_EXTENSION_NAME));
         }
     }
 #if defined(RNDR_FORGE_VULKAN_1_1)
@@ -757,28 +759,29 @@ Rndr::ErrorCode ReportUnsupportedFeatures(const Forge::PhysicalDevice& physical_
     return Rndr::ErrorCode::Success;
 }
 
-/** "does not support the extension VK_EXT_mesh_shader", built without an allocating string concatenation. */
-Opal::StringUtf8 Reason(const char* what, const char* detail)
+using Requirement = Opal::InPlaceStringUtf8<256>;
+
+/** "does not support the extension VK_EXT_mesh_shader", built without allocating. */
+Requirement Reason(const char* what, const char* detail = "")
 {
-    char buffer[256] = {};
-    snprintf(buffer, sizeof(buffer), "%s%s", what, detail);
-    return Opal::StringUtf8(buffer);
+    Requirement text;
+    (void)Opal::AppendFormat(text, "{}{}", what, detail);
+    return text;
 }
 
 /**
  * Why this device cannot be created with this desc, or empty when it can. One function, so that a device
  * that passed the choice cannot then fail the creation.
  */
-Opal::StringUtf8 FindUnmetRequirement(const Forge::PhysicalDevice& physical_device, const Forge::DeviceDesc& desc)
+Requirement FindUnmetRequirement(const Forge::PhysicalDevice& physical_device, const Forge::DeviceDesc& desc)
 {
     // Before anything else, since the features are asked for in structures an older device does not know.
     const u32 api_version = physical_device.GetProperties().apiVersion;
     if (api_version < Forge::k_vulkan_api_version)
     {
-        char buffer[64] = {};
-        snprintf(buffer, sizeof(buffer), "supports only Vulkan %u.%u", VK_API_VERSION_MAJOR(api_version),
-                 VK_API_VERSION_MINOR(api_version));
-        return Opal::StringUtf8(buffer);
+        Requirement text;
+        (void)Opal::AppendFormat(text, "supports only Vulkan {}.{}", VK_API_VERSION_MAJOR(api_version), VK_API_VERSION_MINOR(api_version));
+        return text;
     }
     for (const char* extension_name : CollectDeviceExtensions(physical_device, desc, desc.features))
     {
@@ -794,45 +797,45 @@ Opal::StringUtf8 FindUnmetRequirement(const Forge::PhysicalDevice& physical_devi
     }
     if (!physical_device.GetQueueFamilyIndex(k_graphics_flags).HasValue())
     {
-        return Opal::StringUtf8("has no graphics queue");
+        return Reason("has no graphics queue");
     }
     if (desc.surface.IsValid() && !physical_device.GetPresentQueueFamilyIndex(desc.surface).HasValue())
     {
-        return Opal::StringUtf8("cannot present to this surface");
+        return Reason("cannot present to this surface");
     }
     if (!desc.surface.IsValid() && desc.enable_presentation && !physical_device.GetPresentQueueFamilyIndex().HasValue())
     {
-        return Opal::StringUtf8("cannot present on this platform");
+        return Reason("cannot present on this platform");
     }
     if (desc.use_async_compute_queue && !physical_device.GetQueueFamilyIndex(k_async_compute_flags, k_async_compute_not_flags).HasValue())
     {
-        return Opal::StringUtf8("has no async compute queue");
+        return Reason("has no async compute queue");
     }
     if (desc.use_dedicated_transfer_queue &&
         !physical_device.GetQueueFamilyIndex(k_dedicated_transfer_flags, k_dedicated_transfer_not_flags).HasValue())
     {
-        return Opal::StringUtf8("has no dedicated transfer queue");
+        return Reason("has no dedicated transfer queue");
     }
     if (desc.use_decode_queue && !physical_device.GetQueueFamilyIndex(VK_QUEUE_VIDEO_DECODE_BIT_KHR).HasValue())
     {
-        return Opal::StringUtf8("has no video decode queue");
+        return Reason("has no video decode queue");
     }
     if (desc.use_decode_queue &&
         !physical_device.GetDecodeQueueFamilyIndex(static_cast<VkVideoCodecOperationFlagsKHR>(desc.decode_codecs)).HasValue())
     {
-        return Opal::StringUtf8("has no video decode queue that decodes every codec in DeviceDesc::decode_codecs");
+        return Reason("has no video decode queue that decodes every codec in DeviceDesc::decode_codecs");
     }
 #if defined(RNDR_FORGE_VULKAN_1_1)
     if (desc.use_decode_queue && !IsUsedAtVulkan13(physical_device) && !physical_device.IsExtensionSupported(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME))
     {
-        return Opal::StringUtf8("has no synchronization2, which video decode is built on");
+        return Reason("has no synchronization2, which video decode is built on");
     }
 #endif
     if (desc.use_encode_queue && !physical_device.GetQueueFamilyIndex(VK_QUEUE_VIDEO_ENCODE_BIT_KHR).HasValue())
     {
-        return Opal::StringUtf8("has no video encode queue");
+        return Reason("has no video encode queue");
     }
-    return Opal::StringUtf8("");
+    return Reason("");
 }
 
 /** What a device is worth once it is known to qualify. Higher wins. */
@@ -880,7 +883,7 @@ Opal::Optional<Rndr::u32> Rndr::Forge::FindPhysicalDevice(Opal::ArrayView<const 
     u64 best_score = 0;
     for (i32 i = 0; i < devices.GetSize(); ++i)
     {
-        const PhysicalDevice& physical_device = devices[i];
+        const PhysicalDevice& physical_device = *devices[i];
         if (!physical_device.IsValid() || !FindUnmetRequirement(physical_device, desc).IsEmpty())
         {
             continue;
@@ -904,7 +907,7 @@ Opal::Expected<Rndr::Forge::PhysicalDevice, Rndr::ErrorCode> Rndr::Forge::Select
     const Opal::Optional<u32> best = FindPhysicalDevice(const_devices, desc, prefer_discrete);
     if (best.HasValue())
     {
-        return Result(std::move(devices[static_cast<i32>(best.GetValue())]));
+        return Result(std::move(*devices[static_cast<i32>(best.GetValue())]));
     }
     if (devices.IsEmpty())
     {
@@ -912,8 +915,8 @@ Opal::Expected<Rndr::Forge::PhysicalDevice, Rndr::ErrorCode> Rndr::Forge::Select
         return Result(ErrorCode::NoGraphicsDevice);
     }
     // On a machine with several devices the last reason is not the whole story, but a reason beats none.
-    const Opal::StringUtf8 reason = FindUnmetRequirement(devices[devices.GetSize() - 1], desc);
-    RNDR_LOG_ERROR("Forge: no suitable device. The last one {}", reason.GetData());
+    const Requirement reason = FindUnmetRequirement(*devices[devices.GetSize() - 1], desc);
+    RNDR_LOG_ERROR("Forge: no suitable device. The last one {}", reason.GetView());
     return Result(ErrorCode::FeatureNotSupported);
 }
 
@@ -926,7 +929,7 @@ Opal::Expected<Rndr::Forge::Device, Rndr::ErrorCode> Rndr::Forge::Device::Create
     // Everything below is built into this, so a way out of here that leaves part of a device behind releases
     // it through the destructor rather than by hand.
     Device device;
-    device.m_desc = desc.Clone();
+    OPAL_TRY_LET(device.m_desc, desc.Clone());
     device.m_physical_device = std::move(physical_device);
 
     if (!device.m_physical_device.IsValid())
@@ -983,7 +986,7 @@ Opal::Expected<Rndr::Forge::Device, Rndr::ErrorCode> Rndr::Forge::Device::Create
     // passes this by construction - a feature only reads as supported where its extension is - so what it still
     // catches is a name in DeviceDesc::extensions the device lacks and a requirement's extension.
     Opal::DynamicArray<const char*> device_extensions = CollectDeviceExtensions(device.m_physical_device, device.m_desc, device.m_features);
-    device.m_enabled_extensions = device_extensions.Clone();
+    OPAL_TRY_LET(device.m_enabled_extensions, device_extensions.Clone());
     for (const char* extension_name : device_extensions)
     {
         if (!device.m_physical_device.IsExtensionSupported(extension_name))
@@ -1057,7 +1060,7 @@ Opal::Expected<Rndr::Forge::Device, Rndr::ErrorCode> Rndr::Forge::Device::Create
         {
             if (pair.value->GetQueueFamilyIndex() == queue_family_index)
             {
-                device.m_queue_family_to_queue.Insert(queue_family, pair.value.Clone());
+                OPAL_TRY(device.m_queue_family_to_queue.Insert(queue_family, pair.value.Clone()));
                 already_present = true;
                 break;
             }
@@ -1072,7 +1075,7 @@ Opal::Expected<Rndr::Forge::Device, Rndr::ErrorCode> Rndr::Forge::Device::Create
             return Result(queue.GetError());
         }
         Opal::SharedPtr<DeviceQueue> queue_ptr(Opal::GetDefaultAllocator(), std::move(queue.GetValue()));
-        device.m_queue_family_to_queue.Insert(queue_family, std::move(queue_ptr));
+        OPAL_TRY(device.m_queue_family_to_queue.Insert(queue_family, std::move(queue_ptr)));
     }
 
     // Setup GPU allocator
@@ -1227,7 +1230,7 @@ Rndr::ErrorCode Rndr::Forge::Device::CollectQueueFamilies(Opal::DynamicArray<VkD
         queue_create_info.queueFamilyIndex = index;
         queue_create_info.queueCount = 1;
         queue_create_info.pQueuePriorities = &g_queue_priority;
-        queue_create_infos.PushBack(queue_create_info);
+        OPAL_TRY(queue_create_infos.PushBack(queue_create_info));
     }
     return ErrorCode::Success;
 }
@@ -1498,10 +1501,10 @@ static Opal::Expected<Opal::DynamicArray<VkSemaphoreSubmitInfo>, Rndr::ErrorCode
     using Result = Opal::Expected<Opal::DynamicArray<VkSemaphoreSubmitInfo>, ErrorCode>;
 
     const char* role_name = role == SemaphoreRole::Signal ? "signal" : "wait";
-    Opal::DynamicArray<VkSemaphoreSubmitInfo> infos(semaphores.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<VkSemaphoreSubmitInfo> infos, Opal::DynamicArray<VkSemaphoreSubmitInfo>::Create(semaphores.GetSize()));
     for (Rndr::i32 i = 0; i < semaphores.GetSize(); ++i)
     {
-        const Rndr::Forge::SemaphoreSubmit& semaphore = semaphores[i];
+        const Rndr::Forge::SemaphoreSubmit& semaphore = *semaphores[i];
         if (!semaphore.semaphore.IsValid() || !semaphore.semaphore->IsValid())
         {
             RNDR_LOG_ERROR("Forge: Submit was given an empty {} semaphore", role_name);
@@ -1521,7 +1524,7 @@ static Opal::Expected<Opal::DynamicArray<VkSemaphoreSubmitInfo>, Rndr::ErrorCode
             RNDR_LOG_ERROR("Forge: a timeline signal semaphore was given a value of zero, which no signal can reach");
             return Result(ErrorCode::InvalidArgument);
         }
-        infos[i] = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+        *infos[i] = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
                     .semaphore = semaphore.semaphore->GetNativeSemaphore(),
                     .value = semaphore.value,
                     .stageMask = static_cast<VkPipelineStageFlags2>(semaphore.stages)};
@@ -1531,16 +1534,16 @@ static Opal::Expected<Opal::DynamicArray<VkSemaphoreSubmitInfo>, Rndr::ErrorCode
 
 Rndr::ErrorCode Rndr::Forge::DeviceQueue::Submit(const SubmitDesc& desc)
 {
-    Opal::DynamicArray<VkCommandBufferSubmitInfo> command_buffer_infos(desc.command_buffers.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<VkCommandBufferSubmitInfo> command_buffer_infos, Opal::DynamicArray<VkCommandBufferSubmitInfo>::Create(desc.command_buffers.GetSize()));
     for (i32 i = 0; i < desc.command_buffers.GetSize(); ++i)
     {
-        const CommandBuffer& command_buffer = desc.command_buffers[i].Get();
+        const CommandBuffer& command_buffer = desc.command_buffers[i]->Get();
         if (!command_buffer.IsValid())
         {
             RNDR_LOG_ERROR("Forge: Submit was given an empty command buffer");
             return ErrorCode::InvalidArgument;
         }
-        command_buffer_infos[i] = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+        *command_buffer_infos[i] = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
                                    .commandBuffer = command_buffer.GetNativeCommandBuffer()};
     }
     Opal::Expected<Opal::DynamicArray<VkSemaphoreSubmitInfo>, ErrorCode> wait_infos_result =

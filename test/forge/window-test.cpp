@@ -3,7 +3,6 @@
 #include "opal/container/dynamic-array.h"
 #include "opal/container/in-place-array.h"
 #include "opal/container/scope-ptr.h"
-#include "opal/exceptions.h"
 #include "opal/time.h"
 
 #include "rndr/application.hpp"
@@ -216,7 +215,7 @@ i32 CountWrongPixels(Opal::ArrayView<const u8> pixels, const Vector4f& color)
     for (i32 i = 0; i + 3 < pixels.GetSize(); i += 4)
     {
         const bool matches =
-            pixels[i] == expected_b && pixels[i + 1] == expected_g && pixels[i + 2] == expected_r && pixels[i + 3] == expected_a;
+            (*pixels[i]) == expected_b && (*pixels[i + 1]) == expected_g && (*pixels[i + 2]) == expected_r && (*pixels[i + 3]) == expected_a;
         wrong += matches ? 0 : 1;
     }
     return wrong;
@@ -244,19 +243,21 @@ void RecordClearFrame(Forge::CommandBuffer& command_buffer, Forge::Texture& colo
                       const VkExtent2D& extent, const Vector4f& color, Forge::Texture* depth_texture)
 {
     Opal::DynamicArray<Forge::TextureBarrier> barriers;
-    barriers.PushBack(ForgeTest::Unwrap(Forge::TextureBarrier::ToColorAttachment(color_texture)));
+    REQUIRE(barriers.PushBack(ForgeTest::Unwrap(Forge::TextureBarrier::ToColorAttachment(color_texture))) == Opal::ErrorCode::Success);
     if (depth_texture != nullptr)
     {
-        barriers.PushBack(ForgeTest::Unwrap(Forge::TextureBarrier::ToDepthStencilAttachment(*depth_texture)));
+        REQUIRE(barriers.PushBack(ForgeTest::Unwrap(Forge::TextureBarrier::ToDepthStencilAttachment(*depth_texture))) == Opal::ErrorCode::Success);
     }
     REQUIRE(command_buffer.CmdTextureBarriers(barriers) == ErrorCode::Success);
 
     Forge::RenderingDesc rendering_desc{
         .render_area_extent = {static_cast<i32>(extent.width), static_cast<i32>(extent.height)},
-        .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color_texture,
-                                                             .load_operation = Forge::AttachmentLoadOperation::Clear,
-                                                             .store_operation = Forge::AttachmentStoreOperation::Store,
-                                                             .clear_value = color}}};
+        .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create(
+                                 {Forge::RenderingAttachmentDesc{.texture = color_texture,
+                                                                 .load_operation = Forge::AttachmentLoadOperation::Clear,
+                                                                 .store_operation = Forge::AttachmentStoreOperation::Store,
+                                                                 .clear_value = color}})
+                                 .GetValue()};
     if (depth_texture != nullptr)
     {
         rendering_desc.depth_attachment =
@@ -270,10 +271,9 @@ void RecordClearFrame(Forge::CommandBuffer& command_buffer, Forge::Texture& colo
 
     if (readback != nullptr)
     {
-        Opal::InPlaceArray<Forge::TextureBarrier, 2> copy_barriers{
-            ForgeTest::Unwrap(Forge::TextureBarrier::ToTransferSource(color_texture)),
-            ForgeTest::Unwrap(Forge::TextureBarrier::ToTransferDestination(*readback))};
-        REQUIRE(command_buffer.CmdTextureBarriers(copy_barriers) == ErrorCode::Success);
+        const Forge::TextureBarrier copy_barriers[2] = {ForgeTest::Unwrap(Forge::TextureBarrier::ToTransferSource(color_texture)),
+                                                        ForgeTest::Unwrap(Forge::TextureBarrier::ToTransferDestination(*readback))};
+        REQUIRE(command_buffer.CmdTextureBarriers({copy_barriers, 2}) == ErrorCode::Success);
         const Forge::TextureCopyRegion region;
         REQUIRE(command_buffer.CmdCopyTexture(color_texture, *readback, {&region, 1}) == ErrorCode::Success);
     }
@@ -558,7 +558,7 @@ TEST_CASE("Forge swap chain presents the frames that were rendered into it", "[f
     Forge::SwapChain swap_chain = ForgeTest::Unwrap(
         Forge::SwapChain::Create(fixture.device, fixture.surface, {.pixel_format = k_swap_chain_format, .allow_readback = true}));
     Forge::Texture readback = MakeReadbackTexture(fixture.device, swap_chain.GetExtent());
-    Opal::DynamicArray<u8> pixels(static_cast<i32>(swap_chain.GetExtent().width * swap_chain.GetExtent().height * 4));
+    Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(static_cast<i32>(swap_chain.GetExtent().width * swap_chain.GetExtent().height * 4)).GetValue();
 
     // Two rounds of every texture, so that a texture is presented, acquired again and rendered into again -
     // the case one pass over them cannot see.
@@ -640,7 +640,7 @@ TEST_CASE("Forge frame context runs frames past the end of its timeline", "[forg
     REQUIRE(frame_context.GetDesc().frames_in_flight == frames_in_flight);
 
     Forge::Texture readback = MakeReadbackTexture(fixture.device, swap_chain.GetExtent());
-    Opal::DynamicArray<u8> pixels(static_cast<i32>(swap_chain.GetExtent().width * swap_chain.GetExtent().height * 4));
+    Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(static_cast<i32>(swap_chain.GetExtent().width * swap_chain.GetExtent().height * 4)).GetValue();
 
     // Three times round the slots and one more, so the timeline is reused more than once rather than merely
     // reaching its end - arithmetic that only breaks on the second wrap has somewhere to break.
@@ -729,16 +729,16 @@ TEST_CASE("Forge swap chain reports when its presents reach the display", "[forg
     INFO(times.GetSize() << " times reported for " << last_id << " presents");
     for (u64 i = 0; i < times.GetSize(); ++i)
     {
-        INFO("time " << i << ": present " << times[i].present_id << " at " << times[i].first_pixel_time - started << " s");
-        REQUIRE(times[i].present_id >= 1);
-        REQUIRE(times[i].present_id <= last_id);
+        INFO("time " << i << ": present " << times[i]->present_id << " at " << times[i]->first_pixel_time - started << " s");
+        REQUIRE(times[i]->present_id >= 1);
+        REQUIRE(times[i]->present_id <= last_id);
         // On the host's clock: after the first present was made, and not long after the last.
-        REQUIRE(times[i].first_pixel_time >= started);
-        REQUIRE(times[i].first_pixel_time <= finished + 1.0);
+        REQUIRE(times[i]->first_pixel_time >= started);
+        REQUIRE(times[i]->first_pixel_time <= finished + 1.0);
         if (i > 0)
         {
-            REQUIRE(times[i].present_id > times[i - 1].present_id);
-            REQUIRE(times[i].first_pixel_time > times[i - 1].first_pixel_time);
+            REQUIRE(times[i]->present_id > times[i - 1]->present_id);
+            REQUIRE(times[i]->first_pixel_time > times[i - 1]->first_pixel_time);
         }
     }
 
@@ -849,8 +849,8 @@ TEST_CASE("Forge swap chain acquire gives up after its timeout", "[forge-window]
         u32 acquired_count = 0;
         for (u32 attempt = 0; attempt <= texture_count; ++attempt)
         {
-            semaphores.PushBack(ForgeTest::Unwrap(Forge::Semaphore::Create(fixture.device)));
-            const Forge::AcquiredTexture acquired = ForgeTest::Unwrap(swap_chain.AcquireTexture(semaphores.Back()));
+            REQUIRE(semaphores.PushBack(ForgeTest::Unwrap(Forge::Semaphore::Create(fixture.device))) == Opal::ErrorCode::Success);
+            const Forge::AcquiredTexture acquired = ForgeTest::Unwrap(swap_chain.AcquireTexture(*semaphores.Back()));
             if (acquired.status == Forge::SwapChainStatus::NotReady)
             {
                 REQUIRE(acquired.texture_index == Forge::k_invalid_texture_index);
@@ -1200,7 +1200,7 @@ TEST_CASE("Forge CanPresentTo answers false for a device without presentation", 
     Forge::GraphicsContext context = ForgeTest::Unwrap(Forge::GraphicsContext::Create(ForgeTest::TestContextDesc()));
     Opal::DynamicArray<Forge::PhysicalDevice> physical_devices = ForgeTest::Unwrap(context.EnumeratePhysicalDevices());
     Forge::Device device =
-        ForgeTest::Unwrap(Forge::Device::Create(std::move(physical_devices[0]), context,
+        ForgeTest::Unwrap(Forge::Device::Create(std::move((*physical_devices[0])), context,
                                                 {.use_async_compute_queue = false, .use_dedicated_transfer_queue = false}));
 
     Opal::Ref<GenericWindow> window = app->CreateGenericWindow({.width = k_window_width,

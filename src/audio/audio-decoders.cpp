@@ -329,7 +329,7 @@ Opal::Expected<AudioClip, ErrorCode> DecodeWav(Opal::ArrayView<const u8> file_by
         return Result(ErrorCode::CorruptData);
     }
 
-    Opal::DynamicArray<f32> samples(frame_count * format.channel_count);
+    OPAL_TRY_LET(Opal::DynamicArray<f32> samples, Opal::DynamicArray<f32>::Create(frame_count * format.channel_count));
     ConvertSamples(format, data, samples.GetSize(), samples.GetData());
     return AudioClip::Create(format.sample_rate, format.channel_count, {samples.GetData(), samples.GetSize()});
 }
@@ -362,7 +362,7 @@ Opal::Expected<AudioClip, ErrorCode> DecodeOggVorbis(Opal::ArrayView<const u8> f
     const u32 channel_count = static_cast<u32>(info.channels);
     const u32 expected_frames = stb_vorbis_stream_length_in_samples(decoder);
     Opal::DynamicArray<f32> samples;
-    samples.Reserve(static_cast<u64>(expected_frames) * channel_count);
+    OPAL_TRY(samples.Reserve(static_cast<u64>(expected_frames) * channel_count));
 
     constexpr int k_frames_per_read = 4096;
     f32 chunk[k_frames_per_read * 2];
@@ -377,7 +377,7 @@ Opal::Expected<AudioClip, ErrorCode> DecodeOggVorbis(Opal::ArrayView<const u8> f
         const u64 sample_count = static_cast<u64>(frames_read) * channel_count;
         for (u64 i = 0; i < sample_count; i++)
         {
-            samples.PushBack(chunk[i]);
+            OPAL_TRY(samples.PushBack(chunk[i]));
         }
     }
     const int decode_error = stb_vorbis_get_error(decoder);
@@ -421,7 +421,7 @@ Opal::Expected<Rndr::AudioClip, Rndr::ErrorCode> Rndr::File::LoadAudioClip(const
         return Result(ErrorCode::FileNotFound);
     }
 
-    const Opal::StringUtf8 extension = Opal::Paths::GetExtension(file_path).GetValue();
+    const Opal::StringViewUtf8 extension = Opal::Paths::GetExtension(file_path);
     AudioFileFormat format;
     if (extension == ".wav" || extension == ".WAV")
     {

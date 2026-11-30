@@ -213,7 +213,7 @@ public:
     virtual void Focus() = 0;
     virtual void SetMode(GenericWindowMode mode) = 0;
     virtual ErrorCode SetOpacity(f32 opacity) = 0;
-    virtual ErrorCode SetTitle(const Opal::StringUtf8& title) = 0;
+    virtual ErrorCode SetTitle(Opal::StringViewUtf8 title) = 0;
 
     /**
      * Decoration and behaviour toggles. All of them can be used at any point after the window is created and

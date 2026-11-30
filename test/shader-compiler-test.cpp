@@ -38,33 +38,33 @@ const ShaderParameter& Parameter(const CompileResult& result, const char* name)
 {
     for (u64 i = 0; i < result.parameters.GetSize(); ++i)
     {
-        if (result.parameters[i].name == Opal::StringUtf8(name))
+        if (result.parameters[i]->name == Opal::StringViewUtf8(name))
         {
-            return result.parameters[i];
+            return (*result.parameters[i]);
         }
     }
     FAIL("No parameter named " << name);
-    return result.parameters[0];
+    return (*result.parameters[0]);
 }
 
 const ShaderTypeLayout& Type(const CompileResult& result, i32 index)
 {
     REQUIRE(index >= 0);
     REQUIRE(static_cast<u64>(index) < result.types.GetSize());
-    return result.types[static_cast<u64>(index)];
+    return (*result.types[static_cast<u64>(index)]);
 }
 
 const ShaderField& Field(const ShaderTypeLayout& type, const char* name)
 {
     for (u64 i = 0; i < type.fields.GetSize(); ++i)
     {
-        if (type.fields[i].name == Opal::StringUtf8(name))
+        if (type.fields[i]->name == Opal::StringViewUtf8(name))
         {
-            return type.fields[i];
+            return (*type.fields[i]);
         }
     }
     FAIL("No field named " << name);
-    return type.fields[0];
+    return (*type.fields[0]);
 }
 
 /** Where the cases that need files write them: RNDR_TEST_DATA_DIR when set, as the Forge suite does, else the build directory. */
@@ -76,19 +76,19 @@ Opal::StringUtf8 ScratchPath(const char* file_name)
     size_t size = 0;
     if (_dupenv_s(&value, &size, "RNDR_TEST_DATA_DIR") == 0 && value != nullptr)
     {
-        root = Opal::StringUtf8(value);
+        REQUIRE(root.Assign(value) == Opal::ErrorCode::Success);
         free(value);
     }
 #else
     const char* value = std::getenv("RNDR_TEST_DATA_DIR");
     if (value != nullptr)
     {
-        root = Opal::StringUtf8(value);
+        REQUIRE(root.Assign(value) == Opal::ErrorCode::Success);
     }
 #endif
     if (root.IsEmpty())
     {
-        root = Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/../build");
+        REQUIRE(root.Assign(RNDR_CORE_ASSETS_DIR "/../build") == Opal::ErrorCode::Success);
     }
     const Opal::StringUtf8 directory = Opal::Paths::Combine(*root, "shader-compiler-test").GetValue();
     // Already there is the ordinary case and not a failure, so the code is dropped rather than checked.
@@ -106,7 +106,7 @@ bool DependsOn(const Opal::DynamicArray<Opal::StringUtf8>& dependencies, const c
 {
     for (u64 i = 0; i < dependencies.GetSize(); ++i)
     {
-        std::string path(dependencies[i].GetData(), dependencies[i].GetSize());
+        std::string path(dependencies[i]->GetData(), dependencies[i]->GetSize());
         for (char& c : path)
         {
             c = c == '\\' ? '/' : c;
@@ -233,15 +233,15 @@ TEST_CASE("ShaderCompiler compiles a whole module to WGSL", "[shader-compiler]")
     SECTION("The vertex inputs and the thread group size come from their entry points")
     {
         REQUIRE(result.vertex_inputs.GetSize() == 3);
-        CHECK(result.vertex_inputs[0].name == Opal::StringUtf8("position"));
-        CHECK(result.vertex_inputs[0].location == 0);
-        CHECK(result.vertex_inputs[0].component_count == 3);
-        CHECK(result.vertex_inputs[0].scalar_type == ScalarType::Float32);
-        CHECK(result.vertex_inputs[1].location == 1);
-        CHECK(result.vertex_inputs[1].component_count == 2);
-        CHECK(result.vertex_inputs[2].location == 2);
-        CHECK(result.vertex_inputs[2].component_count == 4);
-        CHECK(result.vertex_inputs[2].scalar_type == ScalarType::UInt32);
+        CHECK(result.vertex_inputs[0]->name == Opal::StringUtf8("position"));
+        CHECK(result.vertex_inputs[0]->location == 0);
+        CHECK(result.vertex_inputs[0]->component_count == 3);
+        CHECK(result.vertex_inputs[0]->scalar_type == ScalarType::Float32);
+        CHECK(result.vertex_inputs[1]->location == 1);
+        CHECK(result.vertex_inputs[1]->component_count == 2);
+        CHECK(result.vertex_inputs[2]->location == 2);
+        CHECK(result.vertex_inputs[2]->component_count == 4);
+        CHECK(result.vertex_inputs[2]->scalar_type == ScalarType::UInt32);
         CHECK(result.num_threads.x == 4);
         CHECK(result.num_threads.y == 2);
         CHECK(result.num_threads.z == 1);
@@ -449,11 +449,11 @@ void ComputeMain(uint3 id : SV_DispatchThreadID)
         const ShaderField& intensity = Field(light, "intensity");
 
         Opal::DynamicArray<Opal::StringUtf8> paths;
-        paths.PushBack(light_field.source_path.Clone());
+        REQUIRE(paths.PushBack(light_field.source_path.Clone().GetValue()) == Opal::ErrorCode::Success);
         CHECK(DependsOn(paths, "bake-main.slang"));
         CHECK(light_field.source_line == 6);
         paths.Clear();
-        paths.PushBack(intensity.source_path.Clone());
+        REQUIRE(paths.PushBack(intensity.source_path.Clone().GetValue()) == Opal::ErrorCode::Success);
         CHECK(DependsOn(paths, "bake-shared.slang"));
         CHECK(intensity.source_line == 7);
     }
@@ -519,19 +519,19 @@ void ComputeMain(uint3 id : SV_DispatchThreadID)
 
     // Scalars only, in declaration order: not the vector, the mutable static or the uniform.
     REQUIRE(constants.GetSize() == 4);
-    CHECK(constants[0].name == Opal::StringUtf8("k_flag_albedo"));
-    CHECK(constants[0].scalar_type == ScalarType::UInt32);
-    CHECK(constants[0].is_integer);
-    CHECK(constants[0].integer_value == 1);
-    CHECK(constants[1].name == Opal::StringUtf8("k_flag_normal"));
-    CHECK(constants[1].integer_value == 8);
-    CHECK(constants[2].name == Opal::StringUtf8("k_offset"));
-    CHECK(constants[2].scalar_type == ScalarType::Int32);
-    CHECK(constants[2].integer_value == -2);
-    CHECK(constants[3].name == Opal::StringUtf8("k_pi"));
-    CHECK(constants[3].scalar_type == ScalarType::Float32);
-    CHECK(!constants[3].is_integer);
-    CHECK(constants[3].float_value == 3.25f);
+    CHECK(constants[0]->name == Opal::StringUtf8("k_flag_albedo"));
+    CHECK(constants[0]->scalar_type == ScalarType::UInt32);
+    CHECK(constants[0]->is_integer);
+    CHECK(constants[0]->integer_value == 1);
+    CHECK(constants[1]->name == Opal::StringUtf8("k_flag_normal"));
+    CHECK(constants[1]->integer_value == 8);
+    CHECK(constants[2]->name == Opal::StringUtf8("k_offset"));
+    CHECK(constants[2]->scalar_type == ScalarType::Int32);
+    CHECK(constants[2]->integer_value == -2);
+    CHECK(constants[3]->name == Opal::StringUtf8("k_pi"));
+    CHECK(constants[3]->scalar_type == ScalarType::Float32);
+    CHECK(!constants[3]->is_integer);
+    CHECK(constants[3]->float_value == 3.25f);
 }
 
 TEST_CASE("ShaderCompiler merges two stages without type indices", "[shader-compiler]")
@@ -546,7 +546,7 @@ TEST_CASE("ShaderCompiler merges two stages without type indices", "[shader-comp
     REQUIRE(!merged.IsEmpty());
     for (u64 i = 0; i < merged.GetSize(); ++i)
     {
-        CHECK(merged[i].type_index == -1);
+        CHECK(merged[i]->type_index == -1);
     }
 }
 

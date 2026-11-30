@@ -1,5 +1,7 @@
 #include "rndr/forge/debug.hpp"
 
+#include "opal/container/in-place-string.h"
+
 #include "rndr/forge/buffer.hpp"
 #include "rndr/forge/command-buffer.hpp"
 #include "rndr/forge/descriptor-set.hpp"
@@ -42,7 +44,7 @@ bool IsAndroidEmulator()
  * The one call every overload is. Silent when the object holds no handle or the instance has no debug utils:
  * a name is a convenience, and refusing to attach one is never worth failing a frame over.
  */
-void SetName(const Rndr::Forge::Device& device, VkObjectType object_type, Rndr::u64 handle, const Opal::StringUtf8& name)
+void SetName(const Rndr::Forge::Device& device, VkObjectType object_type, Rndr::u64 handle, Opal::StringViewUtf8 name)
 {
     // The loader hands out a callable pointer for an extension command whether or not the extension was
     // enabled, so asking the device is what keeps this from being an access violation. See CmdDrawMeshTasks.
@@ -50,10 +52,15 @@ void SetName(const Rndr::Forge::Device& device, VkObjectType object_type, Rndr::
     {
         return;
     }
+    Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> terminated = name.ToString();
+    if (!terminated.HasValue())
+    {
+        return;
+    }
     const VkDebugUtilsObjectNameInfoEXT name_info{.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
                                                   .objectType = object_type,
                                                   .objectHandle = handle,
-                                                  .pObjectName = name.GetData()};
+                                                  .pObjectName = terminated->GetData()};
     const VkResult result = vkSetDebugUtilsObjectNameEXT(device.GetNativeDevice(), &name_info);
     if (result != VK_SUCCESS)
     {
@@ -68,75 +75,75 @@ Rndr::u64 ToHandle(Handle handle)
 }
 }  // namespace
 
-void Rndr::Forge::SetDebugName(const Device& device, const Buffer& buffer, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const Buffer& buffer, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_BUFFER, ToHandle(buffer.GetNativeBuffer()), name);
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const Texture& texture, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const Texture& texture, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_IMAGE, ToHandle(texture.GetNativeImage()), name);
     SetName(device, VK_OBJECT_TYPE_IMAGE_VIEW, ToHandle(texture.GetNativeImageView()), name);
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const TextureView& view, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const TextureView& view, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_IMAGE_VIEW, ToHandle(view.GetNativeImageView()), name);
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const Sampler& sampler, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const Sampler& sampler, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_SAMPLER, ToHandle(sampler.GetNativeSampler()), name);
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const Shader& shader, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const Shader& shader, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_SHADER_MODULE, ToHandle(shader.GetNativeShaderModule()), name);
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const Pipeline& pipeline, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const Pipeline& pipeline, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_PIPELINE, ToHandle(pipeline.GetNativePipeline()), name);
     SetName(device, VK_OBJECT_TYPE_PIPELINE_LAYOUT, ToHandle(pipeline.GetNativePipelineLayout()), name);
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const DescriptorSetLayout& layout, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const DescriptorSetLayout& layout, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, ToHandle(layout.GetNativeDescriptorSetLayout()), name);
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const DescriptorPool& pool, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const DescriptorPool& pool, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_DESCRIPTOR_POOL, ToHandle(pool.GetNativeDescriptorPool()), name);
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const DescriptorSet& descriptor_set, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const DescriptorSet& descriptor_set, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_DESCRIPTOR_SET, ToHandle(descriptor_set.GetNativeDescriptorSet()), name);
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const CommandBuffer& command_buffer, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const CommandBuffer& command_buffer, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_COMMAND_BUFFER, ToHandle(command_buffer.GetNativeCommandBuffer()), name);
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const Fence& fence, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const Fence& fence, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_FENCE, ToHandle(fence.GetNativeFence()), name);
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const Semaphore& semaphore, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const Semaphore& semaphore, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_SEMAPHORE, ToHandle(semaphore.GetNativeSemaphore()), name);
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const DeviceQueue& queue, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const DeviceQueue& queue, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_QUEUE, ToHandle(queue.GetNativeQueue()), name);
     SetName(device, VK_OBJECT_TYPE_COMMAND_POOL, ToHandle(queue.GetNativeCommandPool()), name);
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const TimestampQueryPool& query_pool, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const TimestampQueryPool& query_pool, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_QUERY_POOL, ToHandle(query_pool.GetNativeQueryPool()), name);
 }
@@ -160,30 +167,33 @@ Rndr::Forge::ScopedDebugLabel::~ScopedDebugLabel()
 }
 
 /** "shadow pass" plus " fence 1", since a name that does not say which frame it belongs to is half a name. */
-static Opal::StringUtf8 Indexed(const Opal::StringUtf8& name, const char* what, Rndr::u32 index)
+static Opal::InPlaceStringUtf8<128> Indexed(Opal::StringViewUtf8 name, const char* what, Rndr::u32 index)
 {
-    char buffer[128] = {};
-    snprintf(buffer, sizeof(buffer), "%s %s %u", name.GetData(), what, index);
-    return Opal::StringUtf8(buffer);
+    Opal::InPlaceStringUtf8<128> text;
+    (void)Opal::AppendFormat(text, "{} {} {}", name, what, index);
+    return text;
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const FrameContext& frame_context, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const FrameContext& frame_context, Opal::StringViewUtf8 name)
 {
     // One name outside the loop: the timeline belongs to the whole loop rather than to a frame in it.
-    SetDebugName(device, frame_context.m_frame_timeline, name + Opal::StringUtf8(" frame timeline"));
+    Opal::InPlaceStringUtf8<128> timeline_name;
+    (void)Opal::AppendFormat(timeline_name, "{} frame timeline", name);
+    SetDebugName(device, frame_context.m_frame_timeline, timeline_name.GetView());
     for (i32 frame = 0; frame < frame_context.m_texture_ready_semaphores.GetSize(); ++frame)
     {
-        SetDebugName(device, frame_context.m_texture_ready_semaphores[frame], Indexed(name, "texture ready", static_cast<u32>(frame)));
-        SetDebugName(device, frame_context.m_command_buffers[frame], Indexed(name, "commands", static_cast<u32>(frame)));
+        SetDebugName(device, *frame_context.m_texture_ready_semaphores[frame],
+                     Indexed(name, "texture ready", static_cast<u32>(frame)).GetView());
+        SetDebugName(device, *frame_context.m_command_buffers[frame], Indexed(name, "commands", static_cast<u32>(frame)).GetView());
     }
     for (i32 texture = 0; texture < frame_context.m_render_finished_semaphores.GetSize(); ++texture)
     {
-        SetDebugName(device, frame_context.m_render_finished_semaphores[texture],
-                     Indexed(name, "render finished", static_cast<u32>(texture)));
+        SetDebugName(device, *frame_context.m_render_finished_semaphores[texture],
+                     Indexed(name, "render finished", static_cast<u32>(texture)).GetView());
     }
 }
 
-void Rndr::Forge::SetDebugName(const Device& device, const SwapChain& swap_chain, const Opal::StringUtf8& name)
+void Rndr::Forge::SetDebugName(const Device& device, const SwapChain& swap_chain, Opal::StringViewUtf8 name)
 {
     SetName(device, VK_OBJECT_TYPE_SWAPCHAIN_KHR, ToHandle(swap_chain.GetNativeSwapChain()), name);
     for (u32 texture_index = 0; texture_index < swap_chain.GetColorTextureCount(); ++texture_index)

@@ -51,7 +51,7 @@ f64 Seconds(u64 frames)
 /** Mixes @p frame_count frames as a device would that holds @p queued_frames ahead of them at @p time_frames. */
 Opal::DynamicArray<f32> Mix(AudioMixer& mixer, u64 frame_count, u32 queued_frames = 0, u64 time_frames = 0)
 {
-    Opal::DynamicArray<f32> out(frame_count * 2, 123.0f);  // a value Mix has to overwrite
+    Opal::DynamicArray<f32> out = Opal::DynamicArray<f32>::Create(frame_count * 2, 123.0f).GetValue();  // a value Mix has to overwrite
     mixer.Mix({out.GetData(), out.GetSize()}, {.queued_frames = queued_frames, .time_seconds = Seconds(time_frames)});
     return out;
 }
@@ -59,10 +59,10 @@ Opal::DynamicArray<f32> Mix(AudioMixer& mixer, u64 frame_count, u32 queued_frame
 /** Mono frames whose value is (first + i) / 100000, so the output says which frame of the stream it came from. */
 Opal::DynamicArray<f32> CountingFrames(u64 first, u64 frame_count)
 {
-    Opal::DynamicArray<f32> samples(frame_count);
+    Opal::DynamicArray<f32> samples = Opal::DynamicArray<f32>::Create(frame_count).GetValue();
     for (u64 i = 0; i < frame_count; i++)
     {
-        samples[i] = static_cast<f32>(first + i) / 100000.0f;
+        (*samples[i]) = static_cast<f32>(first + i) / 100000.0f;
     }
     return samples;
 }
@@ -79,8 +79,8 @@ void RequireCounting(const Opal::DynamicArray<f32>& out, u64 first, u64 last, u6
     {
         INFO("frame " << frame);
         const f32 expected = static_cast<f32>(stream_frame + frame - first) / 100000.0f * k_centre_gain;
-        REQUIRE(out[frame * 2] == Catch::Approx(expected).margin(1e-6f));
-        REQUIRE(out[frame * 2 + 1] == Catch::Approx(expected).margin(1e-6f));
+        REQUIRE((*out[frame * 2]) == Catch::Approx(expected).margin(1e-6f));
+        REQUIRE((*out[frame * 2 + 1]) == Catch::Approx(expected).margin(1e-6f));
     }
 }
 
@@ -89,8 +89,8 @@ void RequireSilence(const Opal::DynamicArray<f32>& out, u64 first, u64 last)
     for (u64 frame = first; frame < last; frame++)
     {
         INFO("frame " << frame);
-        REQUIRE(out[frame * 2] == 0.0f);
-        REQUIRE(out[frame * 2 + 1] == 0.0f);
+        REQUIRE((*out[frame * 2]) == 0.0f);
+        REQUIRE((*out[frame * 2 + 1]) == 0.0f);
     }
 }
 
@@ -189,11 +189,11 @@ TEST_CASE("Mixer stream playback", "[audio]")
     SECTION("A stereo stream keeps its channels apart")
     {
         const AudioStreamHandle stream = CreateStreamOrFail(mixer, {.channel_count = 2, .capacity_frames = 1000});
-        Opal::DynamicArray<f32> samples(600);
+        Opal::DynamicArray<f32> samples = Opal::DynamicArray<f32>::Create(600).GetValue();
         for (u64 frame = 0; frame < 300; frame++)
         {
-            samples[frame * 2] = 0.25f;
-            samples[frame * 2 + 1] = -0.5f;
+            (*samples[frame * 2]) = 0.25f;
+            (*samples[frame * 2 + 1]) = -0.5f;
         }
         REQUIRE(mixer.WriteStream(stream, {samples.GetData(), samples.GetSize()}) == 300);
         mixer.PlayStream(stream);
@@ -201,8 +201,8 @@ TEST_CASE("Mixer stream playback", "[audio]")
         for (u64 frame = k_ramp_frames; frame < 300; frame++)
         {
             INFO("frame " << frame);
-            REQUIRE(out[frame * 2] == Catch::Approx(0.25f * k_centre_gain));
-            REQUIRE(out[frame * 2 + 1] == Catch::Approx(-0.5f * k_centre_gain));
+            REQUIRE((*out[frame * 2]) == Catch::Approx(0.25f * k_centre_gain));
+            REQUIRE((*out[frame * 2 + 1]) == Catch::Approx(-0.5f * k_centre_gain));
         }
     }
 
@@ -354,7 +354,7 @@ TEST_CASE("Mixer stream playback", "[audio]")
         {
             INFO("frame " << frame);
             const f32 expected = (0.25f + static_cast<f32>(frame) / 100000.0f) * k_centre_gain;
-            REQUIRE(out[frame * 2] == Catch::Approx(expected).margin(1e-6f));
+            REQUIRE((*out[frame * 2]) == Catch::Approx(expected).margin(1e-6f));
         }
         REQUIRE(mixer.GetActiveVoiceCount() == 2);
     }

@@ -6,7 +6,6 @@
 
 #include "opal/container/array-view.h"
 #include "opal/container/scope-ptr.h"
-#include "opal/exceptions.h"
 
 #include "rndr/application.hpp"
 #include "rndr/canvas/brush.hpp"

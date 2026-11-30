@@ -113,7 +113,7 @@ Opal::Expected<Rndr::Canvas::Bitmap, Rndr::ErrorCode> Rndr::Canvas::Bitmap::Crea
     bitmap.m_pixel_size = GetFormatPixelSize(format);
 
     const u64 buffer_size = bitmap.GetTotalSize();
-    bitmap.m_data.Resize(buffer_size);
+    OPAL_TRY(bitmap.m_data.Resize(buffer_size));
     if (!data.IsEmpty())
     {
         const u64 copy_size = Opal::Min(data.GetSize(), buffer_size);

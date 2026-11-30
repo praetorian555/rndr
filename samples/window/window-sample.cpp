@@ -190,7 +190,7 @@ int main()
     f32 gamepad_left_stick_y = 0.0f;
 
     app->on_gamepad_connection_change.Bind([](u8 gamepad_index, bool is_connected)
-                                           { RNDR_LOG_INFO("Gamepad %d %s", gamepad_index, is_connected ? "connected" : "disconnected"); });
+                                           { RNDR_LOG_INFO("Gamepad {} {}", static_cast<u32>(gamepad_index), is_connected ? "connected" : "disconnected"); });
 
     app->GetInputSystemChecked()
         .GetContextByName("Default").GetValue()
@@ -303,7 +303,7 @@ int main()
             // OpenGL reads the bottom row first, and an image file starts at the top.
             Opal::DynamicArray<u8> pixels = screenshot_target.GetColorAttachment(0).Read().GetValue();
             const u64 row_size = static_cast<u64>(window_width) * 4;
-            Opal::DynamicArray<u8> flipped(pixels.GetSize());
+            Opal::DynamicArray<u8> flipped = Opal::DynamicArray<u8>::Create(pixels.GetSize()).GetValue();
             for (i32 row = 0; row < window_height; ++row)
             {
                 std::memcpy(flipped.GetData() + row * row_size, pixels.GetData() + (window_height - 1 - row) * row_size, row_size);

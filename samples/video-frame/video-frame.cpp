@@ -127,18 +127,18 @@ TestCardFrame MakeTestCard(Rndr::PixelFormat format)
     const u32 chroma_bytes = k_frame_width * k_frame_height / 4 * sample_size;
 
     TestCardFrame frame;
-    frame.bytes = Opal::DynamicArray<u8>(luma_bytes + 2 * chroma_bytes);
+    frame.bytes = Opal::DynamicArray<u8>::Create(luma_bytes + 2 * chroma_bytes).GetValue();
     const auto put = [&frame, ten_bit](u32 offset, f32 code)
     {
         const u32 value = static_cast<u32>(code + 0.5f);
         if (!ten_bit)
         {
-            frame.bytes[offset] = static_cast<u8>(value);
+            *frame.bytes[offset] = static_cast<u8>(value);
             return;
         }
         const u32 word = value << 6;
-        frame.bytes[offset] = static_cast<u8>(word & 0xFF);
-        frame.bytes[offset + 1] = static_cast<u8>(word >> 8);
+        *frame.bytes[offset] = static_cast<u8>(word & 0xFF);
+        *frame.bytes[offset + 1] = static_cast<u8>(word >> 8);
     };
     const auto luma = [](const Rgb& c) { return k_kr * c.r + (1.0f - k_kr - k_kb) * c.g + k_kb * c.b; };
 
@@ -170,12 +170,12 @@ TestCardFrame MakeTestCard(Rndr::PixelFormat format)
             }
         }
     }
-    frame.planes.PushBack({.buffer_offset = 0, .texture_subresource = {.aspect_mask = Rndr::Forge::ImageAspectBits::Plane0}});
-    frame.planes.PushBack({.buffer_offset = luma_bytes, .texture_subresource = {.aspect_mask = Rndr::Forge::ImageAspectBits::Plane1}});
+    RNDR_LOG_IF_FAILED(frame.planes.PushBack({.buffer_offset = 0, .texture_subresource = {.aspect_mask = Rndr::Forge::ImageAspectBits::Plane0}}));
+    RNDR_LOG_IF_FAILED(frame.planes.PushBack({.buffer_offset = luma_bytes, .texture_subresource = {.aspect_mask = Rndr::Forge::ImageAspectBits::Plane1}}));
     if (three_planes)
     {
-        frame.planes.PushBack(
-            {.buffer_offset = luma_bytes + chroma_bytes, .texture_subresource = {.aspect_mask = Rndr::Forge::ImageAspectBits::Plane2}});
+        RNDR_LOG_IF_FAILED(frame.planes.PushBack(
+            {.buffer_offset = luma_bytes + chroma_bytes, .texture_subresource = {.aspect_mask = Rndr::Forge::ImageAspectBits::Plane2}}));
     }
     return frame;
 }
@@ -279,10 +279,16 @@ void BuildFrame(ShownFrame& out, Rndr::Forge::Device& device, Rndr::Forge::Devic
 
     const Rndr::Forge::GraphicsPipelineDesc pipeline_desc{.vertex_shader = vertex_shader,
                                                           .fragment_shader = fragment_shader,
-                                                          .descriptor_set_layouts = {out.layout},
+                                                          .descriptor_set_layouts =
+                                                              Opal::DynamicArray<Opal::Ref<const Rndr::Forge::DescriptorSetLayout>>::Create(
+                                                                  {Opal::Ref<const Rndr::Forge::DescriptorSetLayout>(out.layout)})
+                                                                  .GetValue(),
                                                           .rasterizer = {.cull_mode = Rndr::Face::None},
-                                                          .color_blend_attachments = {Rndr::Forge::ColorBlendDesc{}},
-                                                          .color_attachment_formats = {target_format}};
+                                                          .color_blend_attachments =
+                                                              Opal::DynamicArray<Rndr::Forge::ColorBlendDesc>::Create({Rndr::Forge::ColorBlendDesc{}})
+                                                                  .GetValue(),
+                                                          .color_attachment_formats =
+                                                              Opal::DynamicArray<Rndr::PixelFormat>::Create({target_format}).GetValue()};
     out.pipeline = Require(Rndr::Forge::Pipeline::Create(device, pipeline_desc));
     out.is_supported = true;
 }
@@ -357,7 +363,7 @@ int main(int argc, char** argv)
         Opal::HandleContractViolation("This device cannot sample any of the three formats.");
     };
     shown = next_supported(shown);
-    window->SetTitle(Opal::StringUtf8(k_formats[shown].title));
+    window->SetTitle(k_formats[shown].title);
 
     Rndr::InputContext& input = rndr_app->GetInputSystemChecked().GetCurrentContext();
     input.AddAction("Next format")
@@ -367,7 +373,7 @@ int main(int argc, char** argv)
             [&](Rndr::Trigger, bool)
             {
                 shown = next_supported(shown + 1);
-                window->SetTitle(Opal::StringUtf8(k_formats[shown].title));
+                window->SetTitle(k_formats[shown].title);
             });
     input.AddAction("Exit").GetValue().Bind(Rndr::Key::Escape, Rndr::Trigger::Pressed).OnButton([&window](Rndr::Trigger, bool) {
         window->RequestClose();
@@ -388,9 +394,11 @@ int main(int argc, char** argv)
         RequireOk(command_buffer.CmdTextureBarrier(Require(Rndr::Forge::TextureBarrier::ToColorAttachment(Require(frame_context.GetColorTexture())))));
         const Rndr::Forge::RenderingDesc rendering_desc{
             .render_area_extent = render_size,
-            .color_attachments = {Rndr::Forge::RenderingAttachmentDesc{.texture = Require(frame_context.GetColorTexture()),
-                                                                       .load_operation = Rndr::Forge::AttachmentLoadOperation::DontCare,
-                                                                       .store_operation = Rndr::Forge::AttachmentStoreOperation::Store}}};
+            .color_attachments = Opal::DynamicArray<Rndr::Forge::RenderingAttachmentDesc>::Create(
+                                     {Rndr::Forge::RenderingAttachmentDesc{.texture = Require(frame_context.GetColorTexture()),
+                                                                           .load_operation = Rndr::Forge::AttachmentLoadOperation::DontCare,
+                                                                           .store_operation = Rndr::Forge::AttachmentStoreOperation::Store}})
+                                     .GetValue()};
         RequireOk(command_buffer.CmdBeginRendering(rendering_desc));
         RequireOk(command_buffer.CmdSetViewport(Rndr::Vector2f::Zero(), {static_cast<f32>(render_size.x), static_cast<f32>(render_size.y)}));
         RequireOk(command_buffer.CmdSetScissor(Rndr::Vector2i::Zero(), render_size));

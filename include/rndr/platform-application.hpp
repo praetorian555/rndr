@@ -82,7 +82,7 @@ public:
      * @return ErrorCode::Success, ErrorCode::InvalidArgument if the text is not valid UTF-8, or
      *         ErrorCode::PlatformError if the window system would not take it.
      */
-    virtual ErrorCode SetClipboardText(const Opal::StringUtf8& text) = 0;
+    virtual ErrorCode SetClipboardText(Opal::StringViewUtf8 text) = 0;
 
     /**
      * Get the text on the system clipboard. An empty clipboard, or one holding something that is not

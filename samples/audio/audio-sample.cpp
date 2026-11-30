@@ -43,12 +43,12 @@ Rndr::AudioClip MakeBlip(Rndr::f32 frequency, Rndr::f32 seconds)
 {
     using namespace Rndr;
     const auto frame_count = static_cast<u64>(seconds * k_rate);
-    Opal::DynamicArray<f32> samples(frame_count);
+    Opal::DynamicArray<f32> samples = Opal::DynamicArray<f32>::Create(frame_count).GetValue();
     for (u64 i = 0; i < frame_count; i++)
     {
         const f32 t = static_cast<f32>(i) / k_rate;
         const f32 envelope = 1.0f - static_cast<f32>(i) / static_cast<f32>(frame_count);
-        samples[i] = 0.6f * envelope * envelope * std::sin(2.0f * k_pi * frequency * t);
+        *samples[i] = 0.6f * envelope * envelope * std::sin(2.0f * k_pi * frequency * t);
     }
     return AudioClip::Create(k_rate, 1, {samples.GetData(), samples.GetSize()}).GetValue();
 }
@@ -58,7 +58,7 @@ Rndr::AudioClip MakeChord(Rndr::f32 root, Rndr::f32 seconds)
 {
     using namespace Rndr;
     const auto frame_count = static_cast<u64>(seconds * k_rate);
-    Opal::DynamicArray<f32> samples(frame_count * 2);
+    Opal::DynamicArray<f32> samples = Opal::DynamicArray<f32>::Create(frame_count * 2).GetValue();
     const f32 third = root * 5.0f / 4.0f;
     const f32 fifth = root * 3.0f / 2.0f;
     for (u64 i = 0; i < frame_count; i++)
@@ -67,8 +67,8 @@ Rndr::AudioClip MakeChord(Rndr::f32 root, Rndr::f32 seconds)
         const f32 a = std::sin(2.0f * k_pi * root * t);
         const f32 b = std::sin(2.0f * k_pi * third * t);
         const f32 c = std::sin(2.0f * k_pi * fifth * t);
-        samples[i * 2] = 0.15f * (a + 0.5f * b + c);
-        samples[i * 2 + 1] = 0.15f * (a + b + 0.5f * c);
+        *samples[i * 2] = 0.15f * (a + 0.5f * b + c);
+        *samples[i * 2 + 1] = 0.15f * (a + b + 0.5f * c);
     }
     return AudioClip::Create(k_rate, 2, {samples.GetData(), samples.GetSize()}).GetValue();
 }
@@ -188,7 +188,7 @@ int main()
                 {
                     audio->ResumeAll();
                 }
-                RNDR_LOG_INFO(is_paused ? "Paused" : "Resumed");
+                RNDR_LOG_INFO("{}", is_paused ? "Paused" : "Resumed");
             });
 
     RNDR_LOG_INFO("Space: blip, O: ogg, M: loop on/off, Up/Down: master volume, P: pause/resume, Escape: quit");

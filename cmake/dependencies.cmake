@@ -7,12 +7,10 @@ if (NOT TARGET opal)
     cpmaddpackage(
             NAME opal
             GIT_REPOSITORY https://github.com/praetorian555/opal
-            GIT_TAG web
+            GIT_TAG opal-0.12.0
             OPTIONS
             "OPAL_BUILD_TESTS OFF"
             "OPAL_HARDENING ${RNDR_HARDENING}"
-            "OPAL_SHARED_LIBS ${RNDR_SHARED_LIBS}"
-            "OPAL_EXCEPTIONS OFF"
     )
     message(STATUS "***** Setup Complete *****")
 endif ()

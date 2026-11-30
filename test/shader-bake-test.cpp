@@ -54,7 +54,7 @@ public:
 
 struct LogCapture
 {
-    LogCapture() : sink(Opal::MakeShared<Opal::LogSink, CapturingSink>(nullptr)) { Rndr::GetLogger().AddSink(sink); }
+    LogCapture() : sink(Opal::MakeShared<Opal::LogSink, CapturingSink>(nullptr)) { REQUIRE(Rndr::GetLogger().AddSink(sink) == Opal::ErrorCode::Success); }
     ~LogCapture() { Rndr::GetLogger().RemoveSink(sink); }
     LogCapture(const LogCapture&) = delete;
     LogCapture& operator=(const LogCapture&) = delete;
@@ -73,19 +73,19 @@ Opal::StringUtf8 ScratchPath(const char* file_name)
     size_t size = 0;
     if (_dupenv_s(&value, &size, "RNDR_TEST_DATA_DIR") == 0 && value != nullptr)
     {
-        root = Opal::StringUtf8(value);
+        REQUIRE(root.Assign(value) == Opal::ErrorCode::Success);
         free(value);
     }
 #else
     const char* value = std::getenv("RNDR_TEST_DATA_DIR");
     if (value != nullptr)
     {
-        root = Opal::StringUtf8(value);
+        REQUIRE(root.Assign(value) == Opal::ErrorCode::Success);
     }
 #endif
     if (root.IsEmpty())
     {
-        root = Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/../build");
+        REQUIRE(root.Assign(RNDR_CORE_ASSETS_DIR "/../build") == Opal::ErrorCode::Success);
     }
     const Opal::StringUtf8 directory = Opal::Paths::Combine(*root, "shader-bake-test").GetValue();
     // Already there is the ordinary case and not a failure, so the code is dropped rather than checked.
@@ -96,9 +96,9 @@ Opal::StringUtf8 ScratchPath(const char* file_name)
 ShaderBakeOptions Options(const char* source_path = "shaders/sample.slang")
 {
     ShaderBakeOptions options;
-    options.namespace_name = "Rndr::Test::Baked::Sample";
-    options.header_include = "sample.baked.hpp";
-    options.source_path = source_path;
+    REQUIRE(options.namespace_name.Assign("Rndr::Test::Baked::Sample") == Opal::ErrorCode::Success);
+    REQUIRE(options.header_include.Assign("sample.baked.hpp") == Opal::ErrorCode::Success);
+    REQUIRE(options.source_path.Assign(source_path) == Opal::ErrorCode::Success);
     return options;
 }
 
@@ -340,7 +340,7 @@ ShaderTypeLayout HandType(ShaderTypeKind kind, u32 size, u32 alignment)
 ShaderField HandField(const char* name, u32 offset, i32 type_index)
 {
     ShaderField field;
-    field.name = name;
+    REQUIRE(field.name.Assign(name) == Opal::ErrorCode::Success);
     field.offset = offset;
     field.type_index = type_index;
     return field;
@@ -349,7 +349,7 @@ ShaderField HandField(const char* name, u32 offset, i32 type_index)
 ShaderParameter HandBuffer(const char* name, i32 space, i32 binding, i32 type_index)
 {
     ShaderParameter parameter;
-    parameter.name = name;
+    REQUIRE(parameter.name.Assign(name) == Opal::ErrorCode::Success);
     parameter.binding_space = space;
     parameter.binding_index = binding;
     parameter.category = ParameterCategory::Uniform;
@@ -642,29 +642,29 @@ TEST_CASE("The bake refuses a struct laid out two ways with the same size", "[sh
     // Two buffers of a struct named Pair, 32 bytes in both, that differ only inside. No shader gives this, since what
     // moves a field in WGSL grows the struct too, but the generator does not rely on that.
     CompileResult module;
-    module.types.PushBack(HandType(ShaderTypeKind::Scalar, 4, 4));
-    module.types.PushBack(HandType(ShaderTypeKind::Vector, 16, 16));
+    REQUIRE(module.types.PushBack(HandType(ShaderTypeKind::Scalar, 4, 4)) == Opal::ErrorCode::Success);
+    REQUIRE(module.types.PushBack(HandType(ShaderTypeKind::Vector, 16, 16)) == Opal::ErrorCode::Success);
     ShaderTypeLayout first = HandType(ShaderTypeKind::Struct, 32, 16);
     first.name = "Pair";
-    first.fields.PushBack(HandField("a", 0, 0));
-    first.fields.PushBack(HandField("b", 16, 1));
+    REQUIRE(first.fields.PushBack(HandField("a", 0, 0)) == Opal::ErrorCode::Success);
+    REQUIRE(first.fields.PushBack(HandField("b", 16, 1)) == Opal::ErrorCode::Success);
     ShaderTypeLayout second = HandType(ShaderTypeKind::Struct, 32, 16);
     second.name = "Pair";
-    second.fields.PushBack(HandField("a", 0, 0));
+    REQUIRE(second.fields.PushBack(HandField("a", 0, 0)) == Opal::ErrorCode::Success);
 
     SECTION("By a field's offset")
     {
-        second.fields.PushBack(HandField("b", 8, 1));
+        REQUIRE(second.fields.PushBack(HandField("b", 8, 1)) == Opal::ErrorCode::Success);
     }
     SECTION("By a field's size")
     {
-        second.fields.PushBack(HandField("b", 16, 0));
+        REQUIRE(second.fields.PushBack(HandField("b", 16, 0)) == Opal::ErrorCode::Success);
     }
 
-    module.types.PushBack(std::move(first));
-    module.types.PushBack(std::move(second));
-    module.parameters.PushBack(HandBuffer("First", 0, 0, 2));
-    module.parameters.PushBack(HandBuffer("Second", 0, 1, 3));
+    REQUIRE(module.types.PushBack(std::move(first)) == Opal::ErrorCode::Success);
+    REQUIRE(module.types.PushBack(std::move(second)) == Opal::ErrorCode::Success);
+    REQUIRE(module.parameters.PushBack(HandBuffer("First", 0, 0, 2)) == Opal::ErrorCode::Success);
+    REQUIRE(module.parameters.PushBack(HandBuffer("Second", 0, 1, 3)) == Opal::ErrorCode::Success);
 
     LogCapture log;
     const Opal::Expected<ShaderBakeOutput, ErrorCode> result = GenerateBakedShader(module, {}, {}, Options());
@@ -679,16 +679,16 @@ TEST_CASE("The bake sorts bindings and escapes any character of the code", "[sha
     CompileResult module;
     ShaderTypeLayout block = HandType(ShaderTypeKind::Struct, 16, 16);
     block.name = "Block";
-    block.fields.PushBack(HandField("value", 0, 1));
-    module.types.PushBack(std::move(block));
-    module.types.PushBack(HandType(ShaderTypeKind::Vector, 16, 16));
-    module.parameters.PushBack(HandBuffer("late", 0, 3, 0));
-    module.parameters.PushBack(HandBuffer("other_group", 1, 0, 0));
-    module.parameters.PushBack(HandBuffer("early", 0, 1, 0));
+    REQUIRE(block.fields.PushBack(HandField("value", 0, 1)) == Opal::ErrorCode::Success);
+    REQUIRE(module.types.PushBack(std::move(block)) == Opal::ErrorCode::Success);
+    REQUIRE(module.types.PushBack(HandType(ShaderTypeKind::Vector, 16, 16)) == Opal::ErrorCode::Success);
+    REQUIRE(module.parameters.PushBack(HandBuffer("late", 0, 3, 0)) == Opal::ErrorCode::Success);
+    REQUIRE(module.parameters.PushBack(HandBuffer("other_group", 1, 0, 0)) == Opal::ErrorCode::Success);
+    REQUIRE(module.parameters.PushBack(HandBuffer("early", 0, 1, 0)) == Opal::ErrorCode::Success);
     const char code[] = "a'b\\c\n\t\r\x01\x7F\0\0";
     for (const char c : std::string_view(code, sizeof(code) - 1))
     {
-        module.code.PushBack(static_cast<u8>(c));
+        REQUIRE(module.code.PushBack(static_cast<u8>(c)) == Opal::ErrorCode::Success);
     }
 
     const ShaderBakeOutput output = Unwrap(GenerateBakedShader(module, {}, {}, Options()));

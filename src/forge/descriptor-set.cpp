@@ -88,7 +88,7 @@ Rndr::ErrorCode Rndr::Forge::DescriptorPoolDesc::Add(DescriptorType descriptor_t
             return ErrorCode::InvalidArgument;
         }
     }
-    descriptor_types.PushBack({.key = descriptor_type, .value = max_size});
+    OPAL_TRY(descriptor_types.PushBack({.key = descriptor_type, .value = max_size}));
     return ErrorCode::Success;
 }
 
@@ -133,9 +133,9 @@ Rndr::ErrorCode Rndr::Forge::DescriptorSetLayoutDesc::AddBinding(u32 binding, De
             RNDR_LOG_ERROR("Forge: an immutable sampler of this binding is empty");
             return ErrorCode::InvalidArgument;
         }
-        new_binding.immutable_samplers.PushBack(sampler.Clone());
+        OPAL_TRY(new_binding.immutable_samplers.PushBack(sampler.Clone()));
     }
-    bindings.PushBack(std::move(new_binding));
+    OPAL_TRY(bindings.PushBack(std::move(new_binding)));
     return ErrorCode::Success;
 }
 
@@ -146,7 +146,7 @@ Rndr::Forge::DescriptorSetUpdateBinding Rndr::Forge::DescriptorSetUpdateBinding:
     DescriptorSetUpdateBinding clone{.descriptor_type = descriptor_type,
                                      .binding = binding,
                                      .array_element = array_element,
-                                     .resource_info = resource_info.Clone(allocator)};
+                                     .resource_info = resource_info.Clone(allocator).GetValue()};
     return clone;
 }
 
@@ -163,7 +163,7 @@ Opal::Expected<Rndr::Forge::DescriptorPool, Rndr::ErrorCode> Rndr::Forge::Descri
             .type = descriptor_type,
             .descriptorCount = pair.value,
         };
-        pool_sizes.PushBack(pool_size);
+        OPAL_TRY(pool_sizes.PushBack(pool_size));
     }
 
     if (pool_sizes.IsEmpty())
@@ -180,7 +180,7 @@ Opal::Expected<Rndr::Forge::DescriptorPool, Rndr::ErrorCode> Rndr::Forge::Descri
 
     DescriptorPool pool;
     pool.m_device = device;
-    pool.m_desc = desc.Clone();
+    OPAL_TRY_LET(pool.m_desc, desc.Clone());
 
     VkDescriptorPoolCreateInfo pool_info{};
     pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -313,7 +313,7 @@ Rndr::ErrorCode CheckAgainstShaders(Rndr::Forge::DescriptorSetLayoutDesc& desc)
             const Opal::ArrayView<const Rndr::Forge::ShaderBindingInfo> bindings = shader->GetBindings();
             for (Rndr::i32 i = 0; i < bindings.GetSize(); ++i)
             {
-                const Rndr::Forge::ShaderBindingInfo& candidate = bindings[i];
+                const Rndr::Forge::ShaderBindingInfo& candidate = *bindings[i];
                 if (candidate.set != desc.set_index || candidate.binding != target.binding)
                 {
                     continue;
@@ -351,7 +351,7 @@ Rndr::ErrorCode CheckAgainstShaders(Rndr::Forge::DescriptorSetLayoutDesc& desc)
                 return Rndr::ErrorCode::InvalidArgument;
             }
         }
-        target.name = found->name.Clone();
+        OPAL_TRY_LET(target.name, found->name.Clone());
     }
 
     for (const Opal::Ref<const Rndr::Forge::Shader>& shader : desc.shaders)
@@ -359,7 +359,7 @@ Rndr::ErrorCode CheckAgainstShaders(Rndr::Forge::DescriptorSetLayoutDesc& desc)
         const Opal::ArrayView<const Rndr::Forge::ShaderBindingInfo> bindings = shader->GetBindings();
         for (Rndr::i32 i = 0; i < bindings.GetSize(); ++i)
         {
-            const Rndr::Forge::ShaderBindingInfo& declared = bindings[i];
+            const Rndr::Forge::ShaderBindingInfo& declared = *bindings[i];
             if (declared.set != desc.set_index)
             {
                 continue;
@@ -393,7 +393,7 @@ Opal::Expected<Rndr::Forge::DescriptorSetLayout, Rndr::ErrorCode> Rndr::Forge::D
 
     DescriptorSetLayout layout;
     layout.m_device = device;
-    layout.m_desc = desc.Clone();
+    OPAL_TRY_LET(layout.m_desc, desc.Clone());
     // Checked against the clone rather than desc: the names it fills in are what this layout hands to every
     // set allocated from it, and desc is the caller's to keep unchanged.
     if (!layout.m_desc.shaders.IsEmpty())
@@ -403,8 +403,8 @@ Opal::Expected<Rndr::Forge::DescriptorSetLayout, Rndr::ErrorCode> Rndr::Forge::D
         // GetDesc() hand out handles to shaders the caller was told it may destroy.
         layout.m_desc.shaders.Clear();
     }
-    Opal::DynamicArray<VkDescriptorSetLayoutBinding> bindings(desc.bindings.GetSize());
-    Opal::DynamicArray<VkDescriptorBindingFlags> binding_flags_array(desc.bindings.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<VkDescriptorSetLayoutBinding> bindings, Opal::DynamicArray<VkDescriptorSetLayoutBinding>::Create(desc.bindings.GetSize()));
+    OPAL_TRY_LET(Opal::DynamicArray<VkDescriptorBindingFlags> binding_flags_array, Opal::DynamicArray<VkDescriptorBindingFlags>::Create(desc.bindings.GetSize()));
 
     // One array for every immutable sampler of every binding, sized up front so that the pointers handed to
     // pImmutableSamplers stay valid until vkCreateDescriptorSetLayout has read them.
@@ -413,7 +413,7 @@ Opal::Expected<Rndr::Forge::DescriptorSetLayout, Rndr::ErrorCode> Rndr::Forge::D
     {
         immutable_sampler_count += source.immutable_samplers.GetSize();
     }
-    Opal::DynamicArray<VkSampler> immutable_samplers(immutable_sampler_count);
+    OPAL_TRY_LET(Opal::DynamicArray<VkSampler> immutable_samplers, Opal::DynamicArray<VkSampler>::Create(immutable_sampler_count));
     u64 next_immutable_sampler = 0;
 
     // The binding a variable count may sit on is the one with the highest index, which is not necessarily the
@@ -428,8 +428,8 @@ Opal::Expected<Rndr::Forge::DescriptorSetLayout, Rndr::ErrorCode> Rndr::Forge::D
     bool has_update_after_bind = false;
     for (i32 i = 0; i < bindings.GetSize(); i++)
     {
-        const DescriptorSetLayoutDesc::Binding& source = desc.bindings[i];
-        VkDescriptorSetLayoutBinding& binding = bindings[i];
+        const DescriptorSetLayoutDesc::Binding& source = *desc.bindings[i];
+        VkDescriptorSetLayoutBinding& binding = *bindings[i];
         binding.binding = source.binding;
         RNDR_FORGE_TRANSLATE_EXPECTED(descriptor_type, FromDescriptorType(source.descriptor_type),
                                       "the descriptor type of a layout binding", Result);
@@ -465,12 +465,12 @@ Opal::Expected<Rndr::Forge::DescriptorSetLayout, Rndr::ErrorCode> Rndr::Forge::D
                                    source.binding);
                     return Result(ErrorCode::InvalidArgument);
                 }
-                immutable_samplers[next_immutable_sampler++] = sampler->GetNativeSampler();
+                *immutable_samplers[next_immutable_sampler++] = sampler->GetNativeSampler();
             }
         }
 
         // The values of DescriptorBindingFlagBits mirror VkDescriptorBindingFlagBits, so the mask is a cast.
-        binding_flags_array[i] = static_cast<VkDescriptorBindingFlags>(source.flags);
+        *binding_flags_array[i] = static_cast<VkDescriptorBindingFlags>(source.flags);
         if (!!(source.flags & DescriptorBindingFlagBits::UpdateAfterBind))
         {
             if (!features.update_after_bind_descriptors)
@@ -634,19 +634,21 @@ Opal::Expected<Rndr::Forge::DescriptorSet, Rndr::ErrorCode> Rndr::Forge::Descrip
 
     // Copied rather than referenced: a layout may be destroyed while sets allocated from it live on,
     // and this is the whole of what the Update overloads need from it.
-    descriptor_set.m_binding_types.Reserve(layout.GetDesc().bindings.GetSize());
+    OPAL_TRY(descriptor_set.m_binding_types.Reserve(layout.GetDesc().bindings.GetSize()));
     for (const DescriptorSetLayoutDesc::Binding& binding : layout.GetDesc().bindings)
     {
         // The variable binding holds what this set was allocated with, not what the layout declared, so an
         // element inside the declared array but outside the allocated one is caught here as well.
         const bool is_variable = variable_descriptor_count > 0 && &binding == variable_binding;
-        descriptor_set.m_binding_types.PushBack(
+        OPAL_TRY_LET(Opal::StringUtf8 binding_name, binding.name.Clone());
+        OPAL_TRY(descriptor_set.m_binding_types.PushBack(
             {.binding = binding.binding,
              .descriptor_type = binding.descriptor_type,
              .descriptor_count = is_variable ? variable_descriptor_count : binding.descriptor_count,
-             .name = binding.name.Clone(),
+             .name = std::move(binding_name),
              .has_immutable_samplers = !binding.immutable_samplers.IsEmpty(),
-             .conversion = binding.immutable_samplers.IsEmpty() ? VK_NULL_HANDLE : binding.immutable_samplers[0]->GetNativeConversion()});
+             .conversion = binding.immutable_samplers.IsEmpty() ? VK_NULL_HANDLE
+                                                                 : (*binding.immutable_samplers[0])->GetNativeConversion()}));
     }
     return Result(std::move(descriptor_set));
 }
@@ -698,39 +700,39 @@ Rndr::ErrorCode Rndr::Forge::DescriptorSet::Update(Opal::ArrayView<const Descrip
 {
     // One slot per update in each array, written by index. PushBack would grow them past the size they were
     // built with, and the pointers already handed to earlier writes would follow the old allocation.
-    Opal::DynamicArray<VkWriteDescriptorSet> descriptor_writes(updates.GetSize());
-    Opal::DynamicArray<VkDescriptorBufferInfo> buffer_infos(updates.GetSize());
-    Opal::DynamicArray<VkDescriptorImageInfo> image_infos(updates.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<VkWriteDescriptorSet> descriptor_writes, Opal::DynamicArray<VkWriteDescriptorSet>::Create(updates.GetSize()));
+    OPAL_TRY_LET(Opal::DynamicArray<VkDescriptorBufferInfo> buffer_infos, Opal::DynamicArray<VkDescriptorBufferInfo>::Create(updates.GetSize()));
+    OPAL_TRY_LET(Opal::DynamicArray<VkDescriptorImageInfo> image_infos, Opal::DynamicArray<VkDescriptorImageInfo>::Create(updates.GetSize()));
     for (i32 i = 0; i < updates.GetSize(); i++)
     {
-        VkWriteDescriptorSet& descriptor_write = descriptor_writes[i];
+        VkWriteDescriptorSet& descriptor_write = *descriptor_writes[i];
         descriptor_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         descriptor_write.pNext = nullptr;
         descriptor_write.dstSet = m_set;
         // Vulkan writes one descriptor per element and reports nothing when the element is past the end of
         // the binding, so an off-by-one in a bindless array lands somewhere undefined rather than here.
-        const Opal::Expected<const BindingInfo&, ErrorCode> binding_info = FindBinding(updates[i].binding);
+        const Opal::Expected<const BindingInfo&, ErrorCode> binding_info = FindBinding(updates[i]->binding);
         if (!binding_info.HasValue())
         {
             return binding_info.GetError();
         }
-        if (updates[i].array_element >= binding_info.GetValue().descriptor_count)
+        if (updates[i]->array_element >= binding_info.GetValue().descriptor_count)
         {
-            RNDR_LOG_ERROR("Forge: binding {} holds {} descriptors, so there is no element {} to write", updates[i].binding,
-                           binding_info.GetValue().descriptor_count, updates[i].array_element);
+            RNDR_LOG_ERROR("Forge: binding {} holds {} descriptors, so there is no element {} to write", updates[i]->binding,
+                           binding_info.GetValue().descriptor_count, updates[i]->array_element);
             return ErrorCode::OutOfBounds;
         }
-        descriptor_write.dstBinding = updates[i].binding;
-        descriptor_write.dstArrayElement = updates[i].array_element;
-        RNDR_FORGE_TRANSLATE(descriptor_type, FromDescriptorType(updates[i].descriptor_type),
+        descriptor_write.dstBinding = updates[i]->binding;
+        descriptor_write.dstArrayElement = updates[i]->array_element;
+        RNDR_FORGE_TRANSLATE(descriptor_type, FromDescriptorType(updates[i]->descriptor_type),
                              "the descriptor type of a descriptor set update");
         descriptor_write.descriptorType = descriptor_type;
         descriptor_write.descriptorCount = 1;
 
-        if (updates[i].descriptor_type == DescriptorType::StorageBuffer || updates[i].descriptor_type == DescriptorType::ConstantBuffer)
+        if (updates[i]->descriptor_type == DescriptorType::StorageBuffer || updates[i]->descriptor_type == DescriptorType::ConstantBuffer)
         {
             const DescriptorSetUpdateBinding::BufferInfo& buffer_info =
-                updates[i].resource_info.Get<DescriptorSetUpdateBinding::BufferInfo>();
+                updates[i]->resource_info.GetUnchecked<DescriptorSetUpdateBinding::BufferInfo>();
             const u64 buffer_size = buffer_info.buffer->GetSize();
             if (buffer_info.size == 0)
             {
@@ -744,18 +746,18 @@ Rndr::ErrorCode Rndr::Forge::DescriptorSet::Update(Opal::ArrayView<const Descrip
                 RNDR_LOG_ERROR("Forge: the buffer range of a descriptor update reaches past the end of the buffer");
                 return ErrorCode::OutOfBounds;
             }
-            buffer_infos[i] = {.buffer = buffer_info.buffer->GetNativeBuffer(),
+            *buffer_infos[i] = {.buffer = buffer_info.buffer->GetNativeBuffer(),
                                .offset = buffer_info.offset,
                                .range = buffer_info.size == k_whole_buffer ? VK_WHOLE_SIZE : buffer_info.size};
-            descriptor_write.pBufferInfo = &buffer_infos[i];
+            descriptor_write.pBufferInfo = &*buffer_infos[i];
         }
         else
         {
             const DescriptorSetUpdateBinding::TextureInfo& texture_info =
-                updates[i].resource_info.Get<DescriptorSetUpdateBinding::TextureInfo>();
+                updates[i]->resource_info.GetUnchecked<DescriptorSetUpdateBinding::TextureInfo>();
             // Read in the pass that renders it, so in the one layout that is both an attachment layout and one
             // an input attachment may be read in - and only from a texture that said it would be read so.
-            if (updates[i].descriptor_type == DescriptorType::InputAttachment)
+            if (updates[i]->descriptor_type == DescriptorType::InputAttachment)
             {
                 const Texture& texture = texture_info.view.IsValid() ? texture_info.view->GetTexture() : texture_info.texture.Get();
                 if (!(texture.GetDesc().usage & TextureUsageBits::InputAttachment))
@@ -776,7 +778,7 @@ Rndr::ErrorCode Rndr::Forge::DescriptorSet::Update(Opal::ArrayView<const Descrip
             {
                 RNDR_LOG_ERROR("Forge: the texture written into binding {} has no view of its own - one used only for transfers, or a "
                                "YCbCr one, which is read through a TextureView made with its conversion",
-                               updates[i].binding);
+                               updates[i]->binding);
                 return ErrorCode::InvalidArgument;
             }
             // A conversion is read from the immutable sampler and has to match the view's, so it cannot arrive in a write.
@@ -785,7 +787,7 @@ Rndr::ErrorCode Rndr::Forge::DescriptorSet::Update(Opal::ArrayView<const Descrip
             {
                 RNDR_LOG_ERROR("Forge: a sampler with a YCbCr conversion is only taken as an immutable sampler of the layout, and binding {} "
                                "has none",
-                               updates[i].binding);
+                               updates[i]->binding);
                 return ErrorCode::InvalidArgument;
             }
             const VkSamplerYcbcrConversion view_conversion = texture_info.view.IsValid() ? texture_info.view->GetNativeConversion() : VK_NULL_HANDLE;
@@ -793,14 +795,14 @@ Rndr::ErrorCode Rndr::Forge::DescriptorSet::Update(Opal::ArrayView<const Descrip
             {
                 RNDR_LOG_ERROR("Forge: binding {} reads through {} YCbCr conversion and the view written into it through {}; the two have "
                                "to be the same one",
-                               updates[i].binding, binding.conversion != VK_NULL_HANDLE ? "a" : "no",
+                               updates[i]->binding, binding.conversion != VK_NULL_HANDLE ? "a" : "no",
                                view_conversion != VK_NULL_HANDLE ? "another" : "none");
                 return ErrorCode::InvalidArgument;
             }
-            image_infos[i] = {.sampler = texture_info.sampler.IsValid() ? texture_info.sampler->GetNativeSampler() : VK_NULL_HANDLE,
+            *image_infos[i] = {.sampler = texture_info.sampler.IsValid() ? texture_info.sampler->GetNativeSampler() : VK_NULL_HANDLE,
                               .imageView = image_view,
                               .imageLayout = static_cast<VkImageLayout>(texture_info.texture_layout)};
-            descriptor_write.pImageInfo = &image_infos[i];
+            descriptor_write.pImageInfo = &*image_infos[i];
         }
         descriptor_write.pTexelBufferView = nullptr;
     }

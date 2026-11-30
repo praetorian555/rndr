@@ -207,7 +207,7 @@ class Brush
 public:
     Brush() = default;
     explicit Brush(const BrushDesc& desc);
-    Brush(const BrushDesc& desc, Opal::StringUtf8 debug_name);
+    Brush(const BrushDesc& desc, Opal::StringViewUtf8 debug_name);
     ~Brush();
 
     Brush(const Brush&) = delete;

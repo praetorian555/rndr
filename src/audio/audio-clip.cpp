@@ -6,7 +6,7 @@ Rndr::AudioClip::AudioClip(u32 sample_rate, u32 channel_count, Opal::ArrayView<c
     : m_sample_rate(sample_rate),
       m_channel_count(channel_count),
       m_frame_count(interleaved_frames.GetSize() / channel_count),
-      m_data(interleaved_frames.GetData(), interleaved_frames.GetSize())
+      m_data(Opal::DynamicArray<f32>::Create(interleaved_frames.GetData(), interleaved_frames.GetSize()).GetValue())
 {
 }
 

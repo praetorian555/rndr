@@ -11,7 +11,6 @@
 
 #include "opal/container/dynamic-array.h"
 #include "opal/container/in-place-array.h"
-#include "opal/exceptions.h"
 
 #include "rndr/bitmap.hpp"
 #include "rndr/forge/buffer.hpp"
@@ -134,10 +133,10 @@ struct ForgeFixture
                                       .decode_codecs = queues.decode};
         for (const char* extension : extensions)
         {
-            device_desc.extensions.PushBack(extension);
+            REQUIRE(device_desc.extensions.PushBack(extension) == Opal::ErrorCode::Success);
         }
         Opal::Expected<Forge::Device, ErrorCode> device_result =
-            Forge::Device::Create(std::move(physical_devices.GetValue()[0]), context, device_desc);
+            Forge::Device::Create(std::move(*physical_devices.GetValue()[0]), context, device_desc);
         if (!device_result.HasValue())
         {
             status = device_result.GetError();
@@ -223,10 +222,10 @@ void main_compute(uint3 thread_id : SV_DispatchThreadID, uniform uint32_t *outpu
 
 Opal::DynamicArray<u8> MakeBytes(i32 size, u8 seed)
 {
-    Opal::DynamicArray<u8> bytes(size);
+    Opal::DynamicArray<u8> bytes = Opal::DynamicArray<u8>::Create(size).GetValue();
     for (i32 i = 0; i < size; ++i)
     {
-        bytes[i] = static_cast<u8>((i * 7 + seed) & 0xFF);
+        (*bytes[i]) = static_cast<u8>((i * 7 + seed) & 0xFF);
     }
     return bytes;
 }
@@ -240,7 +239,7 @@ i32 CountMismatches(Opal::ArrayView<const u8> expected, Opal::ArrayView<const u8
     i32 mismatches = 0;
     for (i32 i = 0; i < expected.GetSize(); ++i)
     {
-        mismatches += expected[i] == actual[i] ? 0 : 1;
+        mismatches += (*expected[i]) == (*actual[i]) ? 0 : 1;
     }
     return mismatches;
 }
@@ -250,8 +249,8 @@ Forge::Pipeline MakeAddressPipeline(const Forge::Device& device, const Forge::Sh
 {
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.push_constant_ranges.PushBack(
-        {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(VkDeviceAddress)});
+    REQUIRE(pipeline_desc.push_constant_ranges.PushBack(
+        {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(VkDeviceAddress)}) == Opal::ErrorCode::Success);
     return ForgeTest::Unwrap(Forge::Pipeline::Create(device, pipeline_desc));
 }
 
@@ -281,7 +280,7 @@ Forge::Buffer MakeWipedOutput(const Forge::Device& device, i32 element_count)
                                                                             .usage = Forge::BufferUsageBits::StorageBuffer,
                                                                             .host_access = Forge::HostAccess::Random,
                                                                             .use_device_address = true}));
-    const Opal::DynamicArray<u8> zeros(element_count * sizeof(u32));
+    const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(element_count * sizeof(u32)).GetValue();
     REQUIRE(output.Update(zeros) == ErrorCode::Success);
     return output;
 }
@@ -289,12 +288,12 @@ Forge::Buffer MakeWipedOutput(const Forge::Device& device, i32 element_count)
 /** Every element k_compute_source wrote into the buffer, read back and compared against what the shader computes. */
 void RequireComputeWrote(const Forge::Buffer& output, i32 element_count)
 {
-    Opal::DynamicArray<u32> values(element_count);
+    Opal::DynamicArray<u32> values = Opal::DynamicArray<u32>::Create(element_count).GetValue();
     REQUIRE(output.Read({reinterpret_cast<u8*>(values.GetData()), values.GetSize() * sizeof(u32)}) == ErrorCode::Success);
     for (i32 i = 0; i < element_count; ++i)
     {
         INFO("element " << i);
-        REQUIRE(values[i] == static_cast<u32>(i) + 1000);
+        REQUIRE((*values[i]) == static_cast<u32>(i) + 1000);
     }
 }
 
@@ -359,7 +358,7 @@ struct SplitCopy
         source_b = ForgeTest::Unwrap(
             Forge::Buffer::Create(fixture.device, {.size = k_size, .usage = Forge::BufferUsageBits::TransferSource}, second_half));
         destination = ForgeTest::Unwrap(Forge::Buffer::Create(fixture.device, {.size = k_size * 2, .usage = k_both_ways}));
-        const Opal::DynamicArray<u8> zeros(k_size * 2);
+        const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(k_size * 2).GetValue();
         REQUIRE(destination.Update(zeros) == ErrorCode::Success);
 
         first = ForgeTest::Unwrap(Forge::CommandBuffer::Create(fixture.device, fixture.GetQueue()));
@@ -379,12 +378,12 @@ struct SplitCopy
     /** Both halves in the destination, which is what every way of submitting the two has to end up with. */
     void RequireWholeBufferCopied(ForgeFixture& fixture) const
     {
-        Opal::DynamicArray<u8> read_back(k_size * 2);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size * 2).GetValue();
         REQUIRE(Forge::ReadBackBuffer(fixture.device, fixture.GetQueue(), destination, read_back) == ErrorCode::Success);
         for (i32 i = 0; i < k_size; ++i)
         {
-            REQUIRE(read_back[i] == first_half[i]);
-            REQUIRE(read_back[k_size + i] == second_half[i]);
+            REQUIRE((*read_back[i]) == (*first_half[i]));
+            REQUIRE((*read_back[k_size + i]) == (*second_half[i]));
         }
     }
 };
@@ -397,7 +396,7 @@ struct SplitCopy
 Opal::DynamicArray<u8> ReadColorPixels(ForgeFixture& fixture, Forge::Texture& texture, i32 side,
                                        Forge::ImageLayout layout = Forge::ImageLayout::TransferSource)
 {
-    Opal::DynamicArray<u8> pixels(side * side * 4);
+    Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(side * side * 4).GetValue();
     REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), texture, pixels, 0, layout) == ErrorCode::Success);
     return pixels;
 }
@@ -441,10 +440,10 @@ Opal::DynamicArray<u8> RenderRaster(ForgeFixture& fixture, Forge::Texture& color
                     REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToColorAttachment(color)) == ErrorCode::Success);
                     const Forge::RenderingDesc rendering_desc{
                         .render_area_extent = {side, side},
-                        .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color,
+                        .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color,
                                                                              .load_operation = Forge::AttachmentLoadOperation::Clear,
                                                                              .store_operation = Forge::AttachmentStoreOperation::Store,
-                                                                             .clear_value = clear_color}}};
+                                                                             .clear_value = clear_color}}).GetValue()};
                     REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::Success);
                     REQUIRE(command_buffer.CmdSetViewport(Vector2f::Zero(), {static_cast<f32>(side), static_cast<f32>(side)}) ==
                             ErrorCode::Success);
@@ -469,8 +468,8 @@ Forge::GraphicsPipelineDesc MakeFullscreenPipelineDesc(const Forge::Shader& vert
     pipeline_desc.rasterizer.cull_mode = Face::None;
     pipeline_desc.vertex_input.AddBinding(0, 2 * sizeof(f32), DataRepetition::PerVertex);
     REQUIRE(pipeline_desc.vertex_input.AddAttribute(0, 0, PixelFormat::R32G32_SFLOAT, 0) == ErrorCode::Success);
-    pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-    pipeline_desc.color_attachment_formats.PushBack(format);
+    REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.color_attachment_formats.PushBack(format) == Opal::ErrorCode::Success);
     return pipeline_desc;
 }
 
@@ -940,7 +939,7 @@ TEST_CASE("Forge context and device", "[forge]")
     Opal::DynamicArray<Forge::PhysicalDevice> physical_devices = ForgeTest::Unwrap(context.EnumeratePhysicalDevices());
     REQUIRE_FALSE(physical_devices.IsEmpty());
 
-    Forge::Device device = ForgeTest::Unwrap(Forge::Device::Create(std::move(physical_devices[0]), context, MakeHeadlessDeviceDesc()));
+    Forge::Device device = ForgeTest::Unwrap(Forge::Device::Create(std::move((*physical_devices[0])), context, MakeHeadlessDeviceDesc()));
     REQUIRE(device.IsValid());
     REQUIRE(ForgeTest::Unwrap(device.GetQueue(Forge::QueueFamily::Graphics)).IsValid());
 
@@ -1036,7 +1035,7 @@ TEST_CASE("Forge uses a device at the lower of its version and the instance's", 
         REQUIRE_NO_VALIDATION_ERROR_IN(context);
 #else
         REQUIRE(context.GetApiVersion() == VK_API_VERSION_1_3);
-        REQUIRE(physical_devices[0].GetApiVersion() >= VK_API_VERSION_1_3);
+        REQUIRE(physical_devices[0]->GetApiVersion() >= VK_API_VERSION_1_3);
 #endif
     }
 }
@@ -1050,7 +1049,8 @@ TEST_CASE("Forge context desc", "[forge]")
     SECTION("A required instance extension that is not supported is refused")
     {
         Forge::GraphicsContextDesc desc = ForgeTest::TestContextDesc();
-        desc.required_instance_extensions.PushBack(Opal::StringUtf8("VK_EXT_this_extension_does_not_exist"));
+        REQUIRE(desc.required_instance_extensions.PushBack(
+                    Opal::StringUtf8::Create("VK_EXT_this_extension_does_not_exist").GetValue()) == Opal::ErrorCode::Success);
         Opal::Expected<Forge::GraphicsContext, ErrorCode> result = Forge::GraphicsContext::Create(desc);
         REQUIRE_FALSE(result.HasValue());
         REQUIRE(result.GetError() == ErrorCode::FeatureNotSupported);
@@ -1062,7 +1062,7 @@ TEST_CASE("Forge context desc", "[forge]")
         Forge::GraphicsContext context = ForgeTest::Unwrap(Forge::GraphicsContext::Create(desc));
         Opal::DynamicArray<Forge::PhysicalDevice> physical_devices = ForgeTest::Unwrap(context.EnumeratePhysicalDevices());
         Forge::Device device =
-            ForgeTest::Unwrap(Forge::Device::Create(std::move(physical_devices[0]), context, MakeHeadlessDeviceDesc()));
+            ForgeTest::Unwrap(Forge::Device::Create(std::move((*physical_devices[0])), context, MakeHeadlessDeviceDesc()));
         Forge::DeviceQueue& queue = ForgeTest::Unwrap(device.GetQueue(Forge::QueueFamily::Graphics));
 
         // Copying between two formats of different texel size is what "Forge debug names reach the
@@ -1144,21 +1144,21 @@ TEST_CASE("Forge buffer update and read", "[forge]")
     Forge::Buffer buffer = ForgeTest::Unwrap(Forge::Buffer::Create(fixture.device, {.size = k_size,
                                           .usage = Forge::BufferUsageBits::TransferSource,
                                           .host_access = Forge::HostAccess::Random}));
-    const Opal::DynamicArray<u8> zeros(k_size);
+    const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(k_size).GetValue();
     REQUIRE(buffer.Update(zeros) == ErrorCode::Success);
     REQUIRE(buffer.Update(written, k_offset) == ErrorCode::Success);
 
-    Opal::DynamicArray<u8> read_back(k_size - k_offset);
+    Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size - k_offset).GetValue();
     REQUIRE(buffer.Read(read_back, k_offset) == ErrorCode::Success);
     REQUIRE(CountMismatches(written, read_back) == 0);
 
     // The bytes before the offset must be untouched, which is what makes this a test of the offset rather
     // than of the write.
-    Opal::DynamicArray<u8> head(k_offset);
+    Opal::DynamicArray<u8> head = Opal::DynamicArray<u8>::Create(k_offset).GetValue();
     REQUIRE(buffer.Read(head, 0) == ErrorCode::Success);
     for (i32 i = 0; i < k_offset; ++i)
     {
-        REQUIRE(head[i] == 0);
+        REQUIRE((*head[i]) == 0);
     }
 
     SECTION("A write that does not fit is refused")
@@ -1169,7 +1169,7 @@ TEST_CASE("Forge buffer update and read", "[forge]")
     {
         const Forge::Buffer write_only =
             ForgeTest::Unwrap(Forge::Buffer::Create(fixture.device, {.size = k_size, .usage = Forge::BufferUsageBits::TransferSource}));
-        Opal::DynamicArray<u8> out(k_size);
+        Opal::DynamicArray<u8> out = Opal::DynamicArray<u8>::Create(k_size).GetValue();
         REQUIRE(write_only.Read(out) == ErrorCode::InvalidArgument);
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -1190,10 +1190,10 @@ TEST_CASE("Forge buffer copy and readback", "[forge]")
     const Forge::Buffer destination = ForgeTest::Unwrap(Forge::Buffer::Create(
         fixture.device,
         {.size = k_size, .usage = Forge::BufferUsageBits::TransferSource | Forge::BufferUsageBits::TransferDestination}));
-    const Opal::DynamicArray<u8> zeros(k_size);
+    const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(k_size).GetValue();
     REQUIRE(destination.Update(zeros) == ErrorCode::Success);
 
-    Opal::DynamicArray<u8> read_back(k_size);
+    Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size).GetValue();
     REQUIRE(Forge::ReadBackBuffer(fixture.device, fixture.GetQueue(), destination, read_back) == ErrorCode::Success);
     REQUIRE(CountMismatches(zeros, read_back) == 0);
 
@@ -1235,24 +1235,24 @@ TEST_CASE("Forge buffer fill and update from the command stream", "[forge]")
     const Forge::Buffer buffer = ForgeTest::Unwrap(Forge::Buffer::Create(
         fixture.device, {.size = k_size, .usage = Forge::BufferUsageBits::TransferSource | Forge::BufferUsageBits::TransferDestination},
         pattern));
-    Opal::DynamicArray<u8> expected(pattern.GetData(), pattern.GetSize());
+    Opal::DynamicArray<u8> expected = Opal::DynamicArray<u8>::Create(pattern.GetData(), pattern.GetSize()).GetValue();
 
     /** The pattern with the given bytes put over it from an offset, the way the device should have left it. */
     auto write_expected = [&](u64 offset, Opal::ArrayView<const u8> bytes)
     {
         for (u64 i = 0; i < bytes.GetSize(); ++i)
         {
-            expected[offset + i] = bytes[i];
+            (*expected[offset + i]) = (*bytes[i]);
         }
     };
     auto require_contents = [&]()
     {
-        Opal::DynamicArray<u8> read_back(k_size);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size).GetValue();
         REQUIRE(Forge::ReadBackBuffer(fixture.device, fixture.GetQueue(), buffer, read_back) == ErrorCode::Success);
         for (i32 i = 0; i < k_size; ++i)
         {
-            INFO("byte " << i << " expected " << +expected[i] << ", got " << +read_back[i]);
-            REQUIRE(read_back[i] == expected[i]);
+            INFO("byte " << i << " expected " << +(*expected[i]) << ", got " << +(*read_back[i]));
+            REQUIRE((*read_back[i]) == (*expected[i]));
         }
     };
 
@@ -1288,11 +1288,11 @@ TEST_CASE("Forge buffer fill and update from the command stream", "[forge]")
                                        {
                                            // Gone before the command buffer is submitted, so what runs can only be
                                            // the copy the recording took.
-                                           Opal::DynamicArray<u8> data(written, sizeof(written));
+                                           Opal::DynamicArray<u8> data = Opal::DynamicArray<u8>::Create(written, sizeof(written)).GetValue();
                                            REQUIRE(command_buffer.CmdUpdateBuffer(buffer, data, 20) == ErrorCode::Success);
                                            for (u64 i = 0; i < data.GetSize(); ++i)
                                            {
-                                               data[i] = 0;
+                                               *data[i] = 0;
                                            }
                                        }) == ErrorCode::Success);
         write_expected(20, written);
@@ -1302,9 +1302,9 @@ TEST_CASE("Forge buffer fill and update from the command stream", "[forge]")
     {
         const Forge::Buffer no_transfer =
             ForgeTest::Unwrap(Forge::Buffer::Create(fixture.device, {.size = 64, .usage = Forge::BufferUsageBits::StorageBuffer}));
-        const Opal::DynamicArray<u8> eight(8);
-        const Opal::DynamicArray<u8> six(6);
-        const Opal::DynamicArray<u8> too_large(65540);
+        const Opal::DynamicArray<u8> eight = Opal::DynamicArray<u8>::Create(8).GetValue();
+        const Opal::DynamicArray<u8> six = Opal::DynamicArray<u8>::Create(6).GetValue();
+        const Opal::DynamicArray<u8> too_large = Opal::DynamicArray<u8>::Create(65540).GetValue();
         Forge::CommandBuffer command_buffer = ForgeTest::Unwrap(Forge::CommandBuffer::Create(fixture.device, fixture.GetQueue()));
         REQUIRE(command_buffer.Begin() == ErrorCode::Success);
 
@@ -1357,7 +1357,7 @@ TEST_CASE("Forge buffer edges", "[forge]")
             {.size = k_size, .usage = Forge::BufferUsageBits::TransferSource, .host_access = Forge::HostAccess::Random, .keep_memory_mapped = false}));
         const Opal::DynamicArray<u8> written = MakeBytes(k_size, 41);
         REQUIRE(buffer.Update(written) == ErrorCode::Success);
-        Opal::DynamicArray<u8> read_back(k_size);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size).GetValue();
         REQUIRE(buffer.Read(read_back) == ErrorCode::Success);
         REQUIRE(CountMismatches(written, read_back) == 0);
     }
@@ -1365,9 +1365,9 @@ TEST_CASE("Forge buffer edges", "[forge]")
     {
         const Forge::Buffer buffer = ForgeTest::Unwrap(Forge::Buffer::Create(
             fixture.device, {.size = k_size, .usage = Forge::BufferUsageBits::TransferSource, .host_access = Forge::HostAccess::Random}));
-        Opal::DynamicArray<u8> too_much(k_size + 1);
+        Opal::DynamicArray<u8> too_much = Opal::DynamicArray<u8>::Create(k_size + 1).GetValue();
         REQUIRE(buffer.Read(too_much) == ErrorCode::OutOfBounds);
-        Opal::DynamicArray<u8> at_the_edge(1);
+        Opal::DynamicArray<u8> at_the_edge = Opal::DynamicArray<u8>::Create(1).GetValue();
         REQUIRE(buffer.Read(at_the_edge, k_size) == ErrorCode::OutOfBounds);
     }
     SECTION("UploadToBuffer and ReadBackBuffer honour their offset")
@@ -1377,19 +1377,19 @@ TEST_CASE("Forge buffer edges", "[forge]")
             fixture.device, {.size = k_size,
                             .usage = Forge::BufferUsageBits::TransferSource | Forge::BufferUsageBits::TransferDestination,
                             .host_access = Forge::HostAccess::Random}));
-        const Opal::DynamicArray<u8> zeros(k_size);
+        const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(k_size).GetValue();
         REQUIRE(buffer.Update(zeros) == ErrorCode::Success);
 
         const Opal::DynamicArray<u8> written = MakeBytes(k_size - k_offset, 7);
         REQUIRE(Forge::UploadToBuffer(fixture.device, fixture.GetQueue(), buffer, written, k_offset) == ErrorCode::Success);
 
-        Opal::DynamicArray<u8> head(k_offset);
+        Opal::DynamicArray<u8> head = Opal::DynamicArray<u8>::Create(k_offset).GetValue();
         REQUIRE(Forge::ReadBackBuffer(fixture.device, fixture.GetQueue(), buffer, head, 0) == ErrorCode::Success);
         for (i32 i = 0; i < k_offset; ++i)
         {
-            REQUIRE(head[i] == 0);
+            REQUIRE((*head[i]) == 0);
         }
-        Opal::DynamicArray<u8> tail(k_size - k_offset);
+        Opal::DynamicArray<u8> tail = Opal::DynamicArray<u8>::Create(k_size - k_offset).GetValue();
         REQUIRE(Forge::ReadBackBuffer(fixture.device, fixture.GetQueue(), buffer, tail, k_offset) == ErrorCode::Success);
         REQUIRE(CountMismatches(written, tail) == 0);
     }
@@ -1419,16 +1419,16 @@ TEST_CASE("Forge buffer edges", "[forge]")
             {.size = k_small_size,
              .usage = Forge::BufferUsageBits::TransferSource | Forge::BufferUsageBits::TransferDestination,
              .host_access = Forge::HostAccess::Random}));
-        const Opal::DynamicArray<u8> zeros(k_small_size);
+        const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(k_small_size).GetValue();
         REQUIRE(destination.Update(zeros) == ErrorCode::Success);
 
         REQUIRE(Forge::ImmediateSubmit(fixture.device, fixture.GetQueue(),
                                        [&](Forge::CommandBuffer& command_buffer)
                                        { REQUIRE(command_buffer.CmdCopyBuffer(source, destination) == ErrorCode::Success); }) ==
                 ErrorCode::Success);
-        Opal::DynamicArray<u8> read_back(k_small_size);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_small_size).GetValue();
         REQUIRE(destination.Read(read_back) == ErrorCode::Success);
-        const Opal::DynamicArray<u8> expected(written.GetData(), k_small_size);
+        const Opal::DynamicArray<u8> expected = Opal::DynamicArray<u8>::Create(written.GetData(), k_small_size).GetValue();
         REQUIRE(CountMismatches(expected, read_back) == 0);
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -1452,10 +1452,10 @@ TEST_CASE("Forge texture upload, mip generation and readback", "[forge]")
     // Every texel the same value: a box filter of a constant is that constant at every level, so the expected
     // result is exact whatever filtering the driver picked.
     constexpr u8 k_texel[4] = {200, 100, 50, 255};
-    Opal::DynamicArray<u8> mip0(k_side * k_side * 4);
+    Opal::DynamicArray<u8> mip0 = Opal::DynamicArray<u8>::Create(k_side * k_side * 4).GetValue();
     for (i32 i = 0; i < mip0.GetSize(); ++i)
     {
-        mip0[i] = k_texel[i % 4];
+        (*mip0[i]) = k_texel[i % 4];
     }
 
     Forge::Texture texture = ForgeTest::Unwrap(Forge::Texture::Create(fixture.device, {.format = k_format,
@@ -1483,19 +1483,19 @@ TEST_CASE("Forge texture upload, mip generation and readback", "[forge]")
     for (u32 level = 0; level < k_mip_count; ++level)
     {
         const i32 side = k_side >> level;
-        Opal::DynamicArray<u8> level_pixels(side * side * 4);
+        Opal::DynamicArray<u8> level_pixels = Opal::DynamicArray<u8>::Create(side * side * 4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), texture, level_pixels, level,
                                        Forge::ImageLayout::TransferDestination) == ErrorCode::Success);
         INFO("mip level " << level);
         for (i32 i = 0; i < level_pixels.GetSize(); ++i)
         {
-            REQUIRE(level_pixels[i] == k_texel[i % 4]);
+            REQUIRE((*level_pixels[i]) == k_texel[i % 4]);
         }
     }
 
     SECTION("Reading back into a view of the wrong size is refused")
     {
-        Opal::DynamicArray<u8> too_small(4);
+        Opal::DynamicArray<u8> too_small = Opal::DynamicArray<u8>::Create(4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), texture, too_small, 0,
                                        Forge::ImageLayout::TransferDestination) == ErrorCode::InvalidArgument);
     }
@@ -1508,13 +1508,13 @@ namespace
 /** A bitmap of that size whose every pixel differs from every other, so a copy that shifted shows up. */
 Bitmap MakeGradientBitmap(i32 width, i32 height)
 {
-    Opal::DynamicArray<u8> pixels(width * height * 4);
+    Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(width * height * 4).GetValue();
     for (i32 pixel = 0; pixel < width * height; ++pixel)
     {
-        pixels[pixel * 4 + 0] = static_cast<u8>(pixel * 16);
-        pixels[pixel * 4 + 1] = static_cast<u8>(255 - pixel * 16);
-        pixels[pixel * 4 + 2] = static_cast<u8>(pixel * 8);
-        pixels[pixel * 4 + 3] = 255;
+        (*pixels[pixel * 4 + 0]) = static_cast<u8>(pixel * 16);
+        (*pixels[pixel * 4 + 1]) = static_cast<u8>(255 - pixel * 16);
+        (*pixels[pixel * 4 + 2]) = static_cast<u8>(pixel * 8);
+        (*pixels[pixel * 4 + 3]) = 255;
     }
     return ForgeTest::Unwrap(Bitmap::Create(width, height, 1, PixelFormat::R8G8B8A8_UNORM, 1, {pixels.GetData(), pixels.GetSize()}));
 }
@@ -1559,13 +1559,13 @@ TEST_CASE("Forge a bitmap uploaded into a texture", "[forge]")
         }
         // One colour everywhere, so every level below the first has to hold that colour whichever way the
         // driver filters it down.
-        Opal::DynamicArray<u8> flat(k_side * k_side * 4);
+        Opal::DynamicArray<u8> flat = Opal::DynamicArray<u8>::Create(k_side * k_side * 4).GetValue();
         for (i32 pixel = 0; pixel < k_side * k_side; ++pixel)
         {
-            flat[pixel * 4 + 0] = 10;
-            flat[pixel * 4 + 1] = 200;
-            flat[pixel * 4 + 2] = 30;
-            flat[pixel * 4 + 3] = 255;
+            (*flat[pixel * 4 + 0]) = 10;
+            (*flat[pixel * 4 + 1]) = 200;
+            (*flat[pixel * 4 + 2]) = 30;
+            (*flat[pixel * 4 + 3]) = 255;
         }
         const Bitmap bitmap =
             ForgeTest::Unwrap(Bitmap::Create(k_side, k_side, 1, PixelFormat::R8G8B8A8_UNORM, 1, {flat.GetData(), flat.GetSize()}));
@@ -1578,15 +1578,15 @@ TEST_CASE("Forge a bitmap uploaded into a texture", "[forge]")
         for (u32 mip_level = 1; mip_level < 3; ++mip_level)
         {
             const i32 side = k_side >> mip_level;
-            Opal::DynamicArray<u8> pixels(side * side * 4);
+            Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(side * side * 4).GetValue();
             REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), texture, pixels, mip_level,
                                            Forge::ImageLayout::ShaderReadOnly) == ErrorCode::Success);
             for (i32 pixel = 0; pixel < side * side; ++pixel)
             {
                 INFO("mip level " << mip_level << " pixel " << pixel);
-                REQUIRE(static_cast<i32>(pixels[pixel * 4 + 0]) == 10);
-                REQUIRE(static_cast<i32>(pixels[pixel * 4 + 1]) == 200);
-                REQUIRE(static_cast<i32>(pixels[pixel * 4 + 2]) == 30);
+                REQUIRE(static_cast<i32>((*pixels[pixel * 4 + 0])) == 10);
+                REQUIRE(static_cast<i32>((*pixels[pixel * 4 + 1])) == 200);
+                REQUIRE(static_cast<i32>((*pixels[pixel * 4 + 2])) == 30);
             }
         }
     }
@@ -1630,24 +1630,24 @@ TEST_CASE("Forge a bitmap uploaded into a texture", "[forge]")
                                            REQUIRE(command_buffer.CmdCopyBufferToTexture(staging, bitmap, texture) == ErrorCode::Success);
                                        }) == ErrorCode::Success);
 
-        Opal::DynamicArray<u8> top(k_side * k_side * 4);
+        Opal::DynamicArray<u8> top = Opal::DynamicArray<u8>::Create(k_side * k_side * 4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), texture, top, 0, Forge::ImageLayout::TransferSource) ==
                 ErrorCode::Success);
         for (i32 pixel = 0; pixel < k_side * k_side; ++pixel)
         {
             INFO("top level pixel " << pixel);
-            REQUIRE(static_cast<i32>(top[pixel * 4 + 0]) == 255);
-            REQUIRE(static_cast<i32>(top[pixel * 4 + 1]) == 0);
+            REQUIRE(static_cast<i32>((*top[pixel * 4 + 0])) == 255);
+            REQUIRE(static_cast<i32>((*top[pixel * 4 + 1])) == 0);
         }
 
-        Opal::DynamicArray<u8> bottom((k_side / 2) * (k_side / 2) * 4);
+        Opal::DynamicArray<u8> bottom = Opal::DynamicArray<u8>::Create((k_side / 2) * (k_side / 2) * 4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), texture, bottom, 1, Forge::ImageLayout::TransferSource) ==
                 ErrorCode::Success);
         for (i32 pixel = 0; pixel < (k_side / 2) * (k_side / 2); ++pixel)
         {
             INFO("second level pixel " << pixel);
-            REQUIRE(static_cast<i32>(bottom[pixel * 4 + 0]) == 0);
-            REQUIRE(static_cast<i32>(bottom[pixel * 4 + 1]) == 255);
+            REQUIRE(static_cast<i32>((*bottom[pixel * 4 + 0])) == 0);
+            REQUIRE(static_cast<i32>((*bottom[pixel * 4 + 1])) == 255);
         }
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -1674,10 +1674,10 @@ TEST_CASE("Forge mip generation covers every array layer", "[forge]")
     constexpr u8 k_layer_texels[k_layer_count][4] = {{200, 100, 50, 255}, {17, 231, 88, 255}};
 
     constexpr i32 k_layer_bytes = k_side * k_side * 4;
-    Opal::DynamicArray<u8> mip0(static_cast<i32>(k_layer_count) * k_layer_bytes);
+    Opal::DynamicArray<u8> mip0 = Opal::DynamicArray<u8>::Create(static_cast<i32>(k_layer_count) * k_layer_bytes).GetValue();
     for (i32 i = 0; i < mip0.GetSize(); ++i)
     {
-        mip0[i] = k_layer_texels[i / k_layer_bytes][i % 4];
+        (*mip0[i]) = k_layer_texels[i / k_layer_bytes][i % 4];
     }
 
     Forge::Texture texture = ForgeTest::Unwrap(Forge::Texture::Create(fixture.device, {.format = k_format,
@@ -1708,14 +1708,14 @@ TEST_CASE("Forge mip generation covers every array layer", "[forge]")
     for (u32 level = 0; level < k_mip_count; ++level)
     {
         const i32 side = k_side >> level;
-        Opal::DynamicArray<u8> level_pixels(static_cast<i32>(k_layer_count) * side * side * 4);
+        Opal::DynamicArray<u8> level_pixels = Opal::DynamicArray<u8>::Create(static_cast<i32>(k_layer_count) * side * side * 4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), texture, level_pixels, level,
                                        Forge::ImageLayout::TransferDestination) == ErrorCode::Success);
         for (i32 i = 0; i < level_pixels.GetSize(); ++i)
         {
             const i32 layer = i / (side * side * 4);
             INFO("mip level " << level << ", array layer " << layer << ", byte " << i);
-            REQUIRE(level_pixels[i] == k_layer_texels[layer][i % 4]);
+            REQUIRE((*level_pixels[i]) == k_layer_texels[layer][i % 4]);
         }
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -1742,13 +1742,13 @@ TEST_CASE("Forge device-only buffer", "[forge]")
     REQUIRE(buffer.IsValid());
 
     REQUIRE(Forge::UploadToBuffer(fixture.device, fixture.GetQueue(), buffer, written) == ErrorCode::Success);
-    Opal::DynamicArray<u8> read_back(k_size);
+    Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size).GetValue();
     REQUIRE(Forge::ReadBackBuffer(fixture.device, fixture.GetQueue(), buffer, read_back) == ErrorCode::Success);
     REQUIRE(CountMismatches(written, read_back) == 0);
 
     SECTION("Update and Read both refuse it")
     {
-        Opal::DynamicArray<u8> out(k_size);
+        Opal::DynamicArray<u8> out = Opal::DynamicArray<u8>::Create(k_size).GetValue();
         REQUIRE(buffer.Update(written) == ErrorCode::InvalidArgument);
         REQUIRE(buffer.Read(out) == ErrorCode::InvalidArgument);
     }
@@ -2000,7 +2000,7 @@ TEST_CASE("Forge push constant ranges and pushes are checked", "[forge]")
         desc.shader = shader;
         for (const Forge::PushConstantRange& range : ranges)
         {
-            desc.push_constant_ranges.PushBack(range);
+            REQUIRE(desc.push_constant_ranges.PushBack(range) == Opal::ErrorCode::Success);
         }
         return Forge::Pipeline::Create(fixture.device, desc);
     };
@@ -2347,7 +2347,7 @@ TEST_CASE("Forge timeline semaphores", "[forge]")
         // call volkFinalize on the way out and unload Vulkan from under this one.
         Opal::DynamicArray<Forge::PhysicalDevice> physical_devices = ForgeTest::Unwrap(fixture.context.EnumeratePhysicalDevices());
         const Forge::Device other =
-            ForgeTest::Unwrap(Forge::Device::Create(std::move(physical_devices[0]), fixture.context, MakeHeadlessDeviceDesc()));
+            ForgeTest::Unwrap(Forge::Device::Create(std::move((*physical_devices[0])), fixture.context, MakeHeadlessDeviceDesc()));
         const Forge::Semaphore here =
             ForgeTest::Unwrap(Forge::Semaphore::Create(fixture.device, {.type = Forge::SemaphoreType::Timeline, .initial_value = 1}));
         const Forge::Semaphore there =
@@ -2410,8 +2410,8 @@ TEST_CASE("Forge waiting on several fences at once", "[forge]")
         ForgeTest::Unwrap(Forge::Buffer::Create(fixture.device, {.size = k_size, .usage = k_both_ways}));
 
     Opal::DynamicArray<Forge::Fence> fences;
-    fences.EmplaceBack(ForgeTest::Unwrap(Forge::Fence::Create(fixture.device, false)));
-    fences.EmplaceBack(ForgeTest::Unwrap(Forge::Fence::Create(fixture.device, false)));
+    REQUIRE(fences.EmplaceBack(ForgeTest::Unwrap(Forge::Fence::Create(fixture.device, false))).HasValue());
+    REQUIRE(fences.EmplaceBack(ForgeTest::Unwrap(Forge::Fence::Create(fixture.device, false))).HasValue());
 
     Forge::CommandBuffer first = ForgeTest::Unwrap(Forge::CommandBuffer::Create(fixture.device, fixture.GetQueue()));
     Forge::CommandBuffer second = ForgeTest::Unwrap(Forge::CommandBuffer::Create(fixture.device, fixture.GetQueue()));
@@ -2424,11 +2424,11 @@ TEST_CASE("Forge waiting on several fences at once", "[forge]")
 
     const Opal::Ref<const Forge::CommandBuffer> first_batch[1] = {Opal::Ref<const Forge::CommandBuffer>(first)};
     const Opal::Ref<const Forge::CommandBuffer> second_batch[1] = {Opal::Ref<const Forge::CommandBuffer>(second)};
-    REQUIRE(fixture.GetQueue().Submit({.command_buffers = {first_batch, 1}, .fence = fences[0]}) == ErrorCode::Success);
-    REQUIRE(fixture.GetQueue().Submit({.command_buffers = {second_batch, 1}, .fence = fences[1]}) == ErrorCode::Success);
+    REQUIRE(fixture.GetQueue().Submit({.command_buffers = {first_batch, 1}, .fence = *fences[0]}) == ErrorCode::Success);
+    REQUIRE(fixture.GetQueue().Submit({.command_buffers = {second_batch, 1}, .fence = *fences[1]}) == ErrorCode::Success);
     REQUIRE(Forge::Fence::WaitForAll(fences) == ErrorCode::Success);
 
-    Opal::DynamicArray<u8> read_back(k_size);
+    Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size).GetValue();
     REQUIRE(Forge::ReadBackBuffer(fixture.device, fixture.GetQueue(), first_destination, read_back) == ErrorCode::Success);
     REQUIRE(CountMismatches(written, read_back) == 0);
     REQUIRE(Forge::ReadBackBuffer(fixture.device, fixture.GetQueue(), second_destination, read_back) == ErrorCode::Success);
@@ -2438,7 +2438,7 @@ TEST_CASE("Forge waiting on several fences at once", "[forge]")
     {
         constexpr u64 k_short_timeout = 1000 * 1000;
         // Both of the fences above have been waited on, so they are signalled and answer at once.
-        REQUIRE(ForgeTest::Unwrap(fences[0].TryWait(k_short_timeout)));
+        REQUIRE(ForgeTest::Unwrap(fences[0]->TryWait(k_short_timeout)));
         REQUIRE(ForgeTest::Unwrap(Forge::Fence::TryWaitForAll(fences, k_short_timeout)));
         // Nothing is submitted against this one, so it stays unsignalled and the timeout is the only way out.
         const Forge::Fence never_signalled = ForgeTest::Unwrap(Forge::Fence::Create(fixture.device, false));
@@ -2449,17 +2449,17 @@ TEST_CASE("Forge waiting on several fences at once", "[forge]")
         // A second logical device on the same physical one, for the reason the timeline case above gives.
         Opal::DynamicArray<Forge::PhysicalDevice> physical_devices = ForgeTest::Unwrap(fixture.context.EnumeratePhysicalDevices());
         const Forge::Device other =
-            ForgeTest::Unwrap(Forge::Device::Create(std::move(physical_devices[0]), fixture.context, MakeHeadlessDeviceDesc()));
+            ForgeTest::Unwrap(Forge::Device::Create(std::move((*physical_devices[0])), fixture.context, MakeHeadlessDeviceDesc()));
         Opal::DynamicArray<Forge::Fence> across_devices;
-        across_devices.EmplaceBack(ForgeTest::Unwrap(Forge::Fence::Create(fixture.device, true)));
-        across_devices.EmplaceBack(ForgeTest::Unwrap(Forge::Fence::Create(other, true)));
+        REQUIRE(across_devices.EmplaceBack(ForgeTest::Unwrap(Forge::Fence::Create(fixture.device, true))).HasValue());
+        REQUIRE(across_devices.EmplaceBack(ForgeTest::Unwrap(Forge::Fence::Create(other, true))).HasValue());
         REQUIRE(Forge::Fence::WaitForAll(across_devices) == ErrorCode::InvalidArgument);
     }
     SECTION("An empty fence in the list is refused")
     {
         Opal::DynamicArray<Forge::Fence> with_empty;
-        with_empty.EmplaceBack(ForgeTest::Unwrap(Forge::Fence::Create(fixture.device, true)));
-        with_empty.EmplaceBack();
+        REQUIRE(with_empty.EmplaceBack(ForgeTest::Unwrap(Forge::Fence::Create(fixture.device, true))).HasValue());
+        REQUIRE(with_empty.EmplaceBack().HasValue());
         REQUIRE(Forge::Fence::WaitForAll(with_empty) == ErrorCode::InvalidArgument);
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -2478,7 +2478,7 @@ TEST_CASE("Forge device features", "[forge]")
     auto make_device = [&context](const Forge::DeviceFeatures& features)
     {
         Opal::DynamicArray<Forge::PhysicalDevice> physical_devices = ForgeTest::Unwrap(context.EnumeratePhysicalDevices());
-        return Forge::Device::Create(std::move(physical_devices[0]), context, MakeHeadlessDeviceDesc(features));
+        return Forge::Device::Create(std::move((*physical_devices[0])), context, MakeHeadlessDeviceDesc(features));
     };
 
     SECTION("The defaults are what the device reports back")
@@ -2496,7 +2496,7 @@ TEST_CASE("Forge device features", "[forge]")
     SECTION("Asking for mesh shaders succeeds exactly when this device has them")
     {
         Opal::DynamicArray<Forge::PhysicalDevice> physical_devices = ForgeTest::Unwrap(context.EnumeratePhysicalDevices());
-        const bool has_extension = physical_devices[0].IsExtensionSupported(VK_EXT_MESH_SHADER_EXTENSION_NAME);
+        const bool has_extension = physical_devices[0]->IsExtensionSupported(VK_EXT_MESH_SHADER_EXTENSION_NAME);
         INFO("VK_EXT_mesh_shader supported: " << has_extension);
         if (has_extension)
         {
@@ -2560,7 +2560,7 @@ TEST_CASE("Forge a device takes every feature it supports", "[forge]")
         Opal::DynamicArray<Forge::PhysicalDevice> physical_devices = ForgeTest::Unwrap(context.EnumeratePhysicalDevices());
         Forge::DeviceDesc desc = MakeHeadlessDeviceDesc();
         desc.enable_supported_features = enable_supported_features;
-        return ForgeTest::Unwrap(Forge::Device::Create(std::move(physical_devices[0]), context, desc));
+        return ForgeTest::Unwrap(Forge::Device::Create(std::move((*physical_devices[0])), context, desc));
     };
 
     SECTION("What is on is what the device reports, and the desc keeps what was asked")
@@ -2659,7 +2659,7 @@ TEST_CASE("Forge physical device selection", "[forge]")
         REQUIRE(best.GetValue() < static_cast<u32>(devices.GetSize()));
         // The one it picked has to actually work, which is the whole point of choosing rather than guessing.
         const Forge::Device device =
-            ForgeTest::Unwrap(Forge::Device::Create(std::move(devices[static_cast<i32>(best.GetValue())]), context,
+            ForgeTest::Unwrap(Forge::Device::Create(std::move((*devices[static_cast<i32>(best.GetValue())])), context,
                                                     MakeHeadlessDeviceDesc()));
         REQUIRE(device.IsValid());
     }
@@ -2668,13 +2668,13 @@ TEST_CASE("Forge physical device selection", "[forge]")
         // A device supporting an extension under this name would be a surprising machine indeed.
         const char* nonsense_extension = "VK_EXT_this_extension_does_not_exist";
         Forge::DeviceDesc desc = MakeHeadlessDeviceDesc();
-        desc.extensions.PushBack(nonsense_extension);
+        REQUIRE(desc.extensions.PushBack(nonsense_extension) == Opal::ErrorCode::Success);
         REQUIRE_FALSE(Forge::FindPhysicalDevice(devices, desc).HasValue());
     }
     SECTION("Selecting when nothing qualifies reports it, with the log naming the requirement")
     {
         Forge::DeviceDesc desc = MakeHeadlessDeviceDesc();
-        desc.extensions.PushBack("VK_EXT_this_extension_does_not_exist");
+        REQUIRE(desc.extensions.PushBack("VK_EXT_this_extension_does_not_exist") == Opal::ErrorCode::Success);
         Opal::Expected<Forge::PhysicalDevice, ErrorCode> chosen = Forge::SelectPhysicalDevice(devices, desc);
         REQUIRE_FALSE(chosen.HasValue());
         REQUIRE(chosen.GetError() == ErrorCode::FeatureNotSupported);
@@ -2710,13 +2710,13 @@ TEST_CASE("Forge queue family lookup by flags, and creation from an empty physic
     const Forge::GraphicsContext context = ForgeTest::Unwrap(Forge::GraphicsContext::Create(ForgeTest::TestContextDesc()));
     Opal::DynamicArray<Forge::PhysicalDevice> physical_devices = ForgeTest::Unwrap(context.EnumeratePhysicalDevices());
     REQUIRE_FALSE(physical_devices.IsEmpty());
-    const Forge::PhysicalDevice& physical_device = physical_devices[0];
+    const Forge::PhysicalDevice& physical_device = (*physical_devices[0]);
 
     SECTION("A family matching queue_flags actually reports that bit")
     {
         const Opal::Optional<u32> graphics_family = physical_device.GetQueueFamilyIndex(VK_QUEUE_GRAPHICS_BIT);
         REQUIRE(graphics_family.HasValue());
-        REQUIRE((physical_device.GetQueueFamilyProperties()[graphics_family.GetValue()].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0);
+        REQUIRE((physical_device.GetQueueFamilyProperties()[graphics_family.GetValue()]->queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0);
     }
     SECTION("not_queue_flags excludes a family that has the excluded bit")
     {
@@ -2726,7 +2726,7 @@ TEST_CASE("Forge queue family lookup by flags, and creation from an empty physic
         {
             SKIP("This device has no compute family separate from its graphics one.");
         }
-        REQUIRE((physical_device.GetQueueFamilyProperties()[async_compute_family.GetValue()].queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0);
+        REQUIRE((physical_device.GetQueueFamilyProperties()[async_compute_family.GetValue()]->queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0);
     }
     SECTION("Asking for and excluding the same bit is unmet by any family")
     {
@@ -2819,27 +2819,27 @@ TEST_CASE("Forge bindless descriptor bindings", "[forge]")
         // Only descriptor 1 of the array is written. Descriptor 0 is left alone, which is what
         // PartiallyBound allows and what the shader stays away from.
         Opal::DynamicArray<Forge::DescriptorSetUpdateBinding> updates;
-        updates.PushBack(Forge::DescriptorSetUpdateBinding{
+        REQUIRE(updates.PushBack(Forge::DescriptorSetUpdateBinding{
             .descriptor_type = Forge::DescriptorType::StorageBuffer,
             .binding = 0,
             .array_element = 1,
-            .resource_info = Forge::DescriptorSetUpdateBinding::BufferInfo{.buffer = output}});
+            .resource_info = Forge::DescriptorSetUpdateBinding::BufferInfo{.buffer = output}}) == Opal::ErrorCode::Success);
         REQUIRE(descriptor_set.Update(updates) == ErrorCode::Success);
 
         const Forge::Shader shader = ForgeTest::Unwrap(
             Forge::Shader::FromSourceInMemory(device, k_bindless_source, {.entry_point = "main_bindless", .cache = GetShaderCache()}));
         Forge::ComputePipelineDesc pipeline_desc;
         pipeline_desc.shader = shader;
-        pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+        REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(device, pipeline_desc));
 
         DispatchWithSet(device, queue, pipeline, descriptor_set, k_element_count / k_group_size);
 
-        Opal::DynamicArray<u32> values(k_element_count);
+        Opal::DynamicArray<u32> values = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
         REQUIRE(output.Read({reinterpret_cast<u8*>(values.GetData()), values.GetSize() * sizeof(u32)}) == ErrorCode::Success);
         for (i32 i = 0; i < k_element_count; ++i)
         {
-            REQUIRE(values[i] == static_cast<u32>(i) + 2000);
+            REQUIRE((*values[i]) == static_cast<u32>(i) + 2000);
         }
     }
     SECTION("A variable count above the binding's descriptor count is refused")
@@ -2979,12 +2979,12 @@ TEST_CASE("Forge bindless texture array", "[forge]")
             device, k_bindless_texture_source, {.entry_point = "main_bindless_textures", .cache = GetShaderCache()}));
         Forge::ComputePipelineDesc pipeline_desc;
         pipeline_desc.shader = shader;
-        pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+        REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(device, pipeline_desc));
 
         DispatchWithSet(device, queue, pipeline, descriptor_set, k_element_count / k_group_size);
 
-        Opal::DynamicArray<u32> values(k_element_count);
+        Opal::DynamicArray<u32> values = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
         REQUIRE(output.Read({reinterpret_cast<u8*>(values.GetData()), values.GetSize() * sizeof(u32)}) == ErrorCode::Success);
         for (i32 i = 0; i < k_element_count; ++i)
         {
@@ -2992,7 +2992,7 @@ TEST_CASE("Forge bindless texture array", "[forge]")
             // index, or an update that landed on the wrong element, comes back uniform instead.
             const u32 expected = (i % 2) == 0 ? k_red_at_one : k_red_at_two;
             INFO("invocation " << i);
-            REQUIRE(values[i] == expected);
+            REQUIRE((*values[i]) == expected);
         }
     }
     SECTION("The array Update overload writes a texture the same way the convenience one does")
@@ -3012,39 +3012,39 @@ TEST_CASE("Forge bindless texture array", "[forge]")
         const Forge::Sampler sampler = ForgeTest::Unwrap(Forge::Sampler::Create(device, {.max_anisotropy = 1.0f}));
 
         Opal::DynamicArray<Forge::DescriptorSetUpdateBinding> updates;
-        updates.PushBack(Forge::DescriptorSetUpdateBinding{.descriptor_type = Forge::DescriptorType::StorageBuffer,
+        REQUIRE(updates.PushBack(Forge::DescriptorSetUpdateBinding{.descriptor_type = Forge::DescriptorType::StorageBuffer,
                                                             .binding = 0,
-                                                            .resource_info = Forge::DescriptorSetUpdateBinding::BufferInfo{.buffer = output}});
-        updates.PushBack(Forge::DescriptorSetUpdateBinding{
+                                                            .resource_info = Forge::DescriptorSetUpdateBinding::BufferInfo{.buffer = output}}) == Opal::ErrorCode::Success);
+        REQUIRE(updates.PushBack(Forge::DescriptorSetUpdateBinding{
             .descriptor_type = Forge::DescriptorType::CombinedImageSampler,
             .binding = 1,
             .array_element = 1,
             .resource_info = Forge::DescriptorSetUpdateBinding::TextureInfo{
-                .sampler = sampler, .texture = texture_one, .texture_layout = Forge::ImageLayout::ShaderReadOnly}});
-        updates.PushBack(Forge::DescriptorSetUpdateBinding{
+                .sampler = sampler, .texture = texture_one, .texture_layout = Forge::ImageLayout::ShaderReadOnly}}) == Opal::ErrorCode::Success);
+        REQUIRE(updates.PushBack(Forge::DescriptorSetUpdateBinding{
             .descriptor_type = Forge::DescriptorType::CombinedImageSampler,
             .binding = 1,
             .array_element = 2,
             .resource_info = Forge::DescriptorSetUpdateBinding::TextureInfo{
-                .sampler = sampler, .texture = texture_two, .texture_layout = Forge::ImageLayout::ShaderReadOnly}});
+                .sampler = sampler, .texture = texture_two, .texture_layout = Forge::ImageLayout::ShaderReadOnly}}) == Opal::ErrorCode::Success);
         REQUIRE(descriptor_set.Update(updates) == ErrorCode::Success);
 
         const Forge::Shader shader = ForgeTest::Unwrap(Forge::Shader::FromSourceInMemory(
             device, k_bindless_texture_source, {.entry_point = "main_bindless_textures", .cache = GetShaderCache()}));
         Forge::ComputePipelineDesc pipeline_desc;
         pipeline_desc.shader = shader;
-        pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+        REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(device, pipeline_desc));
 
         DispatchWithSet(device, queue, pipeline, descriptor_set, k_element_count / k_group_size);
 
-        Opal::DynamicArray<u32> values(k_element_count);
+        Opal::DynamicArray<u32> values = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
         REQUIRE(output.Read({reinterpret_cast<u8*>(values.GetData()), values.GetSize() * sizeof(u32)}) == ErrorCode::Success);
         for (i32 i = 0; i < k_element_count; ++i)
         {
             const u32 expected = (i % 2) == 0 ? k_red_at_one : k_red_at_two;
             INFO("invocation " << i);
-            REQUIRE(values[i] == expected);
+            REQUIRE((*values[i]) == expected);
         }
     }
     SECTION("An array element past the end of the binding is refused")
@@ -3148,18 +3148,18 @@ TEST_CASE("Forge bindless constant buffer array", "[forge]")
         device, k_bindless_constant_source, {.entry_point = "main_bindless_constants", .cache = GetShaderCache()}));
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(device, pipeline_desc));
 
     DispatchWithSet(device, queue, pipeline, descriptor_set, k_element_count / k_group_size);
 
-    Opal::DynamicArray<u32> values(k_element_count);
+    Opal::DynamicArray<u32> values = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
     REQUIRE(output.Read({reinterpret_cast<u8*>(values.GetData()), values.GetSize() * sizeof(u32)}) == ErrorCode::Success);
     for (i32 i = 0; i < k_element_count; ++i)
     {
         const u32 expected = (i % 2) == 0 ? k_value_at_zero : k_value_at_one;
         INFO("invocation " << i);
-        REQUIRE(values[i] == expected);
+        REQUIRE((*values[i]) == expected);
     }
 
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -3174,7 +3174,7 @@ TEST_CASE("Forge barrier vocabulary", "[forge]")
     ForgeFixture fixture;
     constexpr i32 k_size = 256;
     const Opal::DynamicArray<u8> written = MakeBytes(k_size, 77);
-    const Opal::DynamicArray<u8> zeros(k_size);
+    const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(k_size).GetValue();
 
     constexpr Forge::BufferUsageBits k_both_ways = Forge::BufferUsageBits::TransferSource | Forge::BufferUsageBits::TransferDestination;
     const Forge::Buffer source = ForgeTest::Unwrap(
@@ -3199,7 +3199,7 @@ TEST_CASE("Forge barrier vocabulary", "[forge]")
                                        .buffer = destination};
                                    REQUIRE(command_buffer.CmdBufferBarrier(barrier) == ErrorCode::Success);
                                }) == ErrorCode::Success);
-        Opal::DynamicArray<u8> read_back(k_size);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size).GetValue();
         REQUIRE(destination.Read(read_back) == ErrorCode::Success);
         REQUIRE(CountMismatches(written, read_back) == 0);
     }
@@ -3210,8 +3210,8 @@ TEST_CASE("Forge barrier vocabulary", "[forge]")
         Opal::DynamicArray<Forge::BufferBarrier> barriers;
         for (i32 i = 0; i < k_barrier_count; ++i)
         {
-            barriers.PushBack(Forge::BufferBarrier::WriteThenRead(destination, Forge::PipelineStageBits::Copy,
-                                                                  Forge::PipelineStageBits::ComputeShader));
+            REQUIRE(barriers.PushBack(Forge::BufferBarrier::WriteThenRead(destination, Forge::PipelineStageBits::Copy,
+                                                                  Forge::PipelineStageBits::ComputeShader)) == Opal::ErrorCode::Success);
         }
         REQUIRE(Forge::ImmediateSubmit(fixture.device, fixture.GetQueue(),
                                [&](Forge::CommandBuffer& command_buffer)
@@ -3219,7 +3219,7 @@ TEST_CASE("Forge barrier vocabulary", "[forge]")
                                    REQUIRE(command_buffer.CmdCopyBuffer(source, destination) == ErrorCode::Success);
                                    REQUIRE(command_buffer.CmdBufferBarriers(barriers) == ErrorCode::Success);
                                }) == ErrorCode::Success);
-        Opal::DynamicArray<u8> read_back(k_size);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size).GetValue();
         REQUIRE(destination.Read(read_back) == ErrorCode::Success);
         REQUIRE(CountMismatches(written, read_back) == 0);
     }
@@ -3375,7 +3375,7 @@ TEST_CASE("Forge barriers over a range their resource does not have", "[forge]")
         bad_barrier.subresource_range.first_mip_level = k_mip_count;
         bad_barrier.subresource_range.mip_level_count = 1;
         const Forge::TextureBarrier batch[] = {Forge::TextureBarrier::ToTransferDestination(good, Forge::ImageLayout::Undefined),
-                                               bad_barrier.Clone()};
+                                               bad_barrier.Clone().GetValue()};
         REQUIRE(command_buffer.CmdTextureBarriers({batch, 2}) == ErrorCode::OutOfBounds);
         REQUIRE(ForgeTest::Unwrap(good.GetCurrentLayout()) == Forge::ImageLayout::Undefined);
         REQUIRE(ForgeTest::Unwrap(bad.GetCurrentLayout()) == Forge::ImageLayout::Undefined);
@@ -3433,7 +3433,7 @@ TEST_CASE("Forge debug labels", "[forge]")
                                            REQUIRE(command_buffer.CmdCopyBuffer(source, destination) == ErrorCode::Success);
                                            REQUIRE(command_buffer.CmdEndDebugLabel() == ErrorCode::Success);
                                        }) == ErrorCode::Success);
-        Opal::DynamicArray<u8> read_back(k_size);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size).GetValue();
         REQUIRE(destination.Read(read_back) == ErrorCode::Success);
         REQUIRE(CountMismatches(written, read_back) == 0);
     }
@@ -3448,7 +3448,7 @@ TEST_CASE("Forge debug labels", "[forge]")
                                    REQUIRE(command_buffer.CmdEndDebugLabel() == ErrorCode::Success);
                                    REQUIRE(command_buffer.CmdEndDebugLabel() == ErrorCode::Success);
                                }) == ErrorCode::Success);
-        Opal::DynamicArray<u8> read_back(k_size);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size).GetValue();
         REQUIRE(destination.Read(read_back) == ErrorCode::Success);
         REQUIRE(CountMismatches(written, read_back) == 0);
     }
@@ -3460,7 +3460,7 @@ TEST_CASE("Forge debug labels", "[forge]")
                                    const Forge::ScopedDebugLabel scope(command_buffer, "copy pass", {1.0f, 0.5f, 0.0f, 1.0f});
                                    REQUIRE(command_buffer.CmdCopyBuffer(source, destination) == ErrorCode::Success);
                                }) == ErrorCode::Success);
-        Opal::DynamicArray<u8> read_back(k_size);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size).GetValue();
         REQUIRE(destination.Read(read_back) == ErrorCode::Success);
         REQUIRE(CountMismatches(written, read_back) == 0);
     }
@@ -3483,7 +3483,7 @@ TEST_CASE("Forge debug labels", "[forge]")
                                            }
                                            REQUIRE(command_buffer.CmdEndDebugLabel() == ErrorCode::Success);
                                        }) == ErrorCode::Success);
-        Opal::DynamicArray<u8> read_back(k_size);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size).GetValue();
         REQUIRE(destination.Read(read_back) == ErrorCode::Success);
         REQUIRE(CountMismatches(written, read_back) == 0);
     }
@@ -3531,7 +3531,7 @@ TEST_CASE("Forge GPU event macros", "[forge]")
                                            RNDR_GPU_EVENT_SCOPED(command_buffer, "copy pass");
                                            REQUIRE(command_buffer.CmdCopyBuffer(source, destination) == ErrorCode::Success);
                                        }) == ErrorCode::Success);
-        Opal::DynamicArray<u8> read_back(k_size);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size).GetValue();
         REQUIRE(destination.Read(read_back) == ErrorCode::Success);
         REQUIRE(CountMismatches(written, read_back) == 0);
     }
@@ -3549,7 +3549,7 @@ TEST_CASE("Forge GPU event macros", "[forge]")
                                            REQUIRE(command_buffer.CmdCopyBuffer(source, destination) == ErrorCode::Success);
                                            RNDR_GPU_EVENT_END(command_buffer);
                                        }) == ErrorCode::Success);
-        Opal::DynamicArray<u8> read_back(k_size);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size).GetValue();
         REQUIRE(destination.Read(read_back) == ErrorCode::Success);
         REQUIRE(CountMismatches(written, read_back) == 0);
     }
@@ -3627,8 +3627,8 @@ TEST_CASE("Forge timestamp queries", "[forge]")
 
         Opal::InPlaceArray<u64, 2> ticks;
         REQUIRE(pool.GetResults({ticks.GetData(), 2}) == ErrorCode::Success);
-        INFO("ticks " << ticks[0] << " -> " << ticks[1] << ", period " << pool.GetTimestampPeriod() << " ns");
-        REQUIRE(ticks[1] >= ticks[0]);
+        INFO("ticks " << *ticks[0] << " -> " << *ticks[1] << ", period " << pool.GetTimestampPeriod() << " ns");
+        REQUIRE(*ticks[1] >= *ticks[0]);
 
         // ImmediateSubmit has already waited, so the result is there without blocking.
         f64 elapsed_ms = -1.0;
@@ -3802,16 +3802,16 @@ TEST_CASE("Forge single resource descriptor updates", "[forge]")
                                                                        {.entry_point = "main_descriptor", .cache = GetShaderCache()}));
         Forge::ComputePipelineDesc pipeline_desc;
         pipeline_desc.shader = shader;
-        pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+        REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
         DispatchWithSet(fixture.device, fixture.GetQueue(), pipeline, set, k_element_count / k_group_size);
 
-        Opal::DynamicArray<u32> values(k_element_count);
+        Opal::DynamicArray<u32> values = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
         REQUIRE(output.Read({reinterpret_cast<u8*>(values.GetData()), values.GetSize() * sizeof(u32)}) == ErrorCode::Success);
         for (i32 i = 0; i < k_element_count; ++i)
         {
-            REQUIRE(values[i] == static_cast<u32>(i) + 7);
+            REQUIRE(*values[i] == static_cast<u32>(i) + 7);
         }
     }
     SECTION("A range past the end of the buffer is refused")
@@ -3858,10 +3858,10 @@ TEST_CASE("Forge rendering without a depth attachment", "[forge]")
         // what was cleared rather than how the driver rounds.
         for (i32 i = 0; i < pixels.GetSize(); i += 4)
         {
-            REQUIRE(static_cast<i32>(pixels[i]) == 255);
-            REQUIRE(static_cast<i32>(pixels[i + 1]) == 0);
-            REQUIRE(static_cast<i32>(pixels[i + 2]) == 255);
-            REQUIRE(static_cast<i32>(pixels[i + 3]) == 255);
+            REQUIRE(static_cast<i32>(*pixels[i]) == 255);
+            REQUIRE(static_cast<i32>(*pixels[i + 1]) == 0);
+            REQUIRE(static_cast<i32>(*pixels[i + 2]) == 255);
+            REQUIRE(static_cast<i32>(*pixels[i + 3]) == 255);
         }
     }
     SECTION("A depth attachment that names no texture is refused")
@@ -3874,7 +3874,7 @@ TEST_CASE("Forge rendering without a depth attachment", "[forge]")
         REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToColorAttachment(color)) == ErrorCode::Success);
         const Forge::RenderingDesc rendering_desc{
             .render_area_extent = {k_side, k_side},
-            .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color}},
+            .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color}}).GetValue(),
             .depth_attachment = Forge::RenderingAttachmentDesc{}};
         REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::InvalidArgument);
         REQUIRE(command_buffer.End() == ErrorCode::Success);
@@ -3895,7 +3895,7 @@ TEST_CASE("Forge rendering without a depth attachment", "[forge]")
         REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToDepthStencilAttachment(depth)) == ErrorCode::Success);
         const Forge::RenderingDesc rendering_desc{
             .render_area_extent = {k_side, k_side},
-            .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color}},
+            .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color}}).GetValue(),
             .depth_attachment = Forge::RenderingAttachmentDesc{.texture = depth,
                                                                .clear_value = Vector4f{0.0f, 0.0f, 0.0f, 1.0f}}};
         REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::InvalidArgument);
@@ -3904,7 +3904,7 @@ TEST_CASE("Forge rendering without a depth attachment", "[forge]")
         // read the wrong member of it.
         const Forge::RenderingDesc load_desc{
             .render_area_extent = {k_side, k_side},
-            .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color}},
+            .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color}}).GetValue(),
             .depth_attachment = Forge::RenderingAttachmentDesc{.texture = depth,
                                                                .load_operation = Forge::AttachmentLoadOperation::Load}};
         REQUIRE(command_buffer.CmdBeginRendering(load_desc) == ErrorCode::Success);
@@ -3918,8 +3918,8 @@ TEST_CASE("Forge rendering without a depth attachment", "[forge]")
         REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToColorAttachment(color)) == ErrorCode::Success);
         const Forge::RenderingDesc rendering_desc{
             .render_area_extent = {k_side, k_side},
-            .color_attachments = {Forge::RenderingAttachmentDesc{
-                .texture = color, .clear_value = Forge::DepthStencilClearValue{.depth = 1.0f, .stencil = 0}}}};
+            .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{
+                .texture = color, .clear_value = Forge::DepthStencilClearValue{.depth = 1.0f, .stencil = 0}}}).GetValue()};
         REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::InvalidArgument);
         REQUIRE(command_buffer.End() == ErrorCode::Success);
     }
@@ -3932,7 +3932,7 @@ TEST_CASE("Forge rendering without a depth attachment", "[forge]")
         Forge::CommandBuffer command_buffer = ForgeTest::Unwrap(Forge::CommandBuffer::Create(fixture.device, fixture.GetQueue()));
         REQUIRE(command_buffer.Begin() == ErrorCode::Success);
         const Forge::RenderingDesc rendering_desc{.render_area_extent = {k_side, k_side},
-                                                  .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color}}};
+                                                  .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color}}).GetValue()};
         REQUIRE(ForgeTest::Unwrap(color.GetCurrentLayout()) == Forge::ImageLayout::Undefined);
         REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::InvalidArgument);
         REQUIRE(command_buffer.End() == ErrorCode::Success);
@@ -3945,7 +3945,7 @@ TEST_CASE("Forge rendering without a depth attachment", "[forge]")
         REQUIRE(command_buffer.Begin() == ErrorCode::Success);
         REQUIRE(command_buffer.CmdTransition(color, Forge::ImageLayout::TransferSource) == ErrorCode::Success);
         const Forge::RenderingDesc rendering_desc{.render_area_extent = {k_side, k_side},
-                                                  .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color}}};
+                                                  .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color}}).GetValue()};
         REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::InvalidArgument);
         REQUIRE(command_buffer.End() == ErrorCode::Success);
     }
@@ -3968,11 +3968,11 @@ TEST_CASE("Forge rendering without a depth attachment", "[forge]")
                                                              .texture = color}) == ErrorCode::Success);
                                    const Forge::RenderingDesc rendering_desc{
                                        .render_area_extent = {k_side, k_side},
-                                       .color_attachments = {Forge::RenderingAttachmentDesc{
+                                       .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{
                                            .texture = color,
                                            .load_operation = Forge::AttachmentLoadOperation::Clear,
                                            .store_operation = Forge::AttachmentStoreOperation::Store,
-                                           .clear_value = Vector4f{0.0f, 1.0f, 0.0f, 1.0f}}}};
+                                           .clear_value = Vector4f{0.0f, 1.0f, 0.0f, 1.0f}}}).GetValue()};
                                    REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::Success);
                                    REQUIRE(command_buffer.CmdEndRendering() == ErrorCode::Success);
                                }) == ErrorCode::Success);
@@ -3980,8 +3980,8 @@ TEST_CASE("Forge rendering without a depth attachment", "[forge]")
         const Opal::DynamicArray<u8> pixels = ReadColorPixels(fixture, color, k_side);
         for (i32 i = 0; i < pixels.GetSize(); i += 4)
         {
-            REQUIRE(static_cast<i32>(pixels[i]) == 0);
-            REQUIRE(static_cast<i32>(pixels[i + 1]) == 255);
+            REQUIRE(static_cast<i32>(*pixels[i]) == 0);
+            REQUIRE(static_cast<i32>(*pixels[i + 1]) == 255);
         }
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -4046,7 +4046,7 @@ TEST_CASE("Forge color write mask", "[forge]")
         Forge::Texture color = MakeColorTarget(fixture.device, k_side, k_format);
 
         Forge::GraphicsPipelineDesc pipeline_desc = MakeFullscreenPipelineDesc(vertex_shader, fragment_shader, k_format);
-        pipeline_desc.color_blend_attachments[0].color_write_mask = mask;
+        pipeline_desc.color_blend_attachments[0]->color_write_mask = mask;
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
         const Opal::DynamicArray<u8> pixels = RenderRaster(fixture, color, k_side,
@@ -4057,37 +4057,37 @@ TEST_CASE("Forge color write mask", "[forge]")
                                                                        ErrorCode::Success);
                                                                REQUIRE(command_buffer.CmdDraw(3) == ErrorCode::Success);
                                                            });
-        return Opal::DynamicArray<u8>{pixels[0], pixels[1], pixels[2], pixels[3]};
+        return Opal::DynamicArray<u8>::Create({*pixels[0], *pixels[1], *pixels[2], *pixels[3]}).GetValue();
     };
 
     SECTION("Every channel is written when nothing is masked out")
     {
         const Opal::DynamicArray<u8> texel = draw_through_mask(Forge::ColorWriteMaskBits::All);
-        INFO("rgba " << static_cast<i32>(texel[0]) << " " << static_cast<i32>(texel[1]) << " "
-                     << static_cast<i32>(texel[2]) << " " << static_cast<i32>(texel[3]));
-        REQUIRE(static_cast<i32>(texel[0]) == 0);
-        REQUIRE(static_cast<i32>(texel[1]) == 255);
-        REQUIRE(static_cast<i32>(texel[2]) == 0);
-        REQUIRE(static_cast<i32>(texel[3]) == 0);
+        INFO("rgba " << static_cast<i32>(*texel[0]) << " " << static_cast<i32>(*texel[1]) << " "
+                     << static_cast<i32>(*texel[2]) << " " << static_cast<i32>(*texel[3]));
+        REQUIRE(static_cast<i32>(*texel[0]) == 0);
+        REQUIRE(static_cast<i32>(*texel[1]) == 255);
+        REQUIRE(static_cast<i32>(*texel[2]) == 0);
+        REQUIRE(static_cast<i32>(*texel[3]) == 0);
     }
     SECTION("A masked out channel keeps what the clear left")
     {
         // Green only: the two channels the clear set stay red and opaque, and green is the one the draw moved.
         const Opal::DynamicArray<u8> texel = draw_through_mask(Forge::ColorWriteMaskBits::Green);
-        INFO("rgba " << static_cast<i32>(texel[0]) << " " << static_cast<i32>(texel[1]) << " "
-                     << static_cast<i32>(texel[2]) << " " << static_cast<i32>(texel[3]));
-        REQUIRE(static_cast<i32>(texel[0]) == 255);
-        REQUIRE(static_cast<i32>(texel[1]) == 255);
-        REQUIRE(static_cast<i32>(texel[2]) == 0);
-        REQUIRE(static_cast<i32>(texel[3]) == 255);
+        INFO("rgba " << static_cast<i32>(*texel[0]) << " " << static_cast<i32>(*texel[1]) << " "
+                     << static_cast<i32>(*texel[2]) << " " << static_cast<i32>(*texel[3]));
+        REQUIRE(static_cast<i32>(*texel[0]) == 255);
+        REQUIRE(static_cast<i32>(*texel[1]) == 255);
+        REQUIRE(static_cast<i32>(*texel[2]) == 0);
+        REQUIRE(static_cast<i32>(*texel[3]) == 255);
     }
     SECTION("Masking every channel out leaves the attachment as it was cleared")
     {
         const Opal::DynamicArray<u8> texel = draw_through_mask(Forge::ColorWriteMaskBits::None);
-        REQUIRE(static_cast<i32>(texel[0]) == 255);
-        REQUIRE(static_cast<i32>(texel[1]) == 0);
-        REQUIRE(static_cast<i32>(texel[2]) == 0);
-        REQUIRE(static_cast<i32>(texel[3]) == 255);
+        REQUIRE(static_cast<i32>(*texel[0]) == 255);
+        REQUIRE(static_cast<i32>(*texel[1]) == 0);
+        REQUIRE(static_cast<i32>(*texel[2]) == 0);
+        REQUIRE(static_cast<i32>(*texel[3]) == 255);
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
 }
@@ -4213,12 +4213,12 @@ constexpr u32 k_instance_values[] = {1, 2, 3};
 Opal::DynamicArray<u8> ToIndexBytes(const u32* indices, i32 count, IndexSize index_size)
 {
     const i32 stride = index_size == IndexSize::uint8 ? 1 : (index_size == IndexSize::uint16 ? 2 : 4);
-    Opal::DynamicArray<u8> bytes(count * stride);
+    Opal::DynamicArray<u8> bytes = Opal::DynamicArray<u8>::Create(count * stride).GetValue();
     for (i32 i = 0; i < count; ++i)
     {
         for (i32 byte = 0; byte < stride; ++byte)
         {
-            bytes[i * stride + byte] = static_cast<u8>((indices[i] >> (byte * 8)) & 0xFF);
+            *bytes[i * stride + byte] = static_cast<u8>((indices[i] >> (byte * 8)) & 0xFF);
         }
     }
     return bytes;
@@ -4258,8 +4258,8 @@ struct HalvesFixture
         REQUIRE(pipeline_desc.vertex_input.AddAttribute(0, 0, PixelFormat::R32G32_SFLOAT, 0) == ErrorCode::Success);
         pipeline_desc.vertex_input.AddBinding(1, sizeof(u32), DataRepetition::PerInstance);
         REQUIRE(pipeline_desc.vertex_input.AddAttribute(1, 1, PixelFormat::R32_UINT, 0) == ErrorCode::Success);
-        pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-        pipeline_desc.color_attachment_formats.PushBack(k_format);
+        REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+        REQUIRE(pipeline_desc.color_attachment_formats.PushBack(k_format) == Opal::ErrorCode::Success);
         pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(forge.device, pipeline_desc));
 
         corners = ForgeTest::Unwrap(Forge::Buffer::Create(
@@ -4298,11 +4298,11 @@ struct HalvesFixture
                                            ErrorCode::Success);
                                    const Forge::RenderingDesc rendering_desc{
                                        .render_area_extent = {k_side, k_side},
-                                       .color_attachments = {Forge::RenderingAttachmentDesc{
+                                       .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{
                                            .texture = color,
                                            .load_operation = Forge::AttachmentLoadOperation::Clear,
                                            .store_operation = Forge::AttachmentStoreOperation::Store,
-                                           .clear_value = Vector4f{0.0f, 0.0f, 0.0f, 1.0f}}}};
+                                           .clear_value = Vector4f{0.0f, 0.0f, 0.0f, 1.0f}}}).GetValue()};
                                    REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::Success);
                                    REQUIRE(command_buffer.CmdSetViewport(Vector2f::Zero(), {k_side, k_side}) == ErrorCode::Success);
                                    REQUIRE(command_buffer.CmdSetScissor(Vector2i::Zero(), {k_side, k_side}) == ErrorCode::Success);
@@ -4326,7 +4326,7 @@ struct HalvesFixture
 Texel GetTexel(const Opal::DynamicArray<u8>& pixels, i32 x, i32 y)
 {
     const i32 base = (y * HalvesFixture::k_side + x) * 4;
-    return {pixels[base], pixels[base + 1], pixels[base + 2], pixels[base + 3]};
+    return {*pixels[base], *pixels[base + 1], *pixels[base + 2], *pixels[base + 3]};
 }
 
 /**
@@ -4417,10 +4417,10 @@ Forge::Texture MakeTwoTargetAttachment(const Forge::Device& device)
 /** The first texel of an attachment, which the fullscreen triangle wrote the same as every other one. */
 Texel ReadFirstTexel(ForgeFixture& fixture, Forge::Texture& texture)
 {
-    Opal::DynamicArray<u8> pixels(k_two_target_side * k_two_target_side * 4);
+    Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(k_two_target_side * k_two_target_side * 4).GetValue();
     REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), texture, pixels, 0, Forge::ImageLayout::TransferSource) ==
             ErrorCode::Success);
-    return Texel{static_cast<i32>(pixels[0]), static_cast<i32>(pixels[1]), static_cast<i32>(pixels[2]), static_cast<i32>(pixels[3])};
+    return Texel{static_cast<i32>(*pixels[0]), static_cast<i32>(*pixels[1]), static_cast<i32>(*pixels[2]), static_cast<i32>(*pixels[3])};
 }
 
 /** Clears both attachments and draws the triangle that writes both of them. */
@@ -4435,14 +4435,14 @@ void DrawTwoTargets(ForgeFixture& fixture, const Forge::Pipeline& pipeline, cons
                     REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToColorAttachment(second)) == ErrorCode::Success);
                     const Forge::RenderingDesc rendering_desc{
                         .render_area_extent = {k_two_target_side, k_two_target_side},
-                        .color_attachments = {Forge::RenderingAttachmentDesc{.texture = first,
+                        .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = first,
                                                                              .load_operation = Forge::AttachmentLoadOperation::Clear,
                                                                              .store_operation = Forge::AttachmentStoreOperation::Store,
                                                                              .clear_value = Vector4f{1.0f, 0.0f, 0.0f, 1.0f}},
                                               Forge::RenderingAttachmentDesc{.texture = second,
                                                                              .load_operation = Forge::AttachmentLoadOperation::Clear,
                                                                              .store_operation = Forge::AttachmentStoreOperation::Store,
-                                                                             .clear_value = Vector4f{1.0f, 0.0f, 0.0f, 1.0f}}}};
+                                                                             .clear_value = Vector4f{1.0f, 0.0f, 0.0f, 1.0f}}}).GetValue()};
                     REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::Success);
                     REQUIRE(command_buffer.CmdSetViewport(Vector2f::Zero(), {k_two_target_side, k_two_target_side}) ==
                             ErrorCode::Success);
@@ -4483,16 +4483,16 @@ TEST_CASE("Forge several colour attachments", "[forge]")
         pipeline_desc.rasterizer.cull_mode = Face::None;
         pipeline_desc.vertex_input.AddBinding(0, 2 * sizeof(f32), DataRepetition::PerVertex);
         REQUIRE(pipeline_desc.vertex_input.AddAttribute(0, 0, PixelFormat::R32G32_SFLOAT, 0) == ErrorCode::Success);
-        pipeline_desc.color_attachment_formats.PushBack(k_two_target_format);
-        pipeline_desc.color_attachment_formats.PushBack(k_two_target_format);
+        REQUIRE(pipeline_desc.color_attachment_formats.PushBack(k_two_target_format) == Opal::ErrorCode::Success);
+        REQUIRE(pipeline_desc.color_attachment_formats.PushBack(k_two_target_format) == Opal::ErrorCode::Success);
         return pipeline_desc;
     };
 
     SECTION("A draw writes every attachment the pipeline names")
     {
         Forge::GraphicsPipelineDesc pipeline_desc = make_pipeline_desc();
-        pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-        pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
+        REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+        REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
         Forge::Texture first = MakeTwoTargetAttachment(fixture.device);
@@ -4508,7 +4508,7 @@ TEST_CASE("Forge several colour attachments", "[forge]")
         // Vulkan wants one blend state per colour attachment and reads the array by the format count, so a
         // desc that names two formats and one blend state is read off the end of what the caller wrote.
         Forge::GraphicsPipelineDesc pipeline_desc = make_pipeline_desc();
-        pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
+        REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
         REQUIRE(Forge::Pipeline::Create(fixture.device, pipeline_desc).GetErrorOr(ErrorCode::Success) == ErrorCode::InvalidArgument);
     }
     SECTION("Blend state that differs between attachments needs the device feature")
@@ -4516,8 +4516,8 @@ TEST_CASE("Forge several colour attachments", "[forge]")
         // This fixture asked for no features, so independent_blend is off and every attachment has to carry
         // the same blend state. Two masks that differ is the mistake, and the device cannot honour it.
         Forge::GraphicsPipelineDesc pipeline_desc = make_pipeline_desc();
-        pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{.color_write_mask = Forge::ColorWriteMaskBits::All});
-        pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{.color_write_mask = Forge::ColorWriteMaskBits::Red});
+        REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{.color_write_mask = Forge::ColorWriteMaskBits::All}) == Opal::ErrorCode::Success);
+        REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{.color_write_mask = Forge::ColorWriteMaskBits::Red}) == Opal::ErrorCode::Success);
         REQUIRE(Forge::Pipeline::Create(fixture.device, pipeline_desc).GetErrorOr(ErrorCode::Success) == ErrorCode::InvalidArgument);
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -4548,9 +4548,9 @@ TEST_CASE("Forge blend state per colour attachment", "[forge]")
     // The first attachment takes everything the shader wrote; the second takes the red channel only, which
     // the shader writes as zero over a clear that set it to one.
     Forge::GraphicsPipelineDesc pipeline_desc = MakeFullscreenPipelineDesc(vertex_shader, fragment_shader, k_two_target_format);
-    pipeline_desc.color_blend_attachments[0].color_write_mask = Forge::ColorWriteMaskBits::All;
-    pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{.color_write_mask = Forge::ColorWriteMaskBits::Red});
-    pipeline_desc.color_attachment_formats.PushBack(k_two_target_format);
+    pipeline_desc.color_blend_attachments[0]->color_write_mask = Forge::ColorWriteMaskBits::All;
+    REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{.color_write_mask = Forge::ColorWriteMaskBits::Red}) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.color_attachment_formats.PushBack(k_two_target_format) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     Forge::Texture first = MakeTwoTargetAttachment(fixture.device);
@@ -4763,7 +4763,7 @@ TEST_CASE("Forge indirect draws", "[forge]")
             SKIP("This device cannot read more than one indirect command per call.");
         }
         constexpr u32 k_stride = 2 * sizeof(Forge::DrawIndirectCommand);
-        Opal::DynamicArray<u8> spaced(2 * k_stride);
+        Opal::DynamicArray<u8> spaced = Opal::DynamicArray<u8>::Create(2 * k_stride).GetValue();
         for (u8& byte : spaced)
         {
             byte = 0;
@@ -5050,8 +5050,8 @@ TEST_CASE("Forge indirect dispatch", "[forge]")
     }
     SECTION("An indirect dispatch of those counts matches a direct dispatch of the same ones")
     {
-        Opal::DynamicArray<u32> from_indirect(k_element_count);
-        Opal::DynamicArray<u32> from_direct(k_element_count);
+        Opal::DynamicArray<u32> from_indirect = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
+        Opal::DynamicArray<u32> from_direct = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
         REQUIRE(indirect_output.Read({reinterpret_cast<u8*>(from_indirect.GetData()), from_indirect.GetSize() * sizeof(u32)}) ==
                 ErrorCode::Success);
         REQUIRE(direct_output.Read({reinterpret_cast<u8*>(from_direct.GetData()), from_direct.GetSize() * sizeof(u32)}) ==
@@ -5061,8 +5061,8 @@ TEST_CASE("Forge indirect dispatch", "[forge]")
             INFO("element " << i);
             // Compared against the value the shader computes as well as against each other: two dispatches
             // that both did nothing would agree with one another and with nothing else.
-            REQUIRE(from_indirect[i] == static_cast<u32>(i) + 1000);
-            REQUIRE(from_direct[i] == from_indirect[i]);
+            REQUIRE(*from_indirect[i] == static_cast<u32>(i) + 1000);
+            REQUIRE(*from_direct[i] == *from_indirect[i]);
         }
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -5283,10 +5283,10 @@ TEST_CASE("Forge multisampled draw resolved to one sample", "[forge]")
                                 ErrorCode::Success);
                         const Forge::RenderingDesc rendering_desc{
                             .render_area_extent = {k_side, k_side},
-                            .color_attachments = {Forge::RenderingAttachmentDesc{.texture = multisampled,
+                            .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = multisampled,
                                                                                  .load_operation = Forge::AttachmentLoadOperation::Clear,
                                                                                  .store_operation = Forge::AttachmentStoreOperation::Store,
-                                                                                 .clear_value = Vector4f{0.0f, 0.0f, 0.0f, 1.0f}}}};
+                                                                                 .clear_value = Vector4f{0.0f, 0.0f, 0.0f, 1.0f}}}).GetValue()};
                         REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::Success);
                         REQUIRE(command_buffer.CmdSetViewport(Vector2f::Zero(), {k_side, k_side}) == ErrorCode::Success);
                         REQUIRE(command_buffer.CmdSetScissor(Vector2i::Zero(), {k_side, k_side}) == ErrorCode::Success);
@@ -5312,7 +5312,7 @@ TEST_CASE("Forge multisampled draw resolved to one sample", "[forge]")
             for (i32 x = 0; x < k_side; ++x)
             {
                 const i32 offset = (y * k_side + x) * 4;
-                const Texel texel{pixels[offset], pixels[offset + 1], pixels[offset + 2], pixels[offset + 3]};
+                const Texel texel{*pixels[offset], *pixels[offset + 1], *pixels[offset + 2], *pixels[offset + 3]};
                 INFO("texel (" << x << ", " << y << ") rgba " << texel.r << " " << texel.g << " " << texel.b << " " << texel.a);
                 REQUIRE(texel.r == 0);
                 REQUIRE(texel.b == 0);
@@ -5358,11 +5358,11 @@ TEST_CASE("Forge multisampled draw resolved to one sample", "[forge]")
                                     ErrorCode::Success);
                             const Forge::RenderingDesc rendering_desc{
                                 .render_area_extent = {k_side, k_side},
-                                .color_attachments = {Forge::RenderingAttachmentDesc{
+                                .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{
                                     .texture = multi,
                                     .load_operation = Forge::AttachmentLoadOperation::Clear,
                                     .store_operation = Forge::AttachmentStoreOperation::Store,
-                                    .clear_value = k_clear}}};
+                                    .clear_value = k_clear}}).GetValue()};
                             REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::Success);
                             REQUIRE(command_buffer.CmdEndRendering() == ErrorCode::Success);
                             REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToTransferSource(multi)) ==
@@ -5375,9 +5375,9 @@ TEST_CASE("Forge multisampled draw resolved to one sample", "[forge]")
 
             const Opal::DynamicArray<u8> pixels = ReadColorPixels(fixture, resolved_texture, k_side);
             // Every sample was cleared to the same value, so the average is exact but for rounding.
-            REQUIRE(Opal::Abs(static_cast<i32>(pixels[0]) - 51) <= 1);
-            REQUIRE(Opal::Abs(static_cast<i32>(pixels[1]) - 102) <= 1);
-            REQUIRE(Opal::Abs(static_cast<i32>(pixels[2]) - 153) <= 1);
+            REQUIRE(Opal::Abs(static_cast<i32>(*pixels[0]) - 51) <= 1);
+            REQUIRE(Opal::Abs(static_cast<i32>(*pixels[1]) - 102) <= 1);
+            REQUIRE(Opal::Abs(static_cast<i32>(*pixels[2]) - 153) <= 1);
         }
         if (!tried_one)
         {
@@ -5528,11 +5528,11 @@ TEST_CASE("Forge a resolve at the end of the pass", "[forge]")
                         REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToColorAttachment(resolved)) == ErrorCode::Success);
                         const Forge::RenderingDesc rendering_desc{
                             .render_area_extent = {k_side, k_side},
-                            .color_attachments = {Forge::RenderingAttachmentDesc{.texture = multisampled,
+                            .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = multisampled,
                                                                                  .load_operation = Forge::AttachmentLoadOperation::Clear,
                                                                                  .store_operation = Forge::AttachmentStoreOperation::DontCare,
                                                                                  .clear_value = Vector4f{0.0f, 0.0f, 0.0f, 1.0f},
-                                                                                 .resolve_texture = resolved}}};
+                                                                                 .resolve_texture = resolved}}).GetValue()};
                         REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::Success);
                         REQUIRE(command_buffer.CmdSetViewport(Vector2f::Zero(), {k_side, k_side}) == ErrorCode::Success);
                         REQUIRE(command_buffer.CmdSetScissor(Vector2i::Zero(), {k_side, k_side}) == ErrorCode::Success);
@@ -5550,7 +5550,7 @@ TEST_CASE("Forge a resolve at the end of the pass", "[forge]")
             for (i32 x = 0; x < k_side; ++x)
             {
                 const i32 offset = (y * k_side + x) * 4;
-                const Texel texel{pixels[offset], pixels[offset + 1], pixels[offset + 2], pixels[offset + 3]};
+                const Texel texel{*pixels[offset], *pixels[offset + 1], *pixels[offset + 2], *pixels[offset + 3]};
                 INFO("texel (" << x << ", " << y << ") rgba " << texel.r << " " << texel.g << " " << texel.b << " " << texel.a);
                 REQUIRE(texel.r == 0);
                 REQUIRE(texel.b == 0);
@@ -5617,8 +5617,8 @@ TEST_CASE("Forge a resolve at the end of the pass", "[forge]")
         auto begin_color = [&](const Forge::Texture& attachment, const Forge::Texture& target, Forge::ResolveMode mode)
         {
             Forge::RenderingDesc rendering_desc{.render_area_extent = {k_side, k_side}};
-            rendering_desc.color_attachments.PushBack(
-                Forge::RenderingAttachmentDesc{.texture = attachment, .resolve_texture = target, .resolve_mode = mode});
+            REQUIRE(rendering_desc.color_attachments.PushBack(
+                Forge::RenderingAttachmentDesc{.texture = attachment, .resolve_texture = target, .resolve_mode = mode}) == Opal::ErrorCode::Success);
             return command_buffer.CmdBeginRendering(rendering_desc);
         };
         REQUIRE(begin_color(multisampled, multisampled_target, Forge::ResolveMode::Average) == ErrorCode::InvalidArgument);
@@ -5760,14 +5760,14 @@ TEST_CASE("Forge input attachments", "[forge]")
 
         // Checked against the shader, which is also what shows reflection reads the binding as an input attachment.
         Forge::DescriptorSetLayoutDesc layout_desc = make_layout_desc(ShaderTypeBits::Fragment);
-        layout_desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(swap_shader));
+        REQUIRE(layout_desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(swap_shader)) == Opal::ErrorCode::Success);
         const Forge::DescriptorSetLayout layout = ForgeTest::Unwrap(Forge::DescriptorSetLayout::Create(fixture.device, layout_desc));
-        REQUIRE(layout.GetDesc().bindings[0].name == Opal::StringUtf8("previous"));
+        REQUIRE(layout.GetDesc().bindings[0]->name == Opal::StringUtf8("previous"));
 
         const Forge::Pipeline green_pipeline =
             ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, MakeFullscreenPipelineDesc(vertex_shader, green_shader, k_format)));
         Forge::GraphicsPipelineDesc swap_desc = MakeFullscreenPipelineDesc(vertex_shader, swap_shader, k_format);
-        swap_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+        REQUIRE(swap_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
         const Forge::Pipeline swap_pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, swap_desc));
 
         Forge::Texture color = ForgeTest::Unwrap(Forge::Texture::Create(
@@ -5789,10 +5789,10 @@ TEST_CASE("Forge input attachments", "[forge]")
                         REQUIRE(command_buffer.CmdTransition(color, Forge::ImageLayout::General) == ErrorCode::Success);
                         const Forge::RenderingDesc rendering_desc{
                             .render_area_extent = {k_side, k_side},
-                            .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color,
+                            .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color,
                                                                                  .load_operation = Forge::AttachmentLoadOperation::Clear,
                                                                                  .store_operation = Forge::AttachmentStoreOperation::Store,
-                                                                                 .clear_value = Vector4f{1.0f, 0.0f, 0.0f, 1.0f}}}};
+                                                                                 .clear_value = Vector4f{1.0f, 0.0f, 0.0f, 1.0f}}}).GetValue()};
                         REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::Success);
                         REQUIRE(command_buffer.CmdSetViewport(Vector2f::Zero(), {k_side, k_side}) == ErrorCode::Success);
                         REQUIRE(command_buffer.CmdSetScissor(Vector2i::Zero(), {k_side, k_side}) == ErrorCode::Success);
@@ -5817,7 +5817,7 @@ TEST_CASE("Forge input attachments", "[forge]")
         const Opal::DynamicArray<u8> pixels = ReadColorPixels(fixture, color, k_side, Forge::ImageLayout::General);
         for (i32 texel = 0; texel < k_side * k_side; ++texel)
         {
-            const Texel actual{pixels[texel * 4], pixels[texel * 4 + 1], pixels[texel * 4 + 2], pixels[texel * 4 + 3]};
+            const Texel actual{*pixels[texel * 4], *pixels[texel * 4 + 1], *pixels[texel * 4 + 2], *pixels[texel * 4 + 3]};
             INFO("texel " << texel << " rgba " << actual.r << " " << actual.g << " " << actual.b << " " << actual.a);
             REQUIRE((actual.r == 255 && actual.g == 0 && actual.b == 255 && actual.a == 255));
         }
@@ -5846,7 +5846,7 @@ TEST_CASE("Forge input attachments", "[forge]")
         const Forge::Shader swap_shader = ForgeTest::Unwrap(Forge::Shader::FromSourceInMemory(
             fixture.device, k_input_attachment_source, {.entry_point = "main_swap_fragment", .cache = GetShaderCache()}));
         Forge::DescriptorSetLayoutDesc mismatched;
-        mismatched.shaders.PushBack(Opal::Ref<const Forge::Shader>(swap_shader));
+        REQUIRE(mismatched.shaders.PushBack(Opal::Ref<const Forge::Shader>(swap_shader)) == Opal::ErrorCode::Success);
         REQUIRE(mismatched.AddBinding(0, Forge::DescriptorType::SampledImage, 1, ShaderTypeBits::Fragment) == ErrorCode::Success);
         REQUIRE(Forge::DescriptorSetLayout::Create(fixture.device, mismatched).GetErrorOr(ErrorCode::Success) == ErrorCode::InvalidArgument);
 
@@ -5885,8 +5885,8 @@ TEST_CASE("Forge a pipeline that fails to build leaves nothing behind", "[forge]
         const Forge::DescriptorSetLayout set_layout = ForgeTest::Unwrap(Forge::DescriptorSetLayout::Create(fixture.device, layout_desc));
 
         Forge::GraphicsPipelineDesc desc;
-        desc.descriptor_set_layouts.PushBack(set_layout);
-        desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Fragment, .offset = 0, .size = 4});
+        REQUIRE(desc.descriptor_set_layouts.PushBack(set_layout) == Opal::ErrorCode::Success);
+        REQUIRE(desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Fragment, .offset = 0, .size = 4}) == Opal::ErrorCode::Success);
         REQUIRE(Forge::Pipeline::Create(fixture.device, desc).GetErrorOr(ErrorCode::Success) == ErrorCode::InvalidArgument);
     }
     SECTION("A rejected compute pipeline releases the layout it had already created")
@@ -5897,9 +5897,9 @@ TEST_CASE("Forge a pipeline that fails to build leaves nothing behind", "[forge]
             fixture.device, k_compute_source, {.entry_point = "main_compute", .cache = GetShaderCache()}));
         Forge::ComputePipelineDesc desc;
         desc.shader = compute_shader;
-        desc.push_constant_ranges.PushBack(
-            {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(VkDeviceAddress)});
-        desc.specialization.PushBack(Forge::SpecializationConstant{.name = "NOT_DECLARED", .value = 1u});
+        REQUIRE(desc.push_constant_ranges.PushBack(
+            {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(VkDeviceAddress)}) == Opal::ErrorCode::Success);
+        REQUIRE(desc.specialization.PushBack(Forge::SpecializationConstant{.name = "NOT_DECLARED", .value = 1u}) == Opal::ErrorCode::Success);
         REQUIRE(Forge::Pipeline::Create(fixture.device, desc).GetErrorOr(ErrorCode::Success) == ErrorCode::InvalidArgument);
     }
     REQUIRE_NO_VALIDATION_ERROR_AT_TEARDOWN(fixture);
@@ -5935,8 +5935,8 @@ TEST_CASE("Forge specialization constants", "[forge]")
         Forge::GraphicsPipelineDesc pipeline_desc = MakeFullscreenPipelineDesc(vertex_shader, fragment_shader, k_format);
         for (i32 i = 0; i < values.GetSize(); ++i)
         {
-            pipeline_desc.specialization.PushBack(
-                Forge::SpecializationConstant{.name = values[i].name.Clone(), .value = values[i].value});
+            REQUIRE(pipeline_desc.specialization.PushBack(
+                Forge::SpecializationConstant{.name = values[i]->name.Clone().GetValue(), .value = values[i]->value}) == Opal::ErrorCode::Success);
         }
         Opal::Expected<Forge::Pipeline, ErrorCode> pipeline_result = Forge::Pipeline::Create(fixture.device, pipeline_desc);
         if (!pipeline_result.HasValue())
@@ -5954,7 +5954,7 @@ TEST_CASE("Forge specialization constants", "[forge]")
                 REQUIRE(command_buffer.CmdDraw(3) == ErrorCode::Success);
             },
             Vector4f{0.0f, 0.0f, 0.0f, 1.0f});
-        return Result(Opal::DynamicArray<u8>{pixels[0], pixels[1], pixels[2], pixels[3]});
+        return Result(Opal::DynamicArray<u8>::Create({*pixels[0], *pixels[1], *pixels[2], *pixels[3]}).GetValue());
     };
 
     SECTION("The shader reports what it declares")
@@ -5965,20 +5965,20 @@ TEST_CASE("Forge specialization constants", "[forge]")
         bool found_blue = false;
         for (i32 i = 0; i < constants.GetSize(); ++i)
         {
-            if (constants[i].name == Opal::StringUtf8("RED_LEVEL"))
+            if (constants[i]->name == Opal::StringUtf8("RED_LEVEL"))
             {
                 found_red = true;
-                REQUIRE(constants[i].type == Forge::SpecializationType::Int32);
-                REQUIRE(constants[i].byte_size == 4);
-                REQUIRE(constants[i].default_value.bits == 64);
+                REQUIRE(constants[i]->type == Forge::SpecializationType::Int32);
+                REQUIRE(constants[i]->byte_size == 4);
+                REQUIRE(constants[i]->default_value.bits == 64);
             }
-            if (constants[i].name == Opal::StringUtf8("WRITE_BLUE"))
+            if (constants[i]->name == Opal::StringUtf8("WRITE_BLUE"))
             {
                 found_blue = true;
-                REQUIRE(constants[i].type == Forge::SpecializationType::Bool);
+                REQUIRE(constants[i]->type == Forge::SpecializationType::Bool);
                 // VkBool32, not the one byte a bool takes on this side.
-                REQUIRE(constants[i].byte_size == 4);
-                REQUIRE(constants[i].default_value.bits == 0);
+                REQUIRE(constants[i]->byte_size == 4);
+                REQUIRE(constants[i]->default_value.bits == 0);
             }
         }
         REQUIRE(found_red);
@@ -5992,19 +5992,19 @@ TEST_CASE("Forge specialization constants", "[forge]")
                                                        {.name = "WRITE_BLUE", .value = true}};
         const Opal::DynamicArray<u8> dim_texel = ForgeTest::Unwrap(draw_specialized({dim, 1}));
         const Opal::DynamicArray<u8> bright_texel = ForgeTest::Unwrap(draw_specialized({bright, 2}));
-        INFO("dim r=" << static_cast<i32>(dim_texel[0]) << " b=" << static_cast<i32>(dim_texel[2])
-                      << " bright r=" << static_cast<i32>(bright_texel[0]) << " b="
-                      << static_cast<i32>(bright_texel[2]));
-        REQUIRE(static_cast<i32>(dim_texel[0]) == 32);
-        REQUIRE(static_cast<i32>(dim_texel[2]) == 0);
-        REQUIRE(static_cast<i32>(bright_texel[0]) == 200);
-        REQUIRE(static_cast<i32>(bright_texel[2]) == 255);
+        INFO("dim r=" << static_cast<i32>(*dim_texel[0]) << " b=" << static_cast<i32>(*dim_texel[2])
+                      << " bright r=" << static_cast<i32>(*bright_texel[0]) << " b="
+                      << static_cast<i32>(*bright_texel[2]));
+        REQUIRE(static_cast<i32>(*dim_texel[0]) == 32);
+        REQUIRE(static_cast<i32>(*dim_texel[2]) == 0);
+        REQUIRE(static_cast<i32>(*bright_texel[0]) == 200);
+        REQUIRE(static_cast<i32>(*bright_texel[2]) == 255);
     }
     SECTION("A constant nothing supplies keeps the default the shader declared")
     {
         const Opal::DynamicArray<u8> texel = ForgeTest::Unwrap(draw_specialized({}));
-        REQUIRE(static_cast<i32>(texel[0]) == 64);
-        REQUIRE(static_cast<i32>(texel[2]) == 0);
+        REQUIRE(static_cast<i32>(*texel[0]) == 64);
+        REQUIRE(static_cast<i32>(*texel[2]) == 0);
     }
     SECTION("A name no stage declares is refused")
     {
@@ -6046,17 +6046,17 @@ TEST_CASE("Forge specialization constants", "[forge]")
 
         Forge::ComputePipelineDesc pipeline_desc;
         pipeline_desc.shader = compute_shader;
-        pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
-        pipeline_desc.specialization.PushBack(Forge::SpecializationConstant{.name = "ADDEND", .value = 100u});
+        REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
+        REQUIRE(pipeline_desc.specialization.PushBack(Forge::SpecializationConstant{.name = "ADDEND", .value = 100u}) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
         DispatchWithSet(fixture.device, fixture.GetQueue(), pipeline, set, k_element_count / 64);
-        Opal::DynamicArray<u32> values(k_element_count);
+        Opal::DynamicArray<u32> values = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
         REQUIRE(output.Read({reinterpret_cast<u8*>(values.GetData()), values.GetSize() * sizeof(u32)}) == ErrorCode::Success);
         // 100 rather than the 5 the shader declares, so the value came from the pipeline.
         for (i32 i = 0; i < k_element_count; ++i)
         {
-            REQUIRE(values[i] == static_cast<u32>(i) + 100);
+            REQUIRE(*values[i] == static_cast<u32>(i) + 100);
         }
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -6157,13 +6157,13 @@ const Forge::SpecializationConstantInfo& SpecializationConstantNamed(const Forge
     const Opal::ArrayView<const Forge::SpecializationConstantInfo> constants = shader.GetSpecializationConstants();
     for (i32 i = 0; i < constants.GetSize(); ++i)
     {
-        if (constants[i].name == Opal::StringUtf8(name))
+        if (constants[i]->name == Opal::StringViewUtf8(name))
         {
-            return constants[i];
+            return *constants[i];
         }
     }
     FAIL("the shader declares no specialization constant called " << name);
-    return constants[0];
+    return *constants[0];
 }
 
 }  // namespace
@@ -6197,8 +6197,8 @@ TEST_CASE("Forge workgroup size from a specialization constant", "[forge]")
     {
         Forge::ComputePipelineDesc desc;
         desc.shader = shader;
-        desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(VkDeviceAddress)});
-        desc.specialization = {Forge::SpecializationConstant{.name = "GROUP_SIZE", .value = group_size}};
+        REQUIRE(desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(VkDeviceAddress)}) == Opal::ErrorCode::Success);
+        desc.specialization = Opal::DynamicArray<Rndr::Forge::SpecializationConstant>::Create({Forge::SpecializationConstant{.name = "GROUP_SIZE", .value = group_size}}).GetValue();
         return Forge::Pipeline::Create(device, desc);
     };
 
@@ -6251,21 +6251,21 @@ TEST_CASE("Forge specialization constants are cloned rather than copied", "[forg
 {
     // A string makes them clonable rather than copyable, which is also what a list in braces is built through.
     Forge::ComputePipelineDesc desc;
-    desc.specialization = {Forge::SpecializationConstant{.name = "GROUP_SIZE", .value = 128u},
-                           Forge::SpecializationConstant{.name = "SCALE", .value = 0.5f}};
+    desc.specialization = Opal::DynamicArray<Rndr::Forge::SpecializationConstant>::Create({Forge::SpecializationConstant{.name = "GROUP_SIZE", .value = 128u},
+                           Forge::SpecializationConstant{.name = "SCALE", .value = 0.5f}}).GetValue();
     REQUIRE(desc.specialization.GetSize() == 2);
 
-    const Forge::SpecializationConstant copy = desc.specialization[1].Clone();
-    REQUIRE(copy.name == desc.specialization[1].name);
+    const Forge::SpecializationConstant copy = desc.specialization[1]->Clone().GetValue();
+    REQUIRE(copy.name == desc.specialization[1]->name);
     REQUIRE(copy.value.type == Forge::SpecializationType::Float32);
-    REQUIRE(copy.value.bits == desc.specialization[1].value.bits);
+    REQUIRE(copy.value.bits == desc.specialization[1]->value.bits);
 
     Forge::SpecializationConstantInfo info;
     info.name = "GROUP_SIZE";
     info.constant_id = 3;
     info.byte_size = 4;
     info.default_value = 64;
-    const Forge::SpecializationConstantInfo info_copy = info.Clone();
+    const Forge::SpecializationConstantInfo info_copy = info.Clone().GetValue();
     REQUIRE(info_copy.name == info.name);
     REQUIRE(info_copy.constant_id == 3);
     REQUIRE(info_copy.default_value.bits == info.default_value.bits);
@@ -6296,11 +6296,11 @@ TEST_CASE("Forge specialization constants that are not a word wide", "[forge]")
 
         Forge::ComputePipelineDesc pipeline_desc;
         pipeline_desc.shader = shader;
-        pipeline_desc.push_constant_ranges.PushBack(
-            {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(VkDeviceAddress)});
+        REQUIRE(pipeline_desc.push_constant_ranges.PushBack(
+            {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(VkDeviceAddress)}) == Opal::ErrorCode::Success);
         for (i32 i = 0; i < values.GetSize(); ++i)
         {
-            pipeline_desc.specialization.PushBack(Forge::SpecializationConstant{.name = values[i].name.Clone(), .value = values[i].value});
+            REQUIRE(pipeline_desc.specialization.PushBack(Forge::SpecializationConstant{.name = values[i]->name.Clone().GetValue(), .value = values[i]->value}) == Opal::ErrorCode::Success);
         }
         Opal::Expected<Forge::Pipeline, ErrorCode> pipeline_result = Forge::Pipeline::Create(fixture.device, pipeline_desc);
         if (!pipeline_result.HasValue())
@@ -6319,7 +6319,7 @@ TEST_CASE("Forge specialization constants that are not a word wide", "[forge]")
                                                                 Opal::AsBytes(output_address)) == ErrorCode::Success);
                         REQUIRE(command_buffer.CmdDispatch(1) == ErrorCode::Success);
                     }) == ErrorCode::Success);
-        Opal::DynamicArray<u32> values_read(k_element_count);
+        Opal::DynamicArray<u32> values_read = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
         REQUIRE(output.Read({reinterpret_cast<u8*>(values_read.GetData()), values_read.GetSize() * sizeof(u32)}) == ErrorCode::Success);
         return Result(std::move(values_read));
     };
@@ -6340,9 +6340,9 @@ TEST_CASE("Forge specialization constants that are not a word wide", "[forge]")
     {
         const Forge::SpecializationConstant values[] = {{.name = "NARROW", .value = 1234}};
         const Opal::DynamicArray<u32> written = ForgeTest::Unwrap(dispatch_with({values, 1}));
-        REQUIRE(written[0] == 1234u);
+        REQUIRE(*written[0] == 1234u);
         // And the constant nobody specialized keeps what the shader declared.
-        REQUIRE(written[1] == 5u);
+        REQUIRE(*written[1] == 5u);
     }
     SECTION("A sixty four bit constant arrives whole")
     {
@@ -6350,9 +6350,9 @@ TEST_CASE("Forge specialization constants that are not a word wide", "[forge]")
         constexpr i64 k_wide_value = (i64{0x1234} << 32) | 0x5678ABCD;
         const Forge::SpecializationConstant values[] = {{.name = "WIDE", .value = k_wide_value}};
         const Opal::DynamicArray<u32> written = ForgeTest::Unwrap(dispatch_with({values, 1}));
-        REQUIRE(written[1] == 0x5678ABCDu);
-        REQUIRE(written[2] == 0x1234u);
-        REQUIRE(written[0] == 2u);
+        REQUIRE(*written[1] == 0x5678ABCDu);
+        REQUIRE(*written[2] == 0x1234u);
+        REQUIRE(*written[0] == 2u);
     }
     SECTION("A value too wide for the constant it is going into is refused")
     {
@@ -6364,7 +6364,7 @@ TEST_CASE("Forge specialization constants that are not a word wide", "[forge]")
         // The largest value that does fit is accepted, so the check is the width and not the sign.
         const Forge::SpecializationConstant fits[] = {{.name = "NARROW", .value = 32767}};
         const Opal::DynamicArray<u32> written = ForgeTest::Unwrap(dispatch_with({fits, 1}));
-        REQUIRE(written[0] == 32767u);
+        REQUIRE(*written[0] == 32767u);
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
 }
@@ -6420,10 +6420,10 @@ Opal::Expected<Opal::DynamicArray<u32>, ErrorCode> DispatchSpecialized(ForgeFixt
 
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(VkDeviceAddress)});
+    REQUIRE(pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(VkDeviceAddress)}) == Opal::ErrorCode::Success);
     for (i32 i = 0; i < values.GetSize(); ++i)
     {
-        pipeline_desc.specialization.PushBack(Forge::SpecializationConstant{.name = values[i].name.Clone(), .value = values[i].value});
+        REQUIRE(pipeline_desc.specialization.PushBack(Forge::SpecializationConstant{.name = values[i]->name.Clone().GetValue(), .value = values[i]->value}) == Opal::ErrorCode::Success);
     }
     Opal::Expected<Forge::Pipeline, ErrorCode> pipeline_result = Forge::Pipeline::Create(fixture.device, pipeline_desc);
     if (!pipeline_result.HasValue())
@@ -6441,7 +6441,7 @@ Opal::Expected<Opal::DynamicArray<u32>, ErrorCode> DispatchSpecialized(ForgeFixt
                                                                                Opal::AsBytes(output_address)) == ErrorCode::Success);
                                        REQUIRE(command_buffer.CmdDispatch(1) == ErrorCode::Success);
                                    }) == ErrorCode::Success);
-    Opal::DynamicArray<u32> words(word_count);
+    Opal::DynamicArray<u32> words = Opal::DynamicArray<u32>::Create(word_count).GetValue();
     REQUIRE(output.Read({reinterpret_cast<u8*>(words.GetData()), words.GetSize() * sizeof(u32)}) == ErrorCode::Success);
     return Result(std::move(words));
 }
@@ -6517,10 +6517,10 @@ TEST_CASE("Forge 8 and 16 bit shader scalars", "[forge]")
         using Result = Opal::Expected<Opal::DynamicArray<u32>, ErrorCode>;
         Forge::ComputePipelineDesc pipeline_desc;
         pipeline_desc.shader = shader;
-        pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(VkDeviceAddress)});
+        REQUIRE(pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(VkDeviceAddress)}) == Opal::ErrorCode::Success);
         for (i32 i = 0; i < values.GetSize(); ++i)
         {
-            pipeline_desc.specialization.PushBack(Forge::SpecializationConstant{.name = values[i].name.Clone(), .value = values[i].value});
+            REQUIRE(pipeline_desc.specialization.PushBack(Forge::SpecializationConstant{.name = values[i]->name.Clone().GetValue(), .value = values[i]->value}) == Opal::ErrorCode::Success);
         }
         Opal::Expected<Forge::Pipeline, ErrorCode> pipeline = Forge::Pipeline::Create(fixture.device, pipeline_desc);
         if (!pipeline.HasValue())
@@ -6539,7 +6539,7 @@ TEST_CASE("Forge 8 and 16 bit shader scalars", "[forge]")
                                                                                    Opal::AsBytes(address)) == ErrorCode::Success);
                                            REQUIRE(command_buffer.CmdDispatch(1) == ErrorCode::Success);
                                        }) == ErrorCode::Success);
-        Opal::DynamicArray<u32> words(2);
+        Opal::DynamicArray<u32> words = Opal::DynamicArray<u32>::Create(2).GetValue();
         REQUIRE(buffer.Read({reinterpret_cast<u8*>(words.GetData()), words.GetSize() * sizeof(u32)}) == ErrorCode::Success);
         return Result(std::move(words));
     };
@@ -6551,12 +6551,12 @@ TEST_CASE("Forge 8 and 16 bit shader scalars", "[forge]")
             Forge::Shader::FromSourceInMemory(fixture.device, k_int8_constant_source, {.entry_point = "main_int8", .cache = GetShaderCache()}));
         const Opal::ArrayView<const Forge::SpecializationConstantInfo> constants = shader.GetSpecializationConstants();
         REQUIRE(constants.GetSize() == 1);
-        REQUIRE(constants[0].type == Forge::SpecializationType::UInt32);
-        REQUIRE(constants[0].byte_size == 1);
+        REQUIRE(constants[0]->type == Forge::SpecializationType::UInt32);
+        REQUIRE(constants[0]->byte_size == 1);
 
-        REQUIRE(ForgeTest::Unwrap(dispatch(fixture, shader, {}, 0))[0] == 7u);
+        REQUIRE(*ForgeTest::Unwrap(dispatch(fixture, shader, {}, 0))[0] == 7u);
         const Forge::SpecializationConstant fits[] = {{.name = "TINY", .value = 200u}};
-        REQUIRE(ForgeTest::Unwrap(dispatch(fixture, shader, {fits, 1}, 0))[0] == 200u);
+        REQUIRE(*ForgeTest::Unwrap(dispatch(fixture, shader, {fits, 1}, 0))[0] == 200u);
         // One past what a byte holds, which only the declared width refuses.
         const Forge::SpecializationConstant too_wide[] = {{.name = "TINY", .value = 256u}};
         REQUIRE(dispatch(fixture, shader, {too_wide, 1}, 0).GetErrorOr(ErrorCode::Success) == ErrorCode::InvalidArgument);
@@ -6572,7 +6572,7 @@ TEST_CASE("Forge 8 and 16 bit shader scalars", "[forge]")
         memcpy(&input_bits, &input, sizeof(input_bits));
         const Opal::DynamicArray<u32> words = ForgeTest::Unwrap(dispatch(fixture, shader, {}, input_bits));
         f32 result = 0.0f;
-        memcpy(&result, &words[0], sizeof(result));
+        memcpy(&result, &*words[0], sizeof(result));
         // In float the answer is 2.25 and a little; in half the input was one before anything was done to it.
         INFO("result " << result);
         REQUIRE(result == 2.25f);
@@ -6623,12 +6623,12 @@ TEST_CASE("Forge a floating point specialization constant", "[forge]")
         constexpr f32 k_value = 0.1f;
         const Forge::SpecializationConstant values[] = {{.name = "SCALE", .value = k_value}};
         const Opal::DynamicArray<u32> written = ForgeTest::Unwrap(DispatchSpecialized(fixture, shader, {values, 1}, k_word_count));
-        REQUIRE(written[0] == FloatBits(k_value));
+        REQUIRE(*written[0] == FloatBits(k_value));
     }
     SECTION("Nothing supplied leaves the declared default")
     {
         const Opal::DynamicArray<u32> written = ForgeTest::Unwrap(DispatchSpecialized(fixture, shader, {}, k_word_count));
-        REQUIRE(written[0] == FloatBits(0.5f));
+        REQUIRE(*written[0] == FloatBits(0.5f));
     }
     SECTION("A double for a float constant is refused")
     {
@@ -6684,19 +6684,19 @@ TEST_CASE("Forge sixty four bit specialization constants of unsigned and floatin
         const Forge::SpecializationConstant values[] = {{.name = "WIDE_UNSIGNED", .value = k_wide_value},
                                                         {.name = "PRECISE", .value = precise_value}};
         const Opal::DynamicArray<u32> written = ForgeTest::Unwrap(DispatchSpecialized(fixture, shader, {values, 2}, k_word_count));
-        INFO("words " << written[0] << " " << written[1] << " " << written[2] << " " << written[3]);
-        REQUIRE(written[0] == 0x5678ABCDu);
-        REQUIRE(written[1] == 0x80001234u);
-        REQUIRE(written[2] == 1u);
-        REQUIRE(written[3] == 3u);
+        INFO("words " << *written[0] << " " << *written[1] << " " << *written[2] << " " << *written[3]);
+        REQUIRE(*written[0] == 0x5678ABCDu);
+        REQUIRE(*written[1] == 0x80001234u);
+        REQUIRE(*written[2] == 1u);
+        REQUIRE(*written[3] == 3u);
     }
     SECTION("Nothing supplied leaves the declared defaults")
     {
         const Opal::DynamicArray<u32> written = ForgeTest::Unwrap(DispatchSpecialized(fixture, shader, {}, k_word_count));
-        REQUIRE(written[0] == 7u);
-        REQUIRE(written[1] == 0u);
-        REQUIRE(written[2] == 1u);
-        REQUIRE(written[3] == 0u);
+        REQUIRE(*written[0] == 7u);
+        REQUIRE(*written[1] == 0u);
+        REQUIRE(*written[2] == 1u);
+        REQUIRE(*written[3] == 0u);
     }
     SECTION("A value of the right width and the wrong type is refused")
     {
@@ -6735,18 +6735,18 @@ TEST_CASE("Forge shader reflection", "[forge]")
         const Opal::ArrayView<const Forge::ShaderInputInfo> inputs = vertex_shader.GetInputs();
         for (i32 i = 0; i < inputs.GetSize(); ++i)
         {
-            INFO("input " << inputs[i].name.GetData());
-            if (inputs[i].location == 0)
+            INFO("input " << inputs[i]->name.GetData());
+            if (inputs[i]->location == 0)
             {
-                REQUIRE(inputs[i].format == PixelFormat::R32G32_SFLOAT);
+                REQUIRE(inputs[i]->format == PixelFormat::R32G32_SFLOAT);
             }
-            if (inputs[i].location == 1)
+            if (inputs[i]->location == 1)
             {
-                REQUIRE(inputs[i].format == PixelFormat::R32G32B32_SFLOAT);
+                REQUIRE(inputs[i]->format == PixelFormat::R32G32B32_SFLOAT);
             }
-            if (inputs[i].location == 2)
+            if (inputs[i]->location == 2)
             {
-                REQUIRE(inputs[i].format == PixelFormat::R32G32_UINT);
+                REQUIRE(inputs[i]->format == PixelFormat::R32G32_UINT);
             }
         }
 
@@ -6754,35 +6754,35 @@ TEST_CASE("Forge shader reflection", "[forge]")
         bool found_first = false;
         for (i32 i = 0; i < bindings.GetSize(); ++i)
         {
-            REQUIRE(bindings[i].set == 0);
-            REQUIRE(bindings[i].descriptor_type == Forge::DescriptorType::CombinedImageSampler);
-            REQUIRE(bindings[i].descriptor_count == 1);
-            if (bindings[i].name == Opal::StringUtf8("first_texture"))
+            REQUIRE(bindings[i]->set == 0);
+            REQUIRE(bindings[i]->descriptor_type == Forge::DescriptorType::CombinedImageSampler);
+            REQUIRE(bindings[i]->descriptor_count == 1);
+            if (bindings[i]->name == Opal::StringUtf8("first_texture"))
             {
                 found_first = true;
-                REQUIRE(bindings[i].binding == 0);
+                REQUIRE(bindings[i]->binding == 0);
             }
         }
         REQUIRE(found_first);
 
         // A pointer parameter is how Slang spells a push constant block; eight bytes of float2 here.
-        REQUIRE(vertex_shader.GetPushConstants()[0].offset == 0);
-        REQUIRE(vertex_shader.GetPushConstants()[0].size == 8);
+        REQUIRE(vertex_shader.GetPushConstants()[0]->offset == 0);
+        REQUIRE(vertex_shader.GetPushConstants()[0]->size == 8);
     }
     SECTION("A vertex input built from the shader packs the attributes in location order")
     {
         const Forge::VertexInputDesc derived = ForgeTest::Unwrap(Forge::VertexInputDesc::FromShader(vertex_shader));
         REQUIRE(derived.bindings.GetSize() == 1);
-        const Forge::VertexInputDesc::Binding& binding = derived.bindings[0];
+        const Forge::VertexInputDesc::Binding& binding = *derived.bindings[0];
         REQUIRE(binding.binding == 0);
         REQUIRE(binding.attributes.GetSize() == 3);
         // float2 then float3 then uint2, tightly packed: 8, 12 and 8 bytes.
-        REQUIRE(binding.attributes[0].location == 0);
-        REQUIRE(binding.attributes[0].offset == 0);
-        REQUIRE(binding.attributes[1].location == 1);
-        REQUIRE(binding.attributes[1].offset == 8);
-        REQUIRE(binding.attributes[2].location == 2);
-        REQUIRE(binding.attributes[2].offset == 20);
+        REQUIRE(binding.attributes[0]->location == 0);
+        REQUIRE(binding.attributes[0]->offset == 0);
+        REQUIRE(binding.attributes[1]->location == 1);
+        REQUIRE(binding.attributes[1]->offset == 8);
+        REQUIRE(binding.attributes[2]->location == 2);
+        REQUIRE(binding.attributes[2]->offset == 20);
         REQUIRE(binding.stride == 28);
     }
     SECTION("A stage that reads no vertex buffer has no attributes to give")
@@ -6794,7 +6794,7 @@ TEST_CASE("Forge shader reflection", "[forge]")
         const Forge::VertexInputDesc derived =
             ForgeTest::Unwrap(Forge::VertexInputDesc::FromShader(vertex_shader, 3, DataRepetition::PerInstance));
         REQUIRE(derived.bindings.GetSize() == 1);
-        const Forge::VertexInputDesc::Binding& binding = derived.bindings[0];
+        const Forge::VertexInputDesc::Binding& binding = *derived.bindings[0];
         REQUIRE(binding.binding == 3);
         REQUIRE(binding.input_rate == DataRepetition::PerInstance);
         // The layout of the attributes is the shader's business regardless of which binding or rate they
@@ -6807,9 +6807,9 @@ TEST_CASE("Forge shader reflection", "[forge]")
         const Opal::Ref<const Forge::Shader> shaders[] = {vertex_shader, fragment_shader};
         const Opal::DynamicArray<Forge::PushConstantRange> ranges = Forge::PushConstantRangesFromShaders({shaders, 2});
         REQUIRE(ranges.GetSize() == 1);
-        REQUIRE(ranges[0].offset == 0);
-        REQUIRE(ranges[0].size == 8);
-        REQUIRE(!!(ranges[0].shader_stages & ShaderTypeBits::Vertex));
+        REQUIRE(ranges[0]->offset == 0);
+        REQUIRE(ranges[0]->size == 8);
+        REQUIRE(!!(ranges[0]->shader_stages & ShaderTypeBits::Vertex));
     }
 
     const Opal::Ref<const Forge::Shader> pipeline_shaders[] = {vertex_shader, fragment_shader};
@@ -6827,16 +6827,16 @@ TEST_CASE("Forge shader reflection", "[forge]")
         const Forge::DescriptorSetLayout layout = ForgeTest::Unwrap(Forge::DescriptorSetLayout::Create(fixture.device, layout_desc));
 
         Forge::GraphicsPipelineDesc pipeline_desc;
-        pipeline_desc.vertex_input = vertex_input.Clone();
+        pipeline_desc.vertex_input = vertex_input.Clone().GetValue();
         pipeline_desc.vertex_shader = vertex_shader;
         pipeline_desc.fragment_shader = fragment_shader;
-        pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+        REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
         for (i32 i = 0; i < ranges.GetSize(); ++i)
         {
-            pipeline_desc.push_constant_ranges.PushBack(ranges[i]);
+            REQUIRE(pipeline_desc.push_constant_ranges.PushBack(*ranges[i]) == Opal::ErrorCode::Success);
         }
-        pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-        pipeline_desc.color_attachment_formats.PushBack(PixelFormat::R8G8B8A8_UNORM);
+        REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+        REQUIRE(pipeline_desc.color_attachment_formats.PushBack(PixelFormat::R8G8B8A8_UNORM) == Opal::ErrorCode::Success);
         return Forge::Pipeline::Create(fixture.device, pipeline_desc);
     };
 
@@ -6870,7 +6870,7 @@ TEST_CASE("Forge shader reflection", "[forge]")
         const Forge::Shader partial = ForgeTest::Unwrap(Forge::Shader::FromSourceInMemory(fixture.device, k_unused_input_source,
                                                                         {.entry_point = "main_vertex", .cache = GetShaderCache()}));
         REQUIRE(partial.GetInputs().GetSize() == 1);
-        REQUIRE(partial.GetInputs()[0].location == 0);
+        REQUIRE(partial.GetInputs()[0]->location == 0);
     }
     SECTION("An attribute of the wrong numeric class is refused")
     {
@@ -6924,8 +6924,8 @@ TEST_CASE("Forge descriptor bindings checked against the shader", "[forge]")
     auto make_desc = [&]()
     {
         Forge::DescriptorSetLayoutDesc desc;
-        desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(vertex_shader));
-        desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(fragment_shader));
+        REQUIRE(desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(vertex_shader)) == Opal::ErrorCode::Success);
+        REQUIRE(desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(fragment_shader)) == Opal::ErrorCode::Success);
         return desc;
     };
 
@@ -6935,10 +6935,10 @@ TEST_CASE("Forge descriptor bindings checked against the shader", "[forge]")
         REQUIRE(desc.AddBinding(0, Forge::DescriptorType::CombinedImageSampler, 1, ShaderTypeBits::Fragment) == ErrorCode::Success);
         REQUIRE(desc.AddBinding(1, Forge::DescriptorType::CombinedImageSampler, 1, ShaderTypeBits::Fragment) == ErrorCode::Success);
         const Forge::DescriptorSetLayout layout = ForgeTest::Unwrap(Forge::DescriptorSetLayout::Create(fixture.device, desc));
-        REQUIRE(layout.GetDesc().bindings[0].name == Opal::StringUtf8("first_texture"));
-        REQUIRE(layout.GetDesc().bindings[1].name == Opal::StringUtf8("second_texture"));
+        REQUIRE(layout.GetDesc().bindings[0]->name == Opal::StringUtf8("first_texture"));
+        REQUIRE(layout.GetDesc().bindings[1]->name == Opal::StringUtf8("second_texture"));
         // The caller's desc is untouched - the names went onto the layout's own copy.
-        REQUIRE(desc.bindings[0].name.IsEmpty());
+        REQUIRE(desc.bindings[0]->name.IsEmpty());
     }
     SECTION("A binding declared as the wrong kind is refused")
     {
@@ -6955,7 +6955,7 @@ TEST_CASE("Forge descriptor bindings checked against the shader", "[forge]")
         const Forge::Shader shader = ForgeTest::Unwrap(Forge::Shader::FromSourceInMemory(
             fixture.device, k_fixed_array_source, {.entry_point = "main_fixed_array", .cache = GetShaderCache()}));
         Forge::DescriptorSetLayoutDesc desc;
-        desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(shader));
+        REQUIRE(desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(shader)) == Opal::ErrorCode::Success);
         REQUIRE(desc.AddBinding(0, Forge::DescriptorType::CombinedImageSampler, 2, ShaderTypeBits::Compute) == ErrorCode::Success);
         REQUIRE(desc.AddBinding(1, Forge::DescriptorType::StorageBuffer, 1, ShaderTypeBits::Compute) == ErrorCode::Success);
         REQUIRE(Forge::DescriptorSetLayout::Create(fixture.device, desc).GetErrorOr(ErrorCode::Success) == ErrorCode::InvalidArgument);
@@ -6963,13 +6963,13 @@ TEST_CASE("Forge descriptor bindings checked against the shader", "[forge]")
         // The same shader against a layout that names at least as many is accepted - four exactly, and more
         // than four, which is what a bindless array sized past what one shader happens to index looks like.
         Forge::DescriptorSetLayoutDesc exact_desc;
-        exact_desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(shader));
+        REQUIRE(exact_desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(shader)) == Opal::ErrorCode::Success);
         REQUIRE(exact_desc.AddBinding(0, Forge::DescriptorType::CombinedImageSampler, 4, ShaderTypeBits::Compute) == ErrorCode::Success);
         REQUIRE(exact_desc.AddBinding(1, Forge::DescriptorType::StorageBuffer, 1, ShaderTypeBits::Compute) == ErrorCode::Success);
         REQUIRE(ForgeTest::Unwrap(Forge::DescriptorSetLayout::Create(fixture.device, exact_desc)).IsValid());
 
         Forge::DescriptorSetLayoutDesc more_desc;
-        more_desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(shader));
+        REQUIRE(more_desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(shader)) == Opal::ErrorCode::Success);
         REQUIRE(more_desc.AddBinding(0, Forge::DescriptorType::CombinedImageSampler, 8, ShaderTypeBits::Compute) == ErrorCode::Success);
         REQUIRE(more_desc.AddBinding(1, Forge::DescriptorType::StorageBuffer, 1, ShaderTypeBits::Compute) == ErrorCode::Success);
         REQUIRE(ForgeTest::Unwrap(Forge::DescriptorSetLayout::Create(fixture.device, more_desc)).IsValid());
@@ -6997,8 +6997,8 @@ TEST_CASE("Forge descriptor bindings checked against the shader", "[forge]")
         REQUIRE(desc.AddBinding(1, Forge::DescriptorType::CombinedImageSampler, 1, ShaderTypeBits::Fragment) == ErrorCode::Success);
         REQUIRE(desc.AddBinding(5, Forge::DescriptorType::CombinedImageSampler, 1, ShaderTypeBits::Fragment) == ErrorCode::Success);
         const Forge::DescriptorSetLayout layout = ForgeTest::Unwrap(Forge::DescriptorSetLayout::Create(fixture.device, desc));
-        REQUIRE(layout.GetDesc().bindings[0].name == Opal::StringUtf8("first_texture"));
-        REQUIRE(layout.GetDesc().bindings[2].name.IsEmpty());
+        REQUIRE(layout.GetDesc().bindings[0]->name == Opal::StringUtf8("first_texture"));
+        REQUIRE(layout.GetDesc().bindings[2]->name.IsEmpty());
     }
     SECTION("A set writes the same descriptor by name as by index")
     {
@@ -7104,7 +7104,7 @@ TEST_CASE("Forge descriptor bindings of every kind checked against the shader", 
     auto make_desc = [&](const Forge::DescriptorType* kinds)
     {
         Forge::DescriptorSetLayoutDesc desc;
-        desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(shader));
+        REQUIRE(desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(shader)) == Opal::ErrorCode::Success);
         for (i32 i = 0; i < k_kind_count; ++i)
         {
             REQUIRE(desc.AddBinding(static_cast<u32>(i), kinds[i], 1, ShaderTypeBits::Compute) == ErrorCode::Success);
@@ -7119,7 +7119,7 @@ TEST_CASE("Forge descriptor bindings of every kind checked against the shader", 
         bool seen[k_kind_count] = {};
         for (i32 i = 0; i < bindings.GetSize(); ++i)
         {
-            const Forge::ShaderBindingInfo& binding = bindings[i];
+            const Forge::ShaderBindingInfo& binding = *bindings[i];
             INFO("binding " << binding.binding << " named " << binding.name.GetData());
             REQUIRE(binding.set == 0);
             REQUIRE(binding.binding < static_cast<u32>(k_kind_count));
@@ -7127,7 +7127,7 @@ TEST_CASE("Forge descriptor bindings of every kind checked against the shader", 
             seen[binding.binding] = true;
             REQUIRE(binding.descriptor_type == k_every_kind_declared[binding.binding]);
             REQUIRE(binding.descriptor_count == 1);
-            REQUIRE(binding.name == Opal::StringUtf8(k_every_kind_names[binding.binding]));
+            REQUIRE(binding.name == Opal::StringViewUtf8(k_every_kind_names[binding.binding]));
         }
     }
     SECTION("A layout that agrees on every kind is given the names and builds a pipeline")
@@ -7136,14 +7136,14 @@ TEST_CASE("Forge descriptor bindings of every kind checked against the shader", 
             ForgeTest::Unwrap(Forge::DescriptorSetLayout::Create(fixture.device, make_desc(k_every_kind_declared)));
         for (i32 i = 0; i < k_kind_count; ++i)
         {
-            REQUIRE(layout.GetDesc().bindings[i].name == Opal::StringUtf8(k_every_kind_names[i]));
+            REQUIRE(layout.GetDesc().bindings[i]->name == Opal::StringViewUtf8(k_every_kind_names[i]));
         }
 
         // The validation layer compares the pipeline layout against the SPIR-V on its own, which makes it a
         // second opinion on the table above that does not go through Forge's reflection at all.
         Forge::ComputePipelineDesc pipeline_desc;
         pipeline_desc.shader = shader;
-        pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+        REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
         REQUIRE(pipeline.IsValid());
     }
@@ -7203,10 +7203,10 @@ TEST_CASE("Forge descriptor set update by name for a buffer", "[forge]")
         Forge::Shader::FromSourceInMemory(fixture.device, k_named_storage_source, {.entry_point = "main_named", .cache = GetShaderCache()}));
 
     Forge::DescriptorSetLayoutDesc layout_desc;
-    layout_desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(shader));
+    REQUIRE(layout_desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(shader)) == Opal::ErrorCode::Success);
     REQUIRE(layout_desc.AddBinding(0, Forge::DescriptorType::StorageBuffer, 1, ShaderTypeBits::Compute) == ErrorCode::Success);
     const Forge::DescriptorSetLayout layout = ForgeTest::Unwrap(Forge::DescriptorSetLayout::Create(fixture.device, layout_desc));
-    REQUIRE(layout.GetDesc().bindings[0].name == Opal::StringUtf8("value_buffer"));
+    REQUIRE(layout.GetDesc().bindings[0]->name == Opal::StringUtf8("value_buffer"));
 
     Forge::DescriptorPoolDesc pool_desc;
     REQUIRE(pool_desc.Add(Forge::DescriptorType::StorageBuffer, 1) == ErrorCode::Success);
@@ -7222,7 +7222,7 @@ TEST_CASE("Forge descriptor set update by name for a buffer", "[forge]")
 
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     DispatchWithSet(fixture.device, fixture.GetQueue(), pipeline, set, k_element_count / k_group_size);
@@ -7338,7 +7338,7 @@ TEST_CASE("Forge shader cache", "[forge]")
     {
         // What a build without the compiler keys its lookups on. Removed first, so a file an earlier run left
         // cannot stand in for the one this Store has to write.
-        const Opal::StringUtf8 tag_path = Opal::Paths::Combine(directory, Opal::StringUtf8("build-tag")).GetValue().Clone();
+        const Opal::StringUtf8 tag_path = Opal::Paths::Combine(directory, Opal::StringUtf8("build-tag")).GetValue().Clone().GetValue();
         if (Opal::Exists(tag_path))
         {
             REQUIRE(Opal::DeleteFile(tag_path) == Opal::ErrorCode::Success);
@@ -7356,7 +7356,7 @@ TEST_CASE("Forge shader cache", "[forge]")
     SECTION("A blob from a different Slang is not used")
     {
         compile(k_cache_source, "main_first");
-        Rndr::ShaderCacheKey wrong_tag = key.Clone();
+        Rndr::ShaderCacheKey wrong_tag = key.Clone().GetValue();
         wrong_tag.build_tag = Opal::StringUtf8("some-other-slang");
         // Same source and entry point, so only the tag can turn this into a miss.
         Rndr::ShaderCache reopened{directory};
@@ -7365,16 +7365,16 @@ TEST_CASE("Forge shader cache", "[forge]")
     SECTION("A SPIR-V key names the SPIR-V version, so a 1.1 build and a 1.3 one never share a blob")
     {
         Opal::StringUtf8 suffix("/");
-        suffix += Rndr::k_spirv_profile;
+        REQUIRE(suffix.Append(Rndr::k_spirv_profile) == Opal::ErrorCode::Success);
         REQUIRE(key.build_tag.GetSize() > suffix.GetSize());
         const u64 slang_tag_size = key.build_tag.GetSize() - suffix.GetSize();
-        REQUIRE(Opal::StringUtf8(key.build_tag.GetData() + slang_tag_size) == suffix);
+        REQUIRE(Opal::StringViewUtf8(key.build_tag.GetData() + slang_tag_size) == suffix);
 
         // The same source compiled by the same Slang for another version is a different key, and misses.
         compile(k_cache_source, "main_first");
-        Rndr::ShaderCacheKey other_version = key.Clone();
-        other_version.build_tag = Opal::StringUtf8(key.build_tag.GetData(), static_cast<i64>(slang_tag_size));
-        other_version.build_tag += "/spirv_1_0";
+        Rndr::ShaderCacheKey other_version = key.Clone().GetValue();
+        REQUIRE(other_version.build_tag.Assign(key.build_tag.GetData(), slang_tag_size) == Opal::ErrorCode::Success);
+        REQUIRE(other_version.build_tag.Append("/spirv_1_0") == Opal::ErrorCode::Success);
         Rndr::ShaderCache reopened{directory};
         REQUIRE(reopened.Find(other_version).IsEmpty());
     }
@@ -7537,7 +7537,7 @@ TEST_CASE("Forge empty state and moves of the device stack", "[forge]")
     auto make_physical_device = [&context]
     {
         Opal::DynamicArray<Forge::PhysicalDevice> devices = ForgeTest::Unwrap(context.EnumeratePhysicalDevices());
-        return std::move(devices[0]);
+        return std::move(*devices[0]);
     };
     CheckLifetimeContract("PhysicalDevice", make_physical_device,
                           [](const Forge::PhysicalDevice& physical_device)
@@ -7614,7 +7614,7 @@ TEST_CASE("Forge empty state and moves of the resources", "[forge]")
                           {
                               // Read back through the mapped pointer, which is the member a move used to leave the source
                               // leaving behind.
-                              Opal::DynamicArray<u8> read_back(written.GetSize());
+                              Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(written.GetSize()).GetValue();
                               REQUIRE(buffer.Read(read_back) == ErrorCode::Success);
                               REQUIRE(CountMismatches(written, read_back) == 0);
                           });
@@ -7761,7 +7761,7 @@ TEST_CASE("Forge empty state and moves of the descriptor objects", "[forge]")
         fixture.device, k_descriptor_source, {.entry_point = "main_descriptor", .cache = GetShaderCache()}));
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
     Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     CheckLifetimeContract("DescriptorSet", [&] { return ForgeTest::Unwrap(Forge::DescriptorSet::Create(pool, layout)); },
@@ -7771,13 +7771,13 @@ TEST_CASE("Forge empty state and moves of the descriptor objects", "[forge]")
                               const Forge::Buffer output = MakeWipedOutput(fixture.device, k_lifetime_elements);
                               REQUIRE(set.Update(0, output) == ErrorCode::Success);
                               DispatchWithSet(fixture.device, fixture.GetQueue(), pipeline, set);
-                              Opal::DynamicArray<u32> values(k_lifetime_elements);
+                              Opal::DynamicArray<u32> values = Opal::DynamicArray<u32>::Create(k_lifetime_elements).GetValue();
                               REQUIRE(output.Read({reinterpret_cast<u8*>(values.GetData()), values.GetSize() * sizeof(u32)}) ==
                                       ErrorCode::Success);
                               for (i32 i = 0; i < k_lifetime_elements; ++i)
                               {
                                   INFO("element " << i);
-                                  REQUIRE(values[i] == static_cast<u32>(i) + 7);
+                                  REQUIRE(*values[i] == static_cast<u32>(i) + 7);
                               }
                           });
 
@@ -7875,7 +7875,7 @@ TEST_CASE("Forge empty state and moves of the command and synchronization object
                                            }) == ErrorCode::Success);
             Opal::InPlaceArray<u64, 2> ticks;
             REQUIRE(pool.GetResults({ticks.GetData(), 2}) == ErrorCode::Success);
-            REQUIRE(ticks[1] >= ticks[0]);
+            REQUIRE(*ticks[1] >= *ticks[0]);
         });
 
     REQUIRE_NO_VALIDATION_ERROR_AT_TEARDOWN(fixture);
@@ -7899,16 +7899,16 @@ namespace
  */
 Opal::DynamicArray<u8> MakeTexelGrid(i32 width, i32 height, u8 seed)
 {
-    Opal::DynamicArray<u8> bytes(width * height * 4);
+    Opal::DynamicArray<u8> bytes = Opal::DynamicArray<u8>::Create(width * height * 4).GetValue();
     for (i32 y = 0; y < height; ++y)
     {
         for (i32 x = 0; x < width; ++x)
         {
             const i32 base = (y * width + x) * 4;
-            bytes[base + 0] = static_cast<u8>(10 + x * 20);
-            bytes[base + 1] = static_cast<u8>(10 + y * 20);
-            bytes[base + 2] = seed;
-            bytes[base + 3] = 255;
+            *bytes[base + 0] = static_cast<u8>(10 + x * 20);
+            *bytes[base + 1] = static_cast<u8>(10 + y * 20);
+            *bytes[base + 2] = seed;
+            *bytes[base + 3] = 255;
         }
     }
     return bytes;
@@ -7918,19 +7918,19 @@ Opal::DynamicArray<u8> MakeTexelGrid(i32 width, i32 height, u8 seed)
 Opal::InPlaceArray<i32, 4> GridTexel(Opal::ArrayView<const u8> pixels, i32 width, i32 x, i32 y)
 {
     const i32 base = (y * width + x) * 4;
-    return {pixels[base], pixels[base + 1], pixels[base + 2], pixels[base + 3]};
+    return {*pixels[base], *pixels[base + 1], *pixels[base + 2], *pixels[base + 3]};
 }
 
 #define REQUIRE_TEXEL_EQUALS(actual, expected)                                                                  \
     do                                                                                                          \
     {                                                                                                           \
-        INFO("expected rgba " << (expected)[0] << " " << (expected)[1] << " " << (expected)[2] << " "            \
-                              << (expected)[3] << ", got " << (actual)[0] << " " << (actual)[1] << " "           \
-                              << (actual)[2] << " " << (actual)[3]);                                            \
-        REQUIRE((actual)[0] == (expected)[0]);                                                                  \
-        REQUIRE((actual)[1] == (expected)[1]);                                                                  \
-        REQUIRE((actual)[2] == (expected)[2]);                                                                  \
-        REQUIRE((actual)[3] == (expected)[3]);                                                                  \
+        INFO("expected rgba " << *(expected)[0] << " " << *(expected)[1] << " " << *(expected)[2] << " "         \
+                              << *(expected)[3] << ", got " << *(actual)[0] << " " << *(actual)[1] << " "        \
+                              << *(actual)[2] << " " << *(actual)[3]);                                          \
+        REQUIRE(*(actual)[0] == *(expected)[0]);                                                                \
+        REQUIRE(*(actual)[1] == *(expected)[1]);                                                                \
+        REQUIRE(*(actual)[2] == *(expected)[2]);                                                                \
+        REQUIRE(*(actual)[3] == *(expected)[3]);                                                                \
     } while (false)
 
 /** Put pixels into every array layer of a texture and leave it where a transfer read can find it. */
@@ -8013,7 +8013,7 @@ TEST_CASE("Forge blits", "[forge]")
                                 ErrorCode::Success);
                     }) == ErrorCode::Success);
 
-        Opal::DynamicArray<u8> pixels(k_target_side * k_target_side * 4);
+        Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(k_target_side * k_target_side * 4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), destination, pixels, 0, Forge::ImageLayout::TransferSource) ==
                 ErrorCode::Success);
         // Exactly two to one with no filtering, so every destination texel is the source texel above it and
@@ -8091,7 +8091,7 @@ TEST_CASE("Forge blits", "[forge]")
                 const Opal::InPlaceArray<i32, 4> from_source = GridTexel(source_pixels, k_side, x, y);
                 const Opal::InPlaceArray<i32, 4> actual = GridTexel(pixels, k_side, x, y);
                 INFO("texel " << x << "," << y);
-                const Opal::InPlaceArray<i32, 4> expected{from_source[2], from_source[1], from_source[0], from_source[3]};
+                const Opal::InPlaceArray<i32, 4> expected{*from_source[2], *from_source[1], *from_source[0], *from_source[3]};
                 REQUIRE_TEXEL_EQUALS(actual, expected);
             }
         }
@@ -8118,7 +8118,7 @@ TEST_CASE("Forge blits", "[forge]")
                                 ErrorCode::Success);
                     }) == ErrorCode::Success);
 
-        Opal::DynamicArray<u8> pixels(k_target_side * k_target_side * 4);
+        Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(k_target_side * k_target_side * 4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), destination, pixels, 0, Forge::ImageLayout::TransferSource) ==
                 ErrorCode::Success);
         // Where exactly a filtered sample lands is the driver's business, so this asserts the one thing the
@@ -8128,11 +8128,11 @@ TEST_CASE("Forge blits", "[forge]")
         bool found_blend = false;
         for (i32 x = 0; x < k_target_side && !found_blend; ++x)
         {
-            const i32 red = GridTexel(pixels, k_target_side, x, 0)[0];
+            const i32 red = *GridTexel(pixels, k_target_side, x, 0)[0];
             bool matches_a_source_texel = false;
             for (i32 source_x = 0; source_x < k_side; ++source_x)
             {
-                matches_a_source_texel = matches_a_source_texel || red == GridTexel(source_pixels, k_side, source_x, 0)[0];
+                matches_a_source_texel = matches_a_source_texel || red == *GridTexel(source_pixels, k_side, source_x, 0)[0];
             }
             found_blend = !matches_a_source_texel;
         }
@@ -8231,10 +8231,10 @@ TEST_CASE("Forge copies from a texture into a buffer", "[forge]")
         Forge::Buffer buffer = ForgeTest::Unwrap(Forge::Buffer::Create(fixture.device, {.size = k_buffer_size,
                                               .usage = Forge::BufferUsageBits::TransferDestination,
                                               .host_access = Forge::HostAccess::Random}));
-        Opal::DynamicArray<u8> filler(k_buffer_size);
+        Opal::DynamicArray<u8> filler = Opal::DynamicArray<u8>::Create(k_buffer_size).GetValue();
         for (i32 i = 0; i < k_buffer_size; ++i)
         {
-            filler[i] = k_sentinel;
+            *filler[i] = k_sentinel;
         }
         REQUIRE(buffer.Update(filler) == ErrorCode::Success);
         return buffer;
@@ -8252,7 +8252,7 @@ TEST_CASE("Forge copies from a texture into a buffer", "[forge]")
                         REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToTransferSource(source)) == ErrorCode::Success);
                         REQUIRE(command_buffer.CmdCopyTextureToBuffer(source, buffer, {&region, 1}) == ErrorCode::Success);
                     }) == ErrorCode::Success);
-        Opal::DynamicArray<u8> out(k_buffer_size);
+        Opal::DynamicArray<u8> out = Opal::DynamicArray<u8>::Create(k_buffer_size).GetValue();
         REQUIRE(buffer.Read(out) == ErrorCode::Success);
         return out;
     };
@@ -8270,7 +8270,7 @@ TEST_CASE("Forge copies from a texture into a buffer", "[forge]")
         for (i32 i = 2 * 2 * 4; i < k_buffer_size; ++i)
         {
             INFO("byte " << i);
-            REQUIRE(out[i] == k_sentinel);
+            REQUIRE(*out[i] == k_sentinel);
         }
     }
     SECTION("A buffer offset starts the copy further into the buffer")
@@ -8281,7 +8281,7 @@ TEST_CASE("Forge copies from a texture into a buffer", "[forge]")
         for (i32 i = 0; i < k_offset; ++i)
         {
             INFO("byte " << i);
-            REQUIRE(out[i] == k_sentinel);
+            REQUIRE(*out[i] == k_sentinel);
         }
         const Opal::ArrayView<const u8> written{out.GetData() + k_offset, source_pixels.GetSize()};
         REQUIRE(CountMismatches(source_pixels, written) == 0);
@@ -8305,7 +8305,7 @@ TEST_CASE("Forge copies from a texture into a buffer", "[forge]")
                 for (i32 byte = 0; byte < 4; ++byte)
                 {
                     INFO("padding texel " << x << "," << y << " byte " << byte);
-                    REQUIRE(out[(y * 4 + x) * 4 + byte] == k_sentinel);
+                    REQUIRE(*out[(y * 4 + x) * 4 + byte] == k_sentinel);
                 }
             }
         }
@@ -8325,13 +8325,13 @@ TEST_CASE("Forge copies from a texture into a buffer", "[forge]")
                                                .view_type = Forge::TextureViewType::Texture2DArray}));
         // One grid per layer, with a different blue channel, so a layer stride that is wrong reads as the
         // other layer rather than as noise.
-        Opal::DynamicArray<u8> both_layers(k_side * k_side * 4 * k_layer_count);
+        Opal::DynamicArray<u8> both_layers = Opal::DynamicArray<u8>::Create(k_side * k_side * 4 * k_layer_count).GetValue();
         const Opal::DynamicArray<u8> layer_zero = MakeTexelGrid(k_side, k_side, 11);
         const Opal::DynamicArray<u8> layer_one = MakeTexelGrid(k_side, k_side, 99);
         for (i32 i = 0; i < layer_zero.GetSize(); ++i)
         {
-            both_layers[i] = layer_zero[i];
-            both_layers[layer_zero.GetSize() + i] = layer_one[i];
+            *both_layers[i] = *layer_zero[i];
+            *both_layers[layer_zero.GetSize() + i] = *layer_one[i];
         }
         UploadGrid(fixture.device, fixture.GetQueue(), source, {both_layers.GetData(), both_layers.GetSize()});
 
@@ -8347,7 +8347,7 @@ TEST_CASE("Forge copies from a texture into a buffer", "[forge]")
                         REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToTransferSource(source)) == ErrorCode::Success);
                         REQUIRE(command_buffer.CmdCopyTextureToBuffer(source, buffer, {&region, 1}) == ErrorCode::Success);
                     }) == ErrorCode::Success);
-        Opal::DynamicArray<u8> out(k_buffer_size);
+        Opal::DynamicArray<u8> out = Opal::DynamicArray<u8>::Create(k_buffer_size).GetValue();
         REQUIRE(buffer.Read(out) == ErrorCode::Success);
 
         // One layer is row_length * layer_height texels apart from the next, which is larger than the box
@@ -8371,7 +8371,7 @@ TEST_CASE("Forge copies from a texture into a buffer", "[forge]")
         {
             const i32 index = (2 * k_row_length) * 4 + byte;
             INFO("byte " << index << " of the gap between the layers");
-            REQUIRE(out[index] == k_sentinel);
+            REQUIRE(*out[index] == k_sentinel);
         }
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -8383,13 +8383,13 @@ namespace
 /** Pixels whose every texel differs from every other, so a copy that shifted or mirrored shows up. */
 Opal::DynamicArray<u8> MakeTexelGradient(i32 width, i32 height, i32 layer_count = 1)
 {
-    Opal::DynamicArray<u8> pixels(width * height * layer_count * 4);
+    Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(width * height * layer_count * 4).GetValue();
     for (i32 texel = 0; texel < width * height * layer_count; ++texel)
     {
-        pixels[texel * 4 + 0] = static_cast<u8>(texel * 16 + 1);
-        pixels[texel * 4 + 1] = static_cast<u8>(255 - texel * 16);
-        pixels[texel * 4 + 2] = static_cast<u8>(texel * 8 + 3);
-        pixels[texel * 4 + 3] = 255;
+        *pixels[texel * 4 + 0] = static_cast<u8>(texel * 16 + 1);
+        *pixels[texel * 4 + 1] = static_cast<u8>(255 - texel * 16);
+        *pixels[texel * 4 + 2] = static_cast<u8>(texel * 8 + 3);
+        *pixels[texel * 4 + 3] = 255;
     }
     return pixels;
 }
@@ -8397,13 +8397,13 @@ Opal::DynamicArray<u8> MakeTexelGradient(i32 width, i32 height, i32 layer_count 
 /** Every texel of a level, one colour, for a destination whose untouched parts have to be recognisable. */
 Opal::DynamicArray<u8> MakeFlatPixels(i32 texel_count, u8 red, u8 green, u8 blue)
 {
-    Opal::DynamicArray<u8> pixels(texel_count * 4);
+    Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(texel_count * 4).GetValue();
     for (i32 texel = 0; texel < texel_count; ++texel)
     {
-        pixels[texel * 4 + 0] = red;
-        pixels[texel * 4 + 1] = green;
-        pixels[texel * 4 + 2] = blue;
-        pixels[texel * 4 + 3] = 255;
+        *pixels[texel * 4 + 0] = red;
+        *pixels[texel * 4 + 1] = green;
+        *pixels[texel * 4 + 2] = blue;
+        *pixels[texel * 4 + 3] = 255;
     }
     return pixels;
 }
@@ -8450,7 +8450,7 @@ TEST_CASE("Forge copies one texture into another", "[forge]")
         const Forge::TextureCopyRegion region{};
         copy_regions(source, destination, {&region, 1});
 
-        Opal::DynamicArray<u8> read_back(k_side * k_side * 4);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_side * k_side * 4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), destination, read_back, 0,
                                        Forge::ImageLayout::TransferSource) == ErrorCode::Success);
         REQUIRE(CountMismatches({source_pixels.GetData(), source_pixels.GetSize()}, {read_back.GetData(), read_back.GetSize()}) == 0);
@@ -8476,7 +8476,7 @@ TEST_CASE("Forge copies one texture into another", "[forge]")
             .source_offset = {k_box, 0, 0}, .destination_offset = {0, k_box, 0}, .extent = {k_box, k_box, 1}};
         copy_regions(source, destination, {&region, 1});
 
-        Opal::DynamicArray<u8> read_back(k_side * k_side * 4);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_side * k_side * 4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), destination, read_back, 0,
                                        Forge::ImageLayout::TransferSource) == ErrorCode::Success);
         for (i32 y = 0; y < k_side; ++y)
@@ -8489,15 +8489,15 @@ TEST_CASE("Forge copies one texture into another", "[forge]")
                 if (inside_box)
                 {
                     const i32 source_texel = ((y - k_box) * k_side + x + k_box) * 4;
-                    REQUIRE(read_back[destination_texel + 0] == source_pixels[source_texel + 0]);
-                    REQUIRE(read_back[destination_texel + 1] == source_pixels[source_texel + 1]);
-                    REQUIRE(read_back[destination_texel + 2] == source_pixels[source_texel + 2]);
+                    REQUIRE(*read_back[destination_texel + 0] == *source_pixels[source_texel + 0]);
+                    REQUIRE(*read_back[destination_texel + 1] == *source_pixels[source_texel + 1]);
+                    REQUIRE(*read_back[destination_texel + 2] == *source_pixels[source_texel + 2]);
                 }
                 else
                 {
-                    REQUIRE(static_cast<i32>(read_back[destination_texel + 0]) == 7);
-                    REQUIRE(static_cast<i32>(read_back[destination_texel + 1]) == 7);
-                    REQUIRE(static_cast<i32>(read_back[destination_texel + 2]) == 7);
+                    REQUIRE(static_cast<i32>(*read_back[destination_texel + 0]) == 7);
+                    REQUIRE(static_cast<i32>(*read_back[destination_texel + 1]) == 7);
+                    REQUIRE(static_cast<i32>(*read_back[destination_texel + 2]) == 7);
                 }
             }
         }
@@ -8525,14 +8525,14 @@ TEST_CASE("Forge copies one texture into another", "[forge]")
         const Forge::TextureCopyRegion region{.destination = {.mip_level = 1}};
         copy_regions(source, destination, {&region, 1});
 
-        Opal::DynamicArray<u8> second_level(k_half * k_half * 4);
+        Opal::DynamicArray<u8> second_level = Opal::DynamicArray<u8>::Create(k_half * k_half * 4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), destination, second_level, 1,
                                        Forge::ImageLayout::TransferSource) == ErrorCode::Success);
         REQUIRE(CountMismatches({source_pixels.GetData(), source_pixels.GetSize()}, {second_level.GetData(), second_level.GetSize()}) == 0);
 
         // And the level beside it is the filler still, so the copy went to the level it named and not to
         // whichever one the destination starts at.
-        Opal::DynamicArray<u8> top_level(k_side * k_side * 4);
+        Opal::DynamicArray<u8> top_level = Opal::DynamicArray<u8>::Create(k_side * k_side * 4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), destination, top_level, 0,
                                        Forge::ImageLayout::TransferSource) == ErrorCode::Success);
         REQUIRE(CountMismatches({top_filler.GetData(), top_filler.GetSize()}, {top_level.GetData(), top_level.GetSize()}) == 0);
@@ -8570,7 +8570,7 @@ TEST_CASE("Forge copies one texture into another", "[forge]")
         // Both layers come back at once, packed one after the other, which is what a readback of a mip level
         // of an array hands over.
         const i32 layer_size = k_side * k_side * 4;
-        Opal::DynamicArray<u8> read_back(layer_size * 2);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(layer_size * 2).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), destination, read_back, 0,
                                        Forge::ImageLayout::TransferSource) == ErrorCode::Success);
         REQUIRE(CountMismatches({source_pixels.GetData() + layer_size, layer_size}, {read_back.GetData(), layer_size}) == 0);
@@ -8814,7 +8814,7 @@ TEST_CASE("Forge barrier batches", "[forge]")
         const Forge::Buffer copied = ForgeTest::Unwrap(Forge::Buffer::Create(fixture.device, {.size = k_element_count * sizeof(u32),
                                                     .usage = Forge::BufferUsageBits::TransferDestination,
                                                     .host_access = Forge::HostAccess::Random}));
-        const Opal::DynamicArray<u8> zeros(k_element_count * sizeof(u32));
+        const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(k_element_count * sizeof(u32)).GetValue();
         REQUIRE(copied.Update(zeros) == ErrorCode::Success);
         Forge::Texture texture = MakeGridTexture(fixture.device, fixture.GetQueue(), k_side, k_side, 33);
 
@@ -8860,11 +8860,11 @@ TEST_CASE("Forge barrier batches", "[forge]")
         Opal::DynamicArray<Forge::TextureBarrier> barriers;
         for (i32 i = 0; i < k_texture_count; ++i)
         {
-            textures.PushBack(MakeGridTexture(fixture.device, fixture.GetQueue(), k_side, k_side, static_cast<u8>(60 + i)));
+            REQUIRE(textures.PushBack(MakeGridTexture(fixture.device, fixture.GetQueue(), k_side, k_side, static_cast<u8>(60 + i))) == Opal::ErrorCode::Success);
         }
         for (i32 i = 0; i < k_texture_count; ++i)
         {
-            barriers.PushBack(ForgeTest::Unwrap(Forge::TextureBarrier::ToTransferSource(textures[i])));
+            REQUIRE(barriers.PushBack(ForgeTest::Unwrap(Forge::TextureBarrier::ToTransferSource(*textures[i]))) == Opal::ErrorCode::Success);
         }
         REQUIRE(Forge::ImmediateSubmit(
                     fixture.device, fixture.GetQueue(), [&](Forge::CommandBuffer& command_buffer)
@@ -8874,8 +8874,8 @@ TEST_CASE("Forge barrier batches", "[forge]")
         for (i32 i = 0; i < k_texture_count; ++i)
         {
             INFO("texture " << i);
-            REQUIRE(ForgeTest::Unwrap(textures[i].GetCurrentLayout()) == Forge::ImageLayout::TransferSource);
-            const Opal::DynamicArray<u8> pixels = ReadColorPixels(fixture, textures[i], k_side);
+            REQUIRE(ForgeTest::Unwrap(textures[i]->GetCurrentLayout()) == Forge::ImageLayout::TransferSource);
+            const Opal::DynamicArray<u8> pixels = ReadColorPixels(fixture, *textures[i], k_side);
             const Opal::DynamicArray<u8> expected = MakeTexelGrid(k_side, k_side, static_cast<u8>(60 + i));
             REQUIRE(CountMismatches(expected, pixels) == 0);
         }
@@ -9014,7 +9014,7 @@ TEST_CASE("Forge barrier presets", "[forge]")
                                }) == ErrorCode::Success);
 
         // The copy is last, so what is in the buffer is what it wrote.
-        Opal::DynamicArray<u8> out(replacement.GetSize());
+        Opal::DynamicArray<u8> out = Opal::DynamicArray<u8>::Create(replacement.GetSize()).GetValue();
         REQUIRE(shared.Read(out) == ErrorCode::Success);
         REQUIRE(CountMismatches(replacement, out) == 0);
     }
@@ -9084,12 +9084,12 @@ TEST_CASE("Forge a descriptor written after the set was bound", "[forge]")
     /** The buffer the dispatch wrote, element by element, against what the shader computes. */
     auto require_written = [&](const Forge::Buffer& output, bool expect_written)
     {
-        Opal::DynamicArray<u32> values(k_element_count);
+        Opal::DynamicArray<u32> values = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
         REQUIRE(output.Read({reinterpret_cast<u8*>(values.GetData()), values.GetSize() * sizeof(u32)}) == ErrorCode::Success);
         for (i32 i = 0; i < k_element_count; ++i)
         {
             INFO("element " << i);
-            REQUIRE(values[i] == (expect_written ? static_cast<u32>(i) + 7 : 0u));
+            REQUIRE(*values[i] == (expect_written ? static_cast<u32>(i) + 7 : 0u));
         }
     };
 
@@ -9105,7 +9105,7 @@ TEST_CASE("Forge a descriptor written after the set was bound", "[forge]")
 
         Forge::ComputePipelineDesc pipeline_desc;
         pipeline_desc.shader = shader;
-        pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+        REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
         const Forge::Buffer bound_at_record = MakeWipedOutput(fixture.device, k_element_count);
@@ -9142,7 +9142,7 @@ TEST_CASE("Forge a descriptor written after the set was bound", "[forge]")
 
         Forge::ComputePipelineDesc pipeline_desc;
         pipeline_desc.shader = shader;
-        pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+        REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
         const Forge::Buffer read_by_the_shader = MakeWipedOutput(fixture.device, k_element_count);
@@ -9220,7 +9220,7 @@ TEST_CASE("Forge a layout checked against a set index other than zero", "[forge]
     {
         Forge::DescriptorSetLayoutDesc layout_desc;
         REQUIRE(layout_desc.AddBinding(binding, Forge::DescriptorType::StorageBuffer, 1, ShaderTypeBits::Compute) == ErrorCode::Success);
-        layout_desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(shader));
+        REQUIRE(layout_desc.shaders.PushBack(Opal::Ref<const Forge::Shader>(shader)) == Opal::ErrorCode::Success);
         layout_desc.set_index = set_index;
         return Forge::DescriptorSetLayout::Create(fixture.device, layout_desc);
     };
@@ -9243,14 +9243,14 @@ TEST_CASE("Forge a layout checked against a set index other than zero", "[forge]
 
         Forge::ComputePipelineDesc pipeline_desc;
         pipeline_desc.shader = shader;
-        pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(first_layout));
-        pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(second_layout));
+        REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(first_layout)) == Opal::ErrorCode::Success);
+        REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(second_layout)) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
-        Opal::DynamicArray<u32> input_values(k_element_count);
+        Opal::DynamicArray<u32> input_values = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
         for (i32 i = 0; i < k_element_count; ++i)
         {
-            input_values[i] = static_cast<u32>(i) + 500;
+            *input_values[i] = static_cast<u32>(i) + 500;
         }
         const Forge::Buffer input = ForgeTest::Unwrap(
             Forge::Buffer::Create(fixture.device, {.size = k_element_count * sizeof(u32),
@@ -9264,23 +9264,23 @@ TEST_CASE("Forge a layout checked against a set index other than zero", "[forge]
         REQUIRE(first_set.Update("first", input) == ErrorCode::Success);
         REQUIRE(second_set.Update("second", output) == ErrorCode::Success);
 
-        const Opal::InPlaceArray<Opal::Ref<const Forge::DescriptorSet>, 2> sets{Opal::Ref<const Forge::DescriptorSet>(first_set),
-                                                                                Opal::Ref<const Forge::DescriptorSet>(second_set)};
+        const Opal::Ref<const Forge::DescriptorSet> sets[2] = {Opal::Ref<const Forge::DescriptorSet>(first_set),
+                                                               Opal::Ref<const Forge::DescriptorSet>(second_set)};
         REQUIRE(Forge::ImmediateSubmit(fixture.device, fixture.GetQueue(),
                                        [&](Forge::CommandBuffer& command_buffer)
                                        {
                                            REQUIRE(command_buffer.CmdBindPipeline(pipeline) == ErrorCode::Success);
-                                           REQUIRE(command_buffer.CmdBindDescriptorSets(pipeline, {sets.GetData(), 2}) ==
+                                           REQUIRE(command_buffer.CmdBindDescriptorSets(pipeline, {sets, 2}) ==
                                                    ErrorCode::Success);
                                            REQUIRE(command_buffer.CmdDispatch(1) == ErrorCode::Success);
                                        }) == ErrorCode::Success);
 
-        Opal::DynamicArray<u32> values(k_element_count);
+        Opal::DynamicArray<u32> values = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
         REQUIRE(output.Read({reinterpret_cast<u8*>(values.GetData()), values.GetSize() * sizeof(u32)}) == ErrorCode::Success);
         for (i32 i = 0; i < k_element_count; ++i)
         {
             INFO("element " << i);
-            REQUIRE(values[i] == input_values[i] * 2);
+            REQUIRE(*values[i] == *input_values[i] * 2);
         }
     }
     SECTION("A layout that leaves a binding of its set undeclared is refused")
@@ -9324,16 +9324,16 @@ TEST_CASE("Forge binding several descriptor sets at once", "[forge]")
                                                                    {.entry_point = "main_two_sets", .cache = GetShaderCache()}));
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(first_layout));
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(second_layout));
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(first_layout)) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(second_layout)) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     // Distinct values per element, so a shader that read the wrong set would produce a pattern rather than
     // one wrong number.
-    Opal::DynamicArray<u32> input_values(k_element_count);
+    Opal::DynamicArray<u32> input_values = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
     for (i32 i = 0; i < k_element_count; ++i)
     {
-        input_values[i] = static_cast<u32>(i) + 500;
+        *input_values[i] = static_cast<u32>(i) + 500;
     }
     const Forge::Buffer input = ForgeTest::Unwrap(Forge::Buffer::Create(fixture.device, {.size = k_element_count * sizeof(u32),
                                                .usage = Forge::BufferUsageBits::StorageBuffer,
@@ -9342,12 +9342,12 @@ TEST_CASE("Forge binding several descriptor sets at once", "[forge]")
 
     auto require_doubled = [&](const Forge::Buffer& output)
     {
-        Opal::DynamicArray<u32> values(k_element_count);
+        Opal::DynamicArray<u32> values = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
         REQUIRE(output.Read({reinterpret_cast<u8*>(values.GetData()), values.GetSize() * sizeof(u32)}) == ErrorCode::Success);
         for (i32 i = 0; i < k_element_count; ++i)
         {
             INFO("element " << i);
-            REQUIRE(values[i] == input_values[i] * 2);
+            REQUIRE(*values[i] == *input_values[i] * 2);
         }
     };
 
@@ -9359,13 +9359,13 @@ TEST_CASE("Forge binding several descriptor sets at once", "[forge]")
         REQUIRE(first.Update(0, input) == ErrorCode::Success);
         REQUIRE(second.Update(0, output) == ErrorCode::Success);
 
-        const Opal::InPlaceArray<Opal::Ref<const Forge::DescriptorSet>, 2> sets{Opal::Ref<const Forge::DescriptorSet>(first),
+        const Opal::Ref<const Forge::DescriptorSet> sets[2] = {Opal::Ref<const Forge::DescriptorSet>(first),
                                                                                 Opal::Ref<const Forge::DescriptorSet>(second)};
         REQUIRE(Forge::ImmediateSubmit(fixture.device, fixture.GetQueue(),
                                [&](Forge::CommandBuffer& command_buffer)
                                {
                                    REQUIRE(command_buffer.CmdBindPipeline(pipeline) == ErrorCode::Success);
-                                   REQUIRE(command_buffer.CmdBindDescriptorSets(pipeline, {sets.GetData(), 2}) == ErrorCode::Success);
+                                   REQUIRE(command_buffer.CmdBindDescriptorSets(pipeline, {sets, 2}) == ErrorCode::Success);
                                    REQUIRE(command_buffer.CmdDispatch(1) == ErrorCode::Success);
                                }) == ErrorCode::Success);
         require_doubled(output);
@@ -9380,13 +9380,13 @@ TEST_CASE("Forge binding several descriptor sets at once", "[forge]")
         REQUIRE(first.Update(0, input) == ErrorCode::Success);
         REQUIRE(second.Update(0, output) == ErrorCode::Success);
 
-        const Opal::InPlaceArray<Opal::Ref<const Forge::DescriptorSet>, 1> sets{Opal::Ref<const Forge::DescriptorSet>(second)};
+        const Opal::Ref<const Forge::DescriptorSet> sets[1] = {Opal::Ref<const Forge::DescriptorSet>(second)};
         REQUIRE(Forge::ImmediateSubmit(fixture.device, fixture.GetQueue(),
                                [&](Forge::CommandBuffer& command_buffer)
                                {
                                    REQUIRE(command_buffer.CmdBindPipeline(pipeline) == ErrorCode::Success);
                                    REQUIRE(command_buffer.CmdBindDescriptorSet(pipeline, first, 0) == ErrorCode::Success);
-                                   REQUIRE(command_buffer.CmdBindDescriptorSets(pipeline, {sets.GetData(), 1}, 1) == ErrorCode::Success);
+                                   REQUIRE(command_buffer.CmdBindDescriptorSets(pipeline, {sets, 1}, 1) == ErrorCode::Success);
                                    REQUIRE(command_buffer.CmdDispatch(1) == ErrorCode::Success);
                                }) == ErrorCode::Success);
         require_doubled(output);
@@ -9495,10 +9495,10 @@ DepthPassResult RenderWithDepth(ForgeFixture& fixture, Forge::Texture& color, Fo
                             ErrorCode::Success);
                     const Forge::RenderingDesc rendering_desc{
                         .render_area_extent = {side, side},
-                        .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color,
+                        .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color,
                                                                              .load_operation = Forge::AttachmentLoadOperation::Clear,
                                                                              .store_operation = Forge::AttachmentStoreOperation::Store,
-                                                                             .clear_value = color_clear}},
+                                                                             .clear_value = color_clear}}).GetValue(),
                         .depth_attachment = Forge::RenderingAttachmentDesc{.texture = depth,
                                                                            .load_operation = Forge::AttachmentLoadOperation::Clear,
                                                                            .store_operation = Forge::AttachmentStoreOperation::Store,
@@ -9513,10 +9513,10 @@ DepthPassResult RenderWithDepth(ForgeFixture& fixture, Forge::Texture& color, Fo
 
     DepthPassResult result;
     result.pixels = ReadColorPixels(fixture, color, side);
-    Opal::DynamicArray<u8> depth_bytes(side * side * static_cast<i32>(sizeof(f32)));
+    Opal::DynamicArray<u8> depth_bytes = Opal::DynamicArray<u8>::Create(side * side * static_cast<i32>(sizeof(f32))).GetValue();
     REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), depth, depth_bytes, 0, Forge::ImageLayout::TransferSource) ==
             ErrorCode::Success);
-    result.depths = Opal::DynamicArray<f32>(side * side);
+    result.depths = Opal::DynamicArray<f32>::Create(side * side).GetValue();
     memcpy(result.depths.GetData(), depth_bytes.GetData(), depth_bytes.GetSize());
     return result;
 }
@@ -9525,7 +9525,7 @@ DepthPassResult RenderWithDepth(ForgeFixture& fixture, Forge::Texture& color, Fo
 bool IsCovered(const Opal::DynamicArray<u8>& pixels, i32 side, i32 x, i32 y)
 {
     const i32 base = (y * side + x) * 4;
-    return pixels[base] == 0 && pixels[base + 1] == 255;
+    return *pixels[base] == 0 && *pixels[base + 1] == 255;
 }
 
 i32 CountCovered(const Opal::DynamicArray<u8>& pixels, i32 side)
@@ -9927,7 +9927,7 @@ TEST_CASE("Forge wide lines", "[forge]")
             {
                 if (IsCovered(pixels, k_side, x, y))
                 {
-                    rows.PushBack(y);
+                    REQUIRE(rows.PushBack(y) == Opal::ErrorCode::Success);
                     break;
                 }
             }
@@ -9937,7 +9937,7 @@ TEST_CASE("Forge wide lines", "[forge]")
 
     const Opal::DynamicArray<i32> thin = rows_covered(1.0f);
     REQUIRE(thin.GetSize() == 1);
-    REQUIRE(thin[0] == k_line_row);
+    REQUIRE(*thin[0] == k_line_row);
 
     // Three pixels wide, which a device with the feature draws as a band centred on the line. How the band
     // is placed is the driver's to decide - the rule covers a rectangle around the segment and the rounding
@@ -9947,9 +9947,9 @@ TEST_CASE("Forge wide lines", "[forge]")
     REQUIRE(wide.GetSize() > thin.GetSize());
     for (i32 i = 0; i < wide.GetSize(); ++i)
     {
-        INFO("covered row " << wide[i]);
-        REQUIRE(wide[i] >= k_line_row - 1);
-        REQUIRE(wide[i] <= k_line_row + 1);
+        INFO("covered row " << *wide[i]);
+        REQUIRE(*wide[i] >= k_line_row - 1);
+        REQUIRE(*wide[i] <= k_line_row + 1);
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
 }
@@ -10003,8 +10003,8 @@ TEST_CASE("Forge instancing through a second vertex binding", "[forge]")
     pipeline_desc.vertex_input.AddBinding(1, sizeof(InstanceData), DataRepetition::PerInstance);
     REQUIRE(pipeline_desc.vertex_input.AddAttribute(1, 1, PixelFormat::R32G32_SFLOAT, 0) == ErrorCode::Success);
     REQUIRE(pipeline_desc.vertex_input.AddAttribute(1, 2, PixelFormat::R32_UINT, 2 * sizeof(f32)) == ErrorCode::Success);
-    pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-    pipeline_desc.color_attachment_formats.PushBack(k_format);
+    REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.color_attachment_formats.PushBack(k_format) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     // Each quarter has to carry the bits of its own instance value, so an instance that read the wrong entry
@@ -10022,9 +10022,9 @@ TEST_CASE("Forge instancing through a second vertex binding", "[forge]")
                 {
                     const i32 base = (y * k_side + x) * 4;
                     INFO("instance " << instance << " texel " << x << "," << y);
-                    REQUIRE(static_cast<i32>(pixels[base + 0]) == ((value & 1) != 0 ? 255 : 0));
-                    REQUIRE(static_cast<i32>(pixels[base + 1]) == ((value & 2) != 0 ? 255 : 0));
-                    REQUIRE(static_cast<i32>(pixels[base + 2]) == ((value & 4) != 0 ? 255 : 0));
+                    REQUIRE(static_cast<i32>(*pixels[base + 0]) == ((value & 1) != 0 ? 255 : 0));
+                    REQUIRE(static_cast<i32>(*pixels[base + 1]) == ((value & 2) != 0 ? 255 : 0));
+                    REQUIRE(static_cast<i32>(*pixels[base + 2]) == ((value & 4) != 0 ? 255 : 0));
                 }
             }
         }
@@ -10123,7 +10123,7 @@ TEST_CASE("Forge viewport and scissor", "[forge]")
         {
             for (i32 x = 0; x < k_side; ++x)
             {
-                halves[x < k_half ? 0 : 1] += IsCovered(pixels, k_side, x, y) ? 1 : 0;
+                *halves[x < k_half ? 0 : 1] += IsCovered(pixels, k_side, x, y) ? 1 : 0;
             }
         }
         return halves;
@@ -10144,9 +10144,9 @@ TEST_CASE("Forge viewport and scissor", "[forge]")
                              REQUIRE(command_buffer.CmdDraw(3) == ErrorCode::Success);
                          });
         const Opal::InPlaceArray<i32, 2> halves = count_halves(pixels);
-        INFO("left " << halves[0] << ", right " << halves[1]);
-        REQUIRE(halves[0] == k_half * k_side);
-        REQUIRE(halves[1] == 0);
+        INFO("left " << *halves[0] << ", right " << *halves[1]);
+        REQUIRE(*halves[0] == k_half * k_side);
+        REQUIRE(*halves[1] == 0);
     }
     SECTION("A viewport over half the target squeezes the triangle into that half")
     {
@@ -10162,9 +10162,9 @@ TEST_CASE("Forge viewport and scissor", "[forge]")
                              REQUIRE(command_buffer.CmdDraw(3) == ErrorCode::Success);
                          });
         const Opal::InPlaceArray<i32, 2> halves = count_halves(pixels);
-        INFO("left " << halves[0] << ", right " << halves[1]);
-        REQUIRE(halves[0] == 0);
-        REQUIRE(halves[1] == k_half * k_side);
+        INFO("left " << *halves[0] << ", right " << *halves[1]);
+        REQUIRE(*halves[0] == 0);
+        REQUIRE(*halves[1] == k_half * k_side);
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
 }
@@ -10175,13 +10175,13 @@ namespace
 /** The fullscreen triangle again, with a z the case picks, since both cases below are about where z lands. */
 Opal::DynamicArray<f32> MakeFullscreenTriangleAt(f32 z)
 {
-    Opal::DynamicArray<f32> vertices(9);
+    Opal::DynamicArray<f32> vertices = Opal::DynamicArray<f32>::Create(9).GetValue();
     const f32 positions[] = {-1.0f, -1.0f, 3.0f, -1.0f, -1.0f, 3.0f};
     for (i32 corner = 0; corner < 3; ++corner)
     {
-        vertices[corner * 3 + 0] = positions[corner * 2 + 0];
-        vertices[corner * 3 + 1] = positions[corner * 2 + 1];
-        vertices[corner * 3 + 2] = z;
+        *vertices[corner * 3 + 0] = positions[corner * 2 + 0];
+        *vertices[corner * 3 + 1] = positions[corner * 2 + 1];
+        *vertices[corner * 3 + 2] = z;
     }
     return vertices;
 }
@@ -10198,8 +10198,8 @@ Opal::Expected<Forge::Pipeline, ErrorCode> MakeDepthPipeline(const Forge::Device
     pipeline_desc.rasterizer.depth_clamp = depth_clamp;
     pipeline_desc.vertex_input.AddBinding(0, 3 * sizeof(f32), DataRepetition::PerVertex);
     REQUIRE(pipeline_desc.vertex_input.AddAttribute(0, 0, PixelFormat::R32G32B32_SFLOAT, 0) == ErrorCode::Success);
-    pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-    pipeline_desc.color_attachment_formats.PushBack(color_format);
+    REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.color_attachment_formats.PushBack(color_format) == Opal::ErrorCode::Success);
     if (depth_format != PixelFormat::Undefined)
     {
         // Writes need the test on: Vulkan only writes depth for a fragment that passed it, so a comparator
@@ -10264,8 +10264,8 @@ TEST_CASE("Forge viewport depth range", "[forge]")
         const Opal::DynamicArray<f32> values = depth_through_range(0.0f, 1.0f);
         for (i32 i = 0; i < values.GetSize(); ++i)
         {
-            INFO("texel " << i << " depth " << values[i]);
-            REQUIRE(values[i] == Catch::Approx(0.0f).margin(0.001));
+            INFO("texel " << i << " depth " << *values[i]);
+            REQUIRE(*values[i] == Catch::Approx(0.0f).margin(0.001));
         }
     }
     SECTION("A narrowed range maps the same z onto the near end of it")
@@ -10275,8 +10275,8 @@ TEST_CASE("Forge viewport depth range", "[forge]")
         const Opal::DynamicArray<f32> values = depth_through_range(0.25f, 0.75f);
         for (i32 i = 0; i < values.GetSize(); ++i)
         {
-            INFO("texel " << i << " depth " << values[i]);
-            REQUIRE(values[i] == Catch::Approx(0.25f).margin(0.001));
+            INFO("texel " << i << " depth " << *values[i]);
+            REQUIRE(*values[i] == Catch::Approx(0.25f).margin(0.001));
         }
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -10386,12 +10386,12 @@ float4 main_color_fragment() : SV_Target
 Opal::DynamicArray<f32> MakeFullTargetQuad(f32 z)
 {
     const f32 corners[] = {-1.0f, -1.0f, 1.0f, -1.0f, 1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f};
-    Opal::DynamicArray<f32> vertices(18);
+    Opal::DynamicArray<f32> vertices = Opal::DynamicArray<f32>::Create(18).GetValue();
     for (i32 corner = 0; corner < 6; ++corner)
     {
-        vertices[corner * 3 + 0] = corners[corner * 2 + 0];
-        vertices[corner * 3 + 1] = corners[corner * 2 + 1];
-        vertices[corner * 3 + 2] = z;
+        *vertices[corner * 3 + 0] = corners[corner * 2 + 0];
+        *vertices[corner * 3 + 1] = corners[corner * 2 + 1];
+        *vertices[corner * 3 + 2] = z;
     }
     return vertices;
 }
@@ -10400,12 +10400,12 @@ Opal::DynamicArray<f32> MakeFullTargetQuad(f32 z)
 Opal::DynamicArray<f32> MakeLeftHalfQuad(f32 z)
 {
     const f32 corners[] = {-1.0f, -1.0f, 0.0f, -1.0f, 0.0f, 1.0f, -1.0f, -1.0f, 0.0f, 1.0f, -1.0f, 1.0f};
-    Opal::DynamicArray<f32> vertices(18);
+    Opal::DynamicArray<f32> vertices = Opal::DynamicArray<f32>::Create(18).GetValue();
     for (i32 corner = 0; corner < 6; ++corner)
     {
-        vertices[corner * 3 + 0] = corners[corner * 2 + 0];
-        vertices[corner * 3 + 1] = corners[corner * 2 + 1];
-        vertices[corner * 3 + 2] = z;
+        *vertices[corner * 3 + 0] = corners[corner * 2 + 0];
+        *vertices[corner * 3 + 1] = corners[corner * 2 + 1];
+        *vertices[corner * 3 + 2] = z;
     }
     return vertices;
 }
@@ -10434,10 +10434,10 @@ Forge::GraphicsPipelineDesc MakePushedColorPipelineDesc(const Forge::Shader& ver
     pipeline_desc.rasterizer.cull_mode = Face::None;
     pipeline_desc.vertex_input.AddBinding(0, 3 * sizeof(f32), DataRepetition::PerVertex);
     REQUIRE(pipeline_desc.vertex_input.AddAttribute(0, 0, PixelFormat::R32G32B32_SFLOAT, 0) == ErrorCode::Success);
-    pipeline_desc.push_constant_ranges.PushBack(
-        {.shader_stages = ShaderTypeBits::Fragment, .offset = 0, .size = sizeof(Vector4f)});
-    pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-    pipeline_desc.color_attachment_formats.PushBack(color_format);
+    REQUIRE(pipeline_desc.push_constant_ranges.PushBack(
+        {.shader_stages = ShaderTypeBits::Fragment, .offset = 0, .size = sizeof(Vector4f)}) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.color_attachment_formats.PushBack(color_format) == Opal::ErrorCode::Success);
     return pipeline_desc;
 }
 
@@ -10504,11 +10504,11 @@ TEST_CASE("Forge push constants read by two stages", "[forge]")
     const Opal::Ref<const Forge::Shader> shaders[] = {vertex_shader, fragment_shader};
     const Opal::DynamicArray<Forge::PushConstantRange> ranges = Forge::PushConstantRangesFromShaders({shaders, 2});
     REQUIRE(ranges.GetSize() == 1);
-    INFO("range offset " << ranges[0].offset << " size " << ranges[0].size);
-    REQUIRE(ranges[0].offset == 0);
-    REQUIRE(ranges[0].size == sizeof(StagePush));
-    REQUIRE(!!(ranges[0].shader_stages & ShaderTypeBits::Vertex));
-    REQUIRE(!!(ranges[0].shader_stages & ShaderTypeBits::Fragment));
+    INFO("range offset " << ranges[0]->offset << " size " << ranges[0]->size);
+    REQUIRE(ranges[0]->offset == 0);
+    REQUIRE(ranges[0]->size == sizeof(StagePush));
+    REQUIRE(!!(ranges[0]->shader_stages & ShaderTypeBits::Vertex));
+    REQUIRE(!!(ranges[0]->shader_stages & ShaderTypeBits::Fragment));
 
     Forge::GraphicsPipelineDesc pipeline_desc;
     pipeline_desc.vertex_shader = vertex_shader;
@@ -10516,9 +10516,9 @@ TEST_CASE("Forge push constants read by two stages", "[forge]")
     pipeline_desc.rasterizer.cull_mode = Face::None;
     pipeline_desc.vertex_input.AddBinding(0, 3 * sizeof(f32), DataRepetition::PerVertex);
     REQUIRE(pipeline_desc.vertex_input.AddAttribute(0, 0, PixelFormat::R32G32B32_SFLOAT, 0) == ErrorCode::Success);
-    pipeline_desc.push_constant_ranges.PushBack(ranges[0]);
-    pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-    pipeline_desc.color_attachment_formats.PushBack(k_format);
+    REQUIRE(pipeline_desc.push_constant_ranges.PushBack(*ranges[0]) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.color_attachment_formats.PushBack(k_format) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     // The left half of the target, which the shift in the block moves to the right half when it is read.
@@ -10633,10 +10633,10 @@ TEST_CASE("Forge attachment load and store operations", "[forge]")
         {
             const Forge::RenderingDesc rendering_desc{
                 .render_area_extent = {k_side, k_side},
-                .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color,
+                .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color,
                                                                      .load_operation = pass.load_operation,
                                                                      .store_operation = pass.store_operation,
-                                                                     .clear_value = pass.clear_value}}};
+                                                                     .clear_value = pass.clear_value}}).GetValue()};
             REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::Success);
             if (pass.quad != nullptr)
             {
@@ -10792,9 +10792,9 @@ TEST_CASE("Forge depth testing", "[forge]")
         {
             INFO("texel " << i);
             // Green, which the near draw wrote first and the far draw was rejected over.
-            REQUIRE(static_cast<i32>(result.pixels[i * 4 + 0]) == 0);
-            REQUIRE(static_cast<i32>(result.pixels[i * 4 + 1]) == 255);
-            REQUIRE(result.depths[i] == Catch::Approx(0.25f).margin(0.001));
+            REQUIRE(static_cast<i32>(*result.pixels[i * 4 + 0]) == 0);
+            REQUIRE(static_cast<i32>(*result.pixels[i * 4 + 1]) == 255);
+            REQUIRE(*result.depths[i] == Catch::Approx(0.25f).margin(0.001));
         }
     }
     SECTION("Flipping the comparator flips which one survives")
@@ -10805,9 +10805,9 @@ TEST_CASE("Forge depth testing", "[forge]")
         for (i32 i = 0; i < k_side * k_side; ++i)
         {
             INFO("texel " << i);
-            REQUIRE(static_cast<i32>(result.pixels[i * 4 + 0]) == 255);
-            REQUIRE(static_cast<i32>(result.pixels[i * 4 + 1]) == 0);
-            REQUIRE(result.depths[i] == Catch::Approx(0.75f).margin(0.001));
+            REQUIRE(static_cast<i32>(*result.pixels[i * 4 + 0]) == 255);
+            REQUIRE(static_cast<i32>(*result.pixels[i * 4 + 1]) == 0);
+            REQUIRE(*result.depths[i] == Catch::Approx(0.75f).margin(0.001));
         }
     }
     SECTION("Depth writes turned off leave the buffer as the clear left it")
@@ -10819,9 +10819,9 @@ TEST_CASE("Forge depth testing", "[forge]")
         for (i32 i = 0; i < k_side * k_side; ++i)
         {
             INFO("texel " << i);
-            REQUIRE(result.depths[i] == Catch::Approx(1.0f).margin(0.001));
-            REQUIRE(static_cast<i32>(result.pixels[i * 4 + 0]) == 255);
-            REQUIRE(static_cast<i32>(result.pixels[i * 4 + 1]) == 0);
+            REQUIRE(*result.depths[i] == Catch::Approx(1.0f).margin(0.001));
+            REQUIRE(static_cast<i32>(*result.pixels[i * 4 + 0]) == 255);
+            REQUIRE(static_cast<i32>(*result.pixels[i * 4 + 1]) == 0);
         }
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -10894,7 +10894,7 @@ TEST_CASE("Forge depth bias", "[forge]")
                                         ErrorCode::Success);
                                 REQUIRE(command_buffer.CmdDraw(6) == ErrorCode::Success);
                             });
-        return result.depths[0];
+        return *result.depths[0];
     };
 
     auto no_setup = [](Forge::CommandBuffer&) {};
@@ -11001,7 +11001,7 @@ TEST_CASE("Forge a clamped depth bias", "[forge]")
                                         ErrorCode::Success);
                                 REQUIRE(command_buffer.CmdDraw(6) == ErrorCode::Success);
                             });
-        return result.depths[0];
+        return *result.depths[0];
     };
 
     // Unclamped, the bias is large enough to push the quad to the far end of the range. The clamp is the
@@ -11025,7 +11025,7 @@ Opal::DynamicArray<f32> MakeTiltedQuad(f32 z_left, f32 z_right)
     Opal::DynamicArray<f32> vertices = MakeFullTargetQuad(0.0f);
     for (i32 corner = 0; corner < 6; ++corner)
     {
-        vertices[corner * 3 + 2] = vertices[corner * 3 + 0] < 0.0f ? z_left : z_right;
+        *vertices[corner * 3 + 2] = *vertices[corner * 3 + 0] < 0.0f ? z_left : z_right;
     }
     return vertices;
 }
@@ -11117,7 +11117,7 @@ TEST_CASE("Forge the slope factor of the depth bias", "[forge]")
     {
         for (const i32 column : k_columns)
         {
-            const f32 depth = depths[k_row * k_side + column];
+            const f32 depth = *depths[k_row * k_side + column];
             INFO("column " << column << " depth " << depth << " expected " << unbiased_depth(column) + bias);
             REQUIRE(depth == Catch::Approx(unbiased_depth(column) + bias).margin(0.0005));
         }
@@ -11146,8 +11146,8 @@ TEST_CASE("Forge the slope factor of the depth bias", "[forge]")
         const Forge::Pipeline pipeline = make_pipeline(
             {.depth_bias_enabled = true, .depth_bias_slope_factor = k_slope_factor}, Forge::DynamicStateBits::None);
         const Opal::DynamicArray<f32> depths = depths_after_draw(pipeline, flat_quad, no_setup);
-        INFO("depth " << depths[0]);
-        REQUIRE(depths[0] == Catch::Approx(k_bias_quad_depth).margin(0.0001));
+        INFO("depth " << *depths[0]);
+        REQUIRE(*depths[0] == Catch::Approx(k_bias_quad_depth).margin(0.0001));
     }
     SECTION("A pipeline that leaves the bias dynamic takes the slope factor from the command")
     {
@@ -11201,15 +11201,15 @@ u8 ReadStencilValue(ForgeFixture& fixture, Forge::Texture& depth_stencil)
                     REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToTransferSource(depth_stencil)) == ErrorCode::Success);
                     REQUIRE(command_buffer.CmdCopyTextureToBuffer(depth_stencil, staging, {&region, 1}) == ErrorCode::Success);
                 }) == ErrorCode::Success);
-    Opal::DynamicArray<u8> values(k_texel_count);
+    Opal::DynamicArray<u8> values = Opal::DynamicArray<u8>::Create(k_texel_count).GetValue();
     REQUIRE(staging.Read({values.GetData(), values.GetSize()}) == ErrorCode::Success);
     // Every texel was covered by the same draw, so a target that does not agree with itself means the draw
     // did not reach all of it and whichever value came back first would be an accident.
     for (i32 i = 1; i < k_texel_count; ++i)
     {
-        REQUIRE(values[i] == values[0]);
+        REQUIRE(*values[i] == *values[0]);
     }
-    return values[0];
+    return *values[0];
 }
 
 /**
@@ -11234,13 +11234,13 @@ f32 ReadDepthValue(ForgeFixture& fixture, Forge::Texture& depth_stencil)
                     REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToTransferSource(depth_stencil)) == ErrorCode::Success);
                     REQUIRE(command_buffer.CmdCopyTextureToBuffer(depth_stencil, staging, {&region, 1}) == ErrorCode::Success);
                 }) == ErrorCode::Success);
-    Opal::DynamicArray<u32> words(k_texel_count);
+    Opal::DynamicArray<u32> words = Opal::DynamicArray<u32>::Create(k_texel_count).GetValue();
     REQUIRE(staging.Read({reinterpret_cast<u8*>(words.GetData()), words.GetSize() * sizeof(u32)}) == ErrorCode::Success);
     for (i32 i = 1; i < k_texel_count; ++i)
     {
-        REQUIRE(words[i] == words[0]);
+        REQUIRE(*words[i] == *words[0]);
     }
-    return static_cast<f32>(words[0] & 0x00FFFFFF) / 16777215.0f;
+    return static_cast<f32>(*words[0] & 0x00FFFFFF) / 16777215.0f;
 }
 
 /**
@@ -11266,7 +11266,7 @@ Forge::Pipeline MakeStencilWritePipeline(const Forge::Device& device, const Forg
     pipeline_desc.depth_stencil.back_pass = pass_operation;
     pipeline_desc.depth_stencil.front_reference = static_reference;
     pipeline_desc.depth_stencil.back_reference = static_reference;
-    pipeline_desc.color_blend_attachments[0].color_write_mask = Forge::ColorWriteMaskBits::None;
+    pipeline_desc.color_blend_attachments[0]->color_write_mask = Forge::ColorWriteMaskBits::None;
     pipeline_desc.depth_attachment_format = k_table_depth_stencil_format;
     pipeline_desc.stencil_attachment_format = k_table_depth_stencil_format;
     pipeline_desc.dynamic_state = dynamic_state;
@@ -11349,12 +11349,12 @@ void BeginTableRendering(Forge::CommandBuffer& command_buffer, Forge::Texture& c
         .clear_value = Forge::DepthStencilClearValue{1.0f, stencil_clear}};
     const Forge::RenderingDesc rendering_desc{
         .render_area_extent = {k_table_side, k_table_side},
-        .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color,
+        .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color,
                                                              .load_operation = Forge::AttachmentLoadOperation::Clear,
                                                              .store_operation = Forge::AttachmentStoreOperation::Store,
-                                                             .clear_value = Vector4f{1.0f, 0.0f, 0.0f, 1.0f}}},
-        .depth_attachment = depth_stencil_attachment.Clone(),
-        .stencil_attachment = depth_stencil_attachment.Clone()};
+                                                             .clear_value = Vector4f{1.0f, 0.0f, 0.0f, 1.0f}}}).GetValue(),
+        .depth_attachment = depth_stencil_attachment.Clone().GetValue(),
+        .stencil_attachment = depth_stencil_attachment.Clone().GetValue()};
     REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::Success);
     REQUIRE(command_buffer.CmdSetViewport(Vector2f::Zero(), {k_table_side, k_table_side}) == ErrorCode::Success);
     REQUIRE(command_buffer.CmdSetScissor(Vector2i::Zero(), {k_table_side, k_table_side}) == ErrorCode::Success);
@@ -11481,8 +11481,8 @@ TEST_CASE("Forge stencil testing", "[forge]")
                 INFO("texel " << x << "," << y << " inside the mask: " << inside_mask);
                 // Green where the first draw stamped a one, and the red clear everywhere else. The first
                 // draw wrote no colour at all, so the red is the clear rather than anything it left.
-                REQUIRE(static_cast<i32>(pixels[base + 0]) == (inside_mask ? 0 : 255));
-                REQUIRE(static_cast<i32>(pixels[base + 1]) == (inside_mask ? 255 : 0));
+                REQUIRE(static_cast<i32>(*pixels[base + 0]) == (inside_mask ? 0 : 255));
+                REQUIRE(static_cast<i32>(*pixels[base + 1]) == (inside_mask ? 255 : 0));
             }
         }
     }
@@ -11495,7 +11495,7 @@ TEST_CASE("Forge stencil testing", "[forge]")
         REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToColorAttachment(color)) == ErrorCode::Success);
         const Forge::RenderingDesc rendering_desc{
             .render_area_extent = {k_side, k_side},
-            .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color}},
+            .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color}}).GetValue(),
             .stencil_attachment = Forge::RenderingAttachmentDesc{}};
         REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::InvalidArgument);
         REQUIRE(command_buffer.End() == ErrorCode::Success);
@@ -11608,8 +11608,8 @@ TEST_CASE("Forge stencil masks set per draw", "[forge]")
                 const i32 base = (y * k_side + x) * 4;
                 const bool painted = x < k_half ? left : right;
                 INFO("texel " << x << "," << y << " expected painted: " << painted);
-                REQUIRE(static_cast<i32>(pixels[base + 0]) == (painted ? 0 : 255));
-                REQUIRE(static_cast<i32>(pixels[base + 1]) == (painted ? 255 : 0));
+                REQUIRE(static_cast<i32>(*pixels[base + 0]) == (painted ? 0 : 255));
+                REQUIRE(static_cast<i32>(*pixels[base + 1]) == (painted ? 255 : 0));
             }
         }
     };
@@ -11666,7 +11666,7 @@ TEST_CASE("Forge blending", "[forge]")
     auto blend_over_destination = [&](const Forge::ColorBlendDesc& blend)
     {
         Forge::GraphicsPipelineDesc pipeline_desc = MakePushedColorPipelineDesc(vertex_shader, fragment_shader, k_format);
-        pipeline_desc.color_blend_attachments[0] = blend;
+        *pipeline_desc.color_blend_attachments[0] = blend;
         const Forge::Pipeline blend_pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
         Forge::Texture color = MakeColorTarget(fixture.device, k_side, k_format);
@@ -11707,7 +11707,7 @@ TEST_CASE("Forge blending", "[forge]")
         {
             for (i32 channel = 0; channel < 3; ++channel)
             {
-                const i32 actual = pixels[texel * 4 + channel];
+                const i32 actual = *pixels[texel * 4 + channel];
                 INFO("texel " << texel << " channel " << channel << ", expected " << expected[channel] << " got " << actual);
                 REQUIRE(actual >= expected[channel] - 1);
                 REQUIRE(actual <= expected[channel] + 1);
@@ -11720,7 +11720,7 @@ TEST_CASE("Forge blending", "[forge]")
     {
         for (i32 texel = 0; texel < k_side * k_side; ++texel)
         {
-            const i32 actual = pixels[texel * 4 + 3];
+            const i32 actual = *pixels[texel * 4 + 3];
             INFO("texel " << texel << " alpha, expected " << expected << " got " << actual);
             REQUIRE(actual >= expected - 1);
             REQUIRE(actual <= expected + 1);
@@ -11945,15 +11945,15 @@ void main_write_storage(uint3 thread_id : SV_DispatchThreadID)
  */
 Opal::DynamicArray<u8> MakeTwoTexelRow()
 {
-    Opal::DynamicArray<u8> bytes(2 * 4);
-    bytes[0] = 255;
-    bytes[1] = 0;
-    bytes[2] = 0;
-    bytes[3] = 255;
-    bytes[4] = 0;
-    bytes[5] = 255;
-    bytes[6] = 0;
-    bytes[7] = 255;
+    Opal::DynamicArray<u8> bytes = Opal::DynamicArray<u8>::Create(2 * 4).GetValue();
+    *bytes[0] = 255;
+    *bytes[1] = 0;
+    *bytes[2] = 0;
+    *bytes[3] = 255;
+    *bytes[4] = 0;
+    *bytes[5] = 255;
+    *bytes[6] = 0;
+    *bytes[7] = 255;
     return bytes;
 }
 
@@ -11995,7 +11995,7 @@ Vector4f SampleOnce(ForgeFixture& fixture, const SampleHarness& harness, const F
 {
     const Forge::Buffer output = ForgeTest::Unwrap(Forge::Buffer::Create(
         fixture.device, {.size = sizeof(Vector4f), .usage = Forge::BufferUsageBits::StorageBuffer, .host_access = Forge::HostAccess::Random}));
-    const Opal::DynamicArray<u8> zeros(sizeof(Vector4f));
+    const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(sizeof(Vector4f)).GetValue();
     REQUIRE(output.Update(zeros) == ErrorCode::Success);
 
     Forge::DescriptorSet set = ForgeTest::Unwrap(Forge::DescriptorSet::Create(harness.pool, harness.layout));
@@ -12033,9 +12033,9 @@ TEST_CASE("Forge sampler filtering, LOD clamp and immutable samplers", "[forge]"
 
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout));
-    pipeline_desc.push_constant_ranges.PushBack(
-        {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)});
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout)) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.push_constant_ranges.PushBack(
+        {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)}) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     /** The one texture every section here samples: two texels, red then green. */
@@ -12081,15 +12081,15 @@ TEST_CASE("Forge sampler filtering, LOD clamp and immutable samplers", "[forge]"
                                                .mip_level_count = 2,
                                                .usage = Forge::TextureUsageBits::Sampled |
                                                         Forge::TextureUsageBits::TransferDestination}));
-        Opal::DynamicArray<u8> top(2 * 2 * 4);
+        Opal::DynamicArray<u8> top = Opal::DynamicArray<u8>::Create(2 * 2 * 4).GetValue();
         for (i32 texel = 0; texel < 4; ++texel)
         {
-            top[texel * 4 + 0] = 255;
-            top[texel * 4 + 3] = 255;
+            *top[texel * 4 + 0] = 255;
+            *top[texel * 4 + 3] = 255;
         }
-        Opal::DynamicArray<u8> bottom(4);
-        bottom[2] = 255;
-        bottom[3] = 255;
+        Opal::DynamicArray<u8> bottom = Opal::DynamicArray<u8>::Create(4).GetValue();
+        *bottom[2] = 255;
+        *bottom[3] = 255;
         UploadMip(fixture.device, fixture.GetQueue(), mipped, {top.GetData(), top.GetSize()}, 0);
         UploadMip(fixture.device, fixture.GetQueue(), mipped, {bottom.GetData(), bottom.GetSize()}, 1);
 
@@ -12120,25 +12120,25 @@ TEST_CASE("Forge sampler filtering, LOD clamp and immutable samplers", "[forge]"
         const Forge::Sampler ignored = ForgeTest::Unwrap(
             Forge::Sampler::Create(fixture.device, {.min_filter = ImageFilter::Linear, .mag_filter = ImageFilter::Linear}));
 
-        const Opal::InPlaceArray<Opal::Ref<const Forge::Sampler>, 1> baked_samplers{Opal::Ref<const Forge::Sampler>(baked)};
+        const Opal::Ref<const Forge::Sampler> baked_samplers[1] = {Opal::Ref<const Forge::Sampler>(baked)};
         Forge::DescriptorSetLayoutDesc immutable_desc;
         REQUIRE(immutable_desc.AddBinding(0, Forge::DescriptorType::CombinedImageSampler, 1, ShaderTypeBits::Compute,
-                                  {baked_samplers.GetData(), 1}) == ErrorCode::Success);
+                                  {baked_samplers, 1}) == ErrorCode::Success);
         REQUIRE(immutable_desc.AddBinding(1, Forge::DescriptorType::StorageBuffer, 1, ShaderTypeBits::Compute) == ErrorCode::Success);
         const Forge::DescriptorSetLayout immutable_layout =
             ForgeTest::Unwrap(Forge::DescriptorSetLayout::Create(fixture.device, immutable_desc));
 
         Forge::ComputePipelineDesc immutable_pipeline_desc;
         immutable_pipeline_desc.shader = shader;
-        immutable_pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(immutable_layout));
-        immutable_pipeline_desc.push_constant_ranges.PushBack(
-            {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)});
+        REQUIRE(immutable_pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(immutable_layout)) == Opal::ErrorCode::Success);
+        REQUIRE(immutable_pipeline_desc.push_constant_ranges.PushBack(
+            {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)}) == Opal::ErrorCode::Success);
         const Forge::Pipeline immutable_pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, immutable_pipeline_desc));
 
         const Forge::Buffer output = ForgeTest::Unwrap(Forge::Buffer::Create(fixture.device, {.size = sizeof(Vector4f),
                                                     .usage = Forge::BufferUsageBits::StorageBuffer,
                                                     .host_access = Forge::HostAccess::Random}));
-        const Opal::DynamicArray<u8> zeros(sizeof(Vector4f));
+        const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(sizeof(Vector4f)).GetValue();
         REQUIRE(output.Update(zeros) == ErrorCode::Success);
 
         Forge::DescriptorSet set = ForgeTest::Unwrap(Forge::DescriptorSet::Create(harness.pool, immutable_layout));
@@ -12220,8 +12220,8 @@ TEST_CASE("Forge comparison samplers", "[forge]")
         fixture.device, k_compare_sample_source, {.entry_point = "main_sample_compare", .cache = GetShaderCache()}));
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout));
-    pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)});
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout)) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)}) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     auto make_sampler = [&](ImageFilter filter, Comparator comparator)
@@ -12315,8 +12315,8 @@ TEST_CASE("Forge min and max samplers", "[forge]")
             fixture.device, k_combined_sample_source, {.entry_point = "main_sample_combined", .cache = GetShaderCache()}));
         Forge::ComputePipelineDesc pipeline_desc;
         pipeline_desc.shader = shader;
-        pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout));
-        pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)});
+        REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout)) == Opal::ErrorCode::Success);
+        REQUIRE(pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)}) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
         auto sample_between = [&](SamplerReduction reduction)
@@ -12390,9 +12390,9 @@ TEST_CASE("Forge separate sampler and sampled image", "[forge]")
 
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
-    pipeline_desc.push_constant_ranges.PushBack(
-        {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)});
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.push_constant_ranges.PushBack(
+        {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)}) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     Forge::Texture row = ForgeTest::Unwrap(Forge::Texture::Create(fixture.device, {.format = PixelFormat::R8G8B8A8_UNORM,
@@ -12408,7 +12408,7 @@ TEST_CASE("Forge separate sampler and sampled image", "[forge]")
     const Forge::Buffer output = ForgeTest::Unwrap(Forge::Buffer::Create(fixture.device, {.size = sizeof(Vector4f),
                                                 .usage = Forge::BufferUsageBits::StorageBuffer,
                                                 .host_access = Forge::HostAccess::Random}));
-    const Opal::DynamicArray<u8> zeros(sizeof(Vector4f));
+    const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(sizeof(Vector4f)).GetValue();
     REQUIRE(output.Update(zeros) == ErrorCode::Success);
 
     Forge::DescriptorSet set = ForgeTest::Unwrap(Forge::DescriptorSet::Create(pool, layout));
@@ -12460,7 +12460,7 @@ TEST_CASE("Forge storage image writes", "[forge]")
 
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     Forge::Texture storage = ForgeTest::Unwrap(Forge::Texture::Create(fixture.device, {.format = PixelFormat::R8G8B8A8_UNORM,
@@ -12495,10 +12495,10 @@ TEST_CASE("Forge storage image writes", "[forge]")
             const i32 expected_red = static_cast<i32>(static_cast<f32>(x) / 4.0f * 255.0f + 0.5f);
             const i32 expected_green = static_cast<i32>(static_cast<f32>(y) / 4.0f * 255.0f + 0.5f);
             INFO("texel " << x << "," << y);
-            REQUIRE(static_cast<i32>(pixels[base + 0]) >= expected_red - 1);
-            REQUIRE(static_cast<i32>(pixels[base + 0]) <= expected_red + 1);
-            REQUIRE(static_cast<i32>(pixels[base + 1]) >= expected_green - 1);
-            REQUIRE(static_cast<i32>(pixels[base + 1]) <= expected_green + 1);
+            REQUIRE(static_cast<i32>(*pixels[base + 0]) >= expected_red - 1);
+            REQUIRE(static_cast<i32>(*pixels[base + 0]) <= expected_red + 1);
+            REQUIRE(static_cast<i32>(*pixels[base + 1]) >= expected_green - 1);
+            REQUIRE(static_cast<i32>(*pixels[base + 1]) <= expected_green + 1);
         }
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -12525,9 +12525,9 @@ TEST_CASE("Forge texture shapes past a flat two dimensional one", "[forge]")
             Forge::Shader::FromSourceInMemory(fixture.device, source, {.entry_point = entry_point, .cache = GetShaderCache()}));
         Forge::ComputePipelineDesc pipeline_desc;
         pipeline_desc.shader = shader;
-        pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout));
-        pipeline_desc.push_constant_ranges.PushBack(
-            {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(Vector4f)});
+        REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout)) == Opal::ErrorCode::Success);
+        REQUIRE(pipeline_desc.push_constant_ranges.PushBack(
+            {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(Vector4f)}) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
         return SampleOnce(fixture, harness, pipeline, texture, nearest, direction);
     };
@@ -12570,11 +12570,11 @@ TEST_CASE("Forge texture shapes past a flat two dimensional one", "[forge]")
         // Layer order is +X, -X, +Y, -Y, +Z, -Z, so a direction of positive x has to come back as the first.
         // From one rather than from zero: a face whose value is zero reads the same as one that was never
         // written, so the first face would be asserting nothing.
-        Opal::DynamicArray<u8> faces(6 * 4);
+        Opal::DynamicArray<u8> faces = Opal::DynamicArray<u8>::Create(6 * 4).GetValue();
         for (i32 face = 0; face < 6; ++face)
         {
-            faces[face * 4 + 0] = static_cast<u8>((face + 1) * 36);
-            faces[face * 4 + 3] = 255;
+            *faces[face * 4 + 0] = static_cast<u8>((face + 1) * 36);
+            *faces[face * 4 + 3] = 255;
         }
         UploadMip(fixture.device, fixture.GetQueue(), cube, {faces.GetData(), faces.GetSize()}, 0);
 
@@ -12678,15 +12678,15 @@ TEST_CASE("Forge texture shapes past a flat two dimensional one", "[forge]")
                                                     .usage = Forge::TextureUsageBits::Sampled |
                                                              Forge::TextureUsageBits::TransferDestination,
                                                     .subresource_range = {.first_mip_level = 1, .mip_level_count = 1}}));
-        Opal::DynamicArray<u8> top(2 * 2 * 4);
+        Opal::DynamicArray<u8> top = Opal::DynamicArray<u8>::Create(2 * 2 * 4).GetValue();
         for (i32 texel = 0; texel < 4; ++texel)
         {
-            top[texel * 4 + 0] = 255;
-            top[texel * 4 + 3] = 255;
+            *top[texel * 4 + 0] = 255;
+            *top[texel * 4 + 3] = 255;
         }
-        Opal::DynamicArray<u8> bottom(4);
-        bottom[1] = 255;
-        bottom[3] = 255;
+        Opal::DynamicArray<u8> bottom = Opal::DynamicArray<u8>::Create(4).GetValue();
+        *bottom[1] = 255;
+        *bottom[3] = 255;
         UploadMip(fixture.device, fixture.GetQueue(), mipped, {top.GetData(), top.GetSize()}, 0);
         UploadMip(fixture.device, fixture.GetQueue(), mipped, {bottom.GetData(), bottom.GetSize()}, 1);
 
@@ -12810,8 +12810,8 @@ TEST_CASE("Forge views of one texture", "[forge]")
     const SampleHarness harness = MakeSampleHarness(fixture.device, 4);
     Forge::ComputePipelineDesc sample_pipeline_desc;
     sample_pipeline_desc.shader = sample_shader;
-    sample_pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout));
-    sample_pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)});
+    REQUIRE(sample_pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout)) == Opal::ErrorCode::Success);
+    REQUIRE(sample_pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)}) == Opal::ErrorCode::Success);
     const Forge::Pipeline sample_pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, sample_pipeline_desc));
     const Forge::Sampler nearest = ForgeTest::Unwrap(Forge::Sampler::Create(fixture.device, {.min_filter = ImageFilter::Nearest,
                                                                                              .mag_filter = ImageFilter::Nearest,
@@ -12850,8 +12850,8 @@ TEST_CASE("Forge views of one texture", "[forge]")
         const Forge::DescriptorSetLayout layout = ForgeTest::Unwrap(Forge::DescriptorSetLayout::Create(fixture.device, layout_desc));
         Forge::ComputePipelineDesc write_pipeline_desc;
         write_pipeline_desc.shader = write_shader;
-        write_pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
-        write_pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(LevelParams)});
+        REQUIRE(write_pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
+        REQUIRE(write_pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(LevelParams)}) == Opal::ErrorCode::Success);
         const Forge::Pipeline write_pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, write_pipeline_desc));
         const Forge::Sampler unused = ForgeTest::Unwrap(Forge::Sampler::Create(fixture.device, {}));
 
@@ -12859,9 +12859,9 @@ TEST_CASE("Forge views of one texture", "[forge]")
         Opal::DynamicArray<Forge::DescriptorSet> sets;
         for (u32 mip = 0; mip < k_level_count; ++mip)
         {
-            views.PushBack(ForgeTest::Unwrap(Forge::TextureView::Create(fixture.device, chain, {.subresource_range = level(mip)})));
-            sets.PushBack(ForgeTest::Unwrap(Forge::DescriptorSet::Create(pool, layout)));
-            REQUIRE(sets[mip].Update(0, views[mip], unused, Forge::ImageLayout::General) == ErrorCode::Success);
+            REQUIRE(views.PushBack(ForgeTest::Unwrap(Forge::TextureView::Create(fixture.device, chain, {.subresource_range = level(mip)}))) == Opal::ErrorCode::Success);
+            REQUIRE(sets.PushBack(ForgeTest::Unwrap(Forge::DescriptorSet::Create(pool, layout))) == Opal::ErrorCode::Success);
+            REQUIRE(sets[mip]->Update(0, *views[mip], unused, Forge::ImageLayout::General) == ErrorCode::Success);
         }
         REQUIRE(Forge::ImmediateSubmit(fixture.device, fixture.GetQueue(),
                                        [&](Forge::CommandBuffer& command_buffer)
@@ -12876,7 +12876,7 @@ TEST_CASE("Forge views of one texture", "[forge]")
                                                REQUIRE(command_buffer.CmdTextureBarrier(to_general) == ErrorCode::Success);
                                                REQUIRE(ForgeTest::Unwrap(chain.GetCurrentLayout(level(mip))) == Forge::ImageLayout::General);
                                                const LevelParams params{.color = k_level_colors[mip], .side = static_cast<u32>(k_side >> mip)};
-                                               REQUIRE(command_buffer.CmdBindDescriptorSet(write_pipeline, sets[mip]) == ErrorCode::Success);
+                                               REQUIRE(command_buffer.CmdBindDescriptorSet(write_pipeline, *sets[mip]) == ErrorCode::Success);
                                                REQUIRE(command_buffer.CmdPushConstants(write_pipeline, ShaderTypeBits::Compute,
                                                                                        Opal::AsBytes(params)) == ErrorCode::Success);
                                                REQUIRE(command_buffer.CmdDispatch(1) == ErrorCode::Success);
@@ -12913,23 +12913,23 @@ TEST_CASE("Forge views of one texture", "[forge]")
                                            // The render area is the size of the level, not of the texture.
                                            const Forge::RenderingDesc rendering_desc{
                                                .render_area_extent = {k_side / 2, k_side / 2},
-                                               .color_attachments = {Forge::RenderingAttachmentDesc{
+                                               .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{
                                                    .view = second_level,
                                                    .load_operation = Forge::AttachmentLoadOperation::Clear,
                                                    .store_operation = Forge::AttachmentStoreOperation::Store,
-                                                   .clear_value = Vector4f{0.0f, 1.0f, 0.0f, 1.0f}}}};
+                                                   .clear_value = Vector4f{0.0f, 1.0f, 0.0f, 1.0f}}}).GetValue()};
                                            REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::Success);
                                            REQUIRE(command_buffer.CmdEndRendering() == ErrorCode::Success);
                                        }) == ErrorCode::Success);
-        Opal::DynamicArray<u8> pixels((k_side / 2) * (k_side / 2) * 4);
+        Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create((k_side / 2) * (k_side / 2) * 4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), target, pixels, 1, Forge::ImageLayout::TransferSource) ==
                 ErrorCode::Success);
         for (i32 texel = 0; texel < (k_side / 2) * (k_side / 2); ++texel)
         {
             INFO("texel " << texel);
-            REQUIRE(static_cast<i32>(pixels[texel * 4 + 0]) == 0);
-            REQUIRE(static_cast<i32>(pixels[texel * 4 + 1]) == 255);
-            REQUIRE(static_cast<i32>(pixels[texel * 4 + 2]) == 0);
+            REQUIRE(static_cast<i32>(*pixels[texel * 4 + 0]) == 0);
+            REQUIRE(static_cast<i32>(*pixels[texel * 4 + 1]) == 255);
+            REQUIRE(static_cast<i32>(*pixels[texel * 4 + 2]) == 0);
         }
     }
     SECTION("Two layers of one array are sampled as two flat textures")
@@ -13005,7 +13005,7 @@ TEST_CASE("Forge views of one texture", "[forge]")
         REQUIRE(command_buffer.Begin() == ErrorCode::Success);
         REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToColorAttachment(target)) == ErrorCode::Success);
         const Forge::RenderingDesc rendering_desc{.render_area_extent = {k_side, k_side},
-                                                  .color_attachments = {Forge::RenderingAttachmentDesc{.view = both_levels}}};
+                                                  .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.view = both_levels}}).GetValue()};
         REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::InvalidArgument);
         REQUIRE(command_buffer.End() == ErrorCode::Success);
     }
@@ -13035,8 +13035,8 @@ TEST_CASE("Forge a cube array view", "[forge]")
 
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout));
-    pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(Vector4f)});
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout)) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(Vector4f)}) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     // Two cubes of one texel a face, each face a red level of its own, counted from one so that a face
@@ -13049,11 +13049,11 @@ TEST_CASE("Forge a cube array view", "[forge]")
                                                                      .usage = Forge::TextureUsageBits::Sampled |
                                                                               Forge::TextureUsageBits::TransferDestination,
                                                                      .view_type = Forge::TextureViewType::CubeArray}));
-    Opal::DynamicArray<u8> faces(k_layer_count * 4);
+    Opal::DynamicArray<u8> faces = Opal::DynamicArray<u8>::Create(k_layer_count * 4).GetValue();
     for (i32 layer = 0; layer < k_layer_count; ++layer)
     {
-        faces[layer * 4 + 0] = static_cast<u8>((layer + 1) * 20);
-        faces[layer * 4 + 3] = 255;
+        *faces[layer * 4 + 0] = static_cast<u8>((layer + 1) * 20);
+        *faces[layer * 4 + 3] = 255;
     }
     UploadMip(fixture.device, fixture.GetQueue(), cubes, {faces.GetData(), faces.GetSize()}, 0);
 
@@ -13164,7 +13164,7 @@ TEST_CASE("Forge a draw that reads a descriptor set", "[forge]")
     const Forge::DescriptorSetLayout layout = ForgeTest::Unwrap(Forge::DescriptorSetLayout::Create(fixture.device, layout_desc));
 
     Forge::GraphicsPipelineDesc pipeline_desc = MakeFullscreenPipelineDesc(vertex_shader, fragment_shader, k_format);
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     const Forge::Buffer vertices = ForgeTest::Unwrap(
@@ -13218,12 +13218,12 @@ TEST_CASE("Forge a draw that reads a descriptor set", "[forge]")
                 REQUIRE(command_buffer.CmdDraw(3) == ErrorCode::Success);
             },
             Vector4f{0.0f, 0.0f, 1.0f, 1.0f});
-        Opal::DynamicArray<Texel> columns(k_side);
+        Opal::DynamicArray<Texel> columns = Opal::DynamicArray<Texel>::Create(k_side).GetValue();
         for (i32 column = 0; column < k_side; ++column)
         {
             const i32 texel = column * 4;
-            columns[column] = Texel{static_cast<i32>(pixels[texel]), static_cast<i32>(pixels[texel + 1]),
-                                    static_cast<i32>(pixels[texel + 2]), static_cast<i32>(pixels[texel + 3])};
+            *columns[column] = Texel{static_cast<i32>(*pixels[texel]), static_cast<i32>(*pixels[texel + 1]),
+                                    static_cast<i32>(*pixels[texel + 2]), static_cast<i32>(*pixels[texel + 3])};
         }
         return columns;
     };
@@ -13235,9 +13235,9 @@ TEST_CASE("Forge a draw that reads a descriptor set", "[forge]")
         const Opal::DynamicArray<Texel> columns = draw_with({});
         for (i32 column = 0; column < k_side; ++column)
         {
-            INFO("column " << column << " rgba " << columns[column].r << " " << columns[column].g << " " << columns[column].b << " "
-                           << columns[column].a);
-            REQUIRE(columns[column] == (column < 2 ? k_left_texel : k_right_texel));
+            INFO("column " << column << " rgba " << columns[column]->r << " " << columns[column]->g << " " << columns[column]->b << " "
+                           << columns[column]->a);
+            REQUIRE(*columns[column] == (column < 2 ? k_left_texel : k_right_texel));
         }
     }
     SECTION("What the constant buffer holds is what the vertex stage computed with")
@@ -13247,9 +13247,9 @@ TEST_CASE("Forge a draw that reads a descriptor set", "[forge]")
         const Opal::DynamicArray<Texel> columns = draw_with({.scale = {-1.0f, 1.0f}, .bias = {1.0f, 0.0f}});
         for (i32 column = 0; column < k_side; ++column)
         {
-            INFO("column " << column << " rgba " << columns[column].r << " " << columns[column].g << " " << columns[column].b << " "
-                           << columns[column].a);
-            REQUIRE(columns[column] == (column < 2 ? k_right_texel : k_left_texel));
+            INFO("column " << column << " rgba " << columns[column]->r << " " << columns[column]->g << " " << columns[column]->b << " "
+                           << columns[column]->a);
+            REQUIRE(*columns[column] == (column < 2 ? k_right_texel : k_left_texel));
         }
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -13273,7 +13273,7 @@ TEST_CASE("Forge descriptor pool recycling", "[forge]")
 
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     /** Bind one set, dispatch through it, and check the shader wrote what it should have. */
@@ -13282,12 +13282,12 @@ TEST_CASE("Forge descriptor pool recycling", "[forge]")
         const Forge::Buffer output = MakeWipedOutput(fixture.device, k_element_count);
         REQUIRE(set.Update(0, output) == ErrorCode::Success);
         DispatchWithSet(fixture.device, fixture.GetQueue(), pipeline, set);
-        Opal::DynamicArray<u32> values(k_element_count);
+        Opal::DynamicArray<u32> values = Opal::DynamicArray<u32>::Create(k_element_count).GetValue();
         REQUIRE(output.Read({reinterpret_cast<u8*>(values.GetData()), values.GetSize() * sizeof(u32)}) == ErrorCode::Success);
         for (i32 i = 0; i < k_element_count; ++i)
         {
             INFO("element " << i);
-            REQUIRE(values[i] == static_cast<u32>(i) + 7);
+            REQUIRE(*values[i] == static_cast<u32>(i) + 7);
         }
     };
 
@@ -13381,7 +13381,7 @@ TEST_CASE("Forge a dispatch on the async compute queue", "[forge]")
     SECTION("Timestamps on that family are read with its own valid bits")
     {
         const u32 family_index = compute_queue.GetQueueFamilyIndex();
-        const VkQueueFamilyProperties& properties = fixture.device.GetPhysicalDevice().GetQueueFamilyProperties()[family_index];
+        const VkQueueFamilyProperties& properties = *fixture.device.GetPhysicalDevice().GetQueueFamilyProperties()[family_index];
         if (properties.timestampValidBits == 0)
         {
             // A family that can time nothing is named rather than answered with zeroes.
@@ -13435,7 +13435,7 @@ TEST_CASE("Forge transfers on the dedicated transfer queue", "[forge]")
 
     constexpr i32 k_size = 256;
     const Opal::DynamicArray<u8> written = MakeBytes(k_size, 41);
-    const Opal::DynamicArray<u8> zeros(k_size);
+    const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(k_size).GetValue();
 
     SECTION("A buffer copy")
     {
@@ -13448,7 +13448,7 @@ TEST_CASE("Forge transfers on the dedicated transfer queue", "[forge]")
         REQUIRE(Forge::ImmediateSubmit(fixture.device, transfer_queue, [&](Forge::CommandBuffer& command_buffer)
                                        { REQUIRE(command_buffer.CmdCopyBuffer(source, destination) == ErrorCode::Success); }) ==
                 ErrorCode::Success);
-        Opal::DynamicArray<u8> read_back(k_size);
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(k_size).GetValue();
         REQUIRE(destination.Read(read_back) == ErrorCode::Success);
         REQUIRE(CountMismatches(written, read_back) == 0);
     }
@@ -13479,7 +13479,7 @@ TEST_CASE("Forge transfers on the dedicated transfer queue", "[forge]")
                                    }) == ErrorCode::Success);
         REQUIRE(ForgeTest::Unwrap(texture.GetCurrentLayout()) == Forge::ImageLayout::TransferDestination);
 
-        Opal::DynamicArray<u8> read_back(pixels.GetSize());
+        Opal::DynamicArray<u8> read_back = Opal::DynamicArray<u8>::Create(pixels.GetSize()).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, transfer_queue, texture, read_back, 0, Forge::ImageLayout::Undefined) ==
                 ErrorCode::Success);
         REQUIRE(ForgeTest::Unwrap(texture.GetCurrentLayout()) == Forge::ImageLayout::TransferSource);
@@ -13518,7 +13518,7 @@ TEST_CASE("Forge a buffer handed from one queue family to another", "[forge]")
     const Forge::Buffer host_visible = ForgeTest::Unwrap(Forge::Buffer::Create(fixture.device, {.size = k_byte_size,
                                                       .usage = Forge::BufferUsageBits::TransferDestination,
                                                       .host_access = Forge::HostAccess::Random}));
-    const Opal::DynamicArray<u8> zeros(k_byte_size);
+    const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(k_byte_size).GetValue();
     REQUIRE(host_visible.Update(zeros) == ErrorCode::Success);
 
     const Forge::Shader compute_shader = ForgeTest::Unwrap(
@@ -13605,7 +13605,7 @@ TEST_CASE("Forge a texture handed from one queue family to another", "[forge]")
 
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     // Written on one family and read on the other, with nothing host visible in between: a texture the host
@@ -13624,7 +13624,7 @@ TEST_CASE("Forge a texture handed from one queue family to another", "[forge]")
                                                                                {.size = k_side * k_side * 4,
                                                                                 .usage = Forge::BufferUsageBits::TransferDestination,
                                                                                 .host_access = Forge::HostAccess::Random}));
-    const Opal::DynamicArray<u8> zeros(k_side * k_side * 4);
+    const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(k_side * k_side * 4).GetValue();
     REQUIRE(host_visible.Update(zeros) == ErrorCode::Success);
 
     // The release half, on the family that wrote the image. Both halves name the same pair of layouts: a
@@ -13675,7 +13675,7 @@ TEST_CASE("Forge a texture handed from one queue family to another", "[forge]")
             ErrorCode::Success);
     REQUIRE(fence.Wait() == ErrorCode::Success);
 
-    Opal::DynamicArray<u8> pixels(k_side * k_side * 4);
+    Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(k_side * k_side * 4).GetValue();
     REQUIRE(host_visible.Read({pixels.GetData(), pixels.GetSize()}) == ErrorCode::Success);
     for (i32 y = 0; y < k_side; ++y)
     {
@@ -13688,10 +13688,10 @@ TEST_CASE("Forge a texture handed from one queue family to another", "[forge]")
             const i32 expected_red = static_cast<i32>(static_cast<f32>(x) / 4.0f * 255.0f + 0.5f);
             const i32 expected_green = static_cast<i32>(static_cast<f32>(y) / 4.0f * 255.0f + 0.5f);
             INFO("texel " << x << "," << y);
-            REQUIRE(static_cast<i32>(pixels[base + 0]) >= expected_red - 1);
-            REQUIRE(static_cast<i32>(pixels[base + 0]) <= expected_red + 1);
-            REQUIRE(static_cast<i32>(pixels[base + 1]) >= expected_green - 1);
-            REQUIRE(static_cast<i32>(pixels[base + 1]) <= expected_green + 1);
+            REQUIRE(static_cast<i32>(*pixels[base + 0]) >= expected_red - 1);
+            REQUIRE(static_cast<i32>(*pixels[base + 0]) <= expected_red + 1);
+            REQUIRE(static_cast<i32>(*pixels[base + 1]) >= expected_green - 1);
+            REQUIRE(static_cast<i32>(*pixels[base + 1]) <= expected_green + 1);
         }
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -13757,10 +13757,10 @@ TEST_CASE("Forge a depth attachment that is read and not written", "[forge]")
                                 ErrorCode::Success);
                         const Forge::RenderingDesc writing_pass{
                             .render_area_extent = {k_table_side, k_table_side},
-                            .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color,
+                            .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color,
                                                                                  .load_operation = Forge::AttachmentLoadOperation::Clear,
                                                                                  .store_operation = Forge::AttachmentStoreOperation::Store,
-                                                                                 .clear_value = Vector4f{0.0f, 0.0f, 0.0f, 1.0f}}},
+                                                                                 .clear_value = Vector4f{0.0f, 0.0f, 0.0f, 1.0f}}}).GetValue(),
                             .depth_attachment = Forge::RenderingAttachmentDesc{
                                 .texture = depth,
                                 .load_operation = Forge::AttachmentLoadOperation::Clear,
@@ -13795,9 +13795,9 @@ TEST_CASE("Forge a depth attachment that is read and not written", "[forge]")
                         // it, so there is nothing for a store to keep.
                         const Forge::RenderingDesc reading_pass{
                             .render_area_extent = {k_table_side, k_table_side},
-                            .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color,
+                            .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color,
                                                                                  .load_operation = Forge::AttachmentLoadOperation::Load,
-                                                                                 .store_operation = Forge::AttachmentStoreOperation::Store}},
+                                                                                 .store_operation = Forge::AttachmentStoreOperation::Store}}).GetValue(),
                             .depth_attachment =
                                 Forge::RenderingAttachmentDesc{.texture = depth,
                                                                .load_operation = Forge::AttachmentLoadOperation::Load,
@@ -13819,14 +13819,14 @@ TEST_CASE("Forge a depth attachment that is read and not written", "[forge]")
 
         REQUIRE(ForgeTest::Unwrap(depth.GetCurrentLayout()) == Forge::ImageLayout::DepthStencilReadOnly);
 
-        Opal::DynamicArray<u8> pixels(k_table_side * k_table_side * 4);
+        Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(k_table_side * k_table_side * 4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), color, pixels, 0, Forge::ImageLayout::TransferSource) ==
                 ErrorCode::Success);
         // Red, from the quad the test let through. Blue would mean the depth was not being read at all.
-        REQUIRE(static_cast<i32>(pixels[0]) == 255);
-        REQUIRE(static_cast<i32>(pixels[2]) == 0);
+        REQUIRE(static_cast<i32>(*pixels[0]) == 255);
+        REQUIRE(static_cast<i32>(*pixels[2]) == 0);
 
-        Opal::DynamicArray<u8> depth_bytes(k_table_side * k_table_side * sizeof(f32));
+        Opal::DynamicArray<u8> depth_bytes = Opal::DynamicArray<u8>::Create(k_table_side * k_table_side * sizeof(f32)).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), depth, depth_bytes, 0, Forge::ImageLayout::TransferSource) ==
                 ErrorCode::Success);
         f32 written_depth = 0.0f;
@@ -13864,10 +13864,10 @@ TEST_CASE("Forge a depth attachment that is read and not written", "[forge]")
                 REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToDepthStencilAttachment(stencil)) == ErrorCode::Success);
                 const Forge::RenderingDesc rendering_desc{
                     .render_area_extent = {k_table_side, k_table_side},
-                    .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color,
+                    .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color,
                                                                          .load_operation = Forge::AttachmentLoadOperation::Clear,
                                                                          .store_operation = Forge::AttachmentStoreOperation::Store,
-                                                                         .clear_value = Vector4f{0.0f, 0.0f, 0.0f, 1.0f}}},
+                                                                         .clear_value = Vector4f{0.0f, 0.0f, 0.0f, 1.0f}}}).GetValue(),
                     .stencil_attachment =
                         Forge::RenderingAttachmentDesc{.texture = stencil,
                                                        .load_operation = Forge::AttachmentLoadOperation::Clear,
@@ -13911,7 +13911,7 @@ TEST_CASE("Forge a depth attachment that is read and not written", "[forge]")
         REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToDepthStencilAttachment(stencil)) == ErrorCode::Success);
         const Forge::RenderingDesc rendering_desc{
             .render_area_extent = {k_table_side, k_table_side},
-            .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color}},
+            .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color}}).GetValue(),
             .depth_attachment = Forge::RenderingAttachmentDesc{.texture = depth,
                                                                .load_operation = Forge::AttachmentLoadOperation::Load},
             .stencil_attachment = Forge::RenderingAttachmentDesc{.texture = stencil,
@@ -13959,10 +13959,10 @@ TEST_CASE("Forge reading the depth aspect of a combined depth-stencil format", "
                             ErrorCode::Success);
                     const Forge::RenderingDesc rendering_desc{
                         .render_area_extent = {k_table_side, k_table_side},
-                        .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color,
+                        .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color,
                                                                              .load_operation = Forge::AttachmentLoadOperation::Clear,
                                                                              .store_operation = Forge::AttachmentStoreOperation::Store,
-                                                                             .clear_value = Vector4f{1.0f, 0.0f, 0.0f, 1.0f}}},
+                                                                             .clear_value = Vector4f{1.0f, 0.0f, 0.0f, 1.0f}}}).GetValue(),
                         .depth_attachment = Forge::RenderingAttachmentDesc{
                             .texture = depth_stencil,
                             .load_operation = Forge::AttachmentLoadOperation::Clear,
@@ -14231,14 +14231,14 @@ TEST_CASE("Forge the comparators", "[forge]")
                                    REQUIRE(command_buffer.CmdEndRendering() == ErrorCode::Success);
                                }) == ErrorCode::Success);
 
-        Opal::DynamicArray<u8> pixels(k_table_side * k_table_side * 4);
+        Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(k_table_side * k_table_side * 4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), color, pixels, 0, Forge::ImageLayout::TransferSource) ==
                 ErrorCode::Success);
         // The whole target was covered by one draw, so it is green everywhere or red everywhere.
-        const bool painted = pixels[0] == 0 && pixels[1] == 255;
+        const bool painted = *pixels[0] == 0 && *pixels[1] == 255;
         for (i32 texel = 1; texel < k_table_side * k_table_side; ++texel)
         {
-            REQUIRE((pixels[texel * 4] == 0 && pixels[texel * 4 + 1] == 255) == painted);
+            REQUIRE((*pixels[texel * 4] == 0 && *pixels[texel * 4 + 1] == 255) == painted);
         }
         return painted;
     };
@@ -14492,7 +14492,7 @@ TEST_CASE("Forge the blend factors and operations", "[forge]")
             MakePushedColorPipelineDesc(vertex_shader, fragment_shader, k_table_color_format);
         // The alpha equation is given the same three, so all four channels follow one formula and the alpha
         // component of the factor is what the alpha channel gets - which is what BlendFactorValue models.
-        pipeline_desc.color_blend_attachments[0] = Forge::ColorBlendDesc{.blend_enabled = true,
+        *pipeline_desc.color_blend_attachments[0] = Forge::ColorBlendDesc{.blend_enabled = true,
                                                                         .src_color_factor = src_factor,
                                                                         .dst_color_factor = dst_factor,
                                                                         .color_operation = operation,
@@ -14513,7 +14513,7 @@ TEST_CASE("Forge the blend factors and operations", "[forge]")
                 REQUIRE(command_buffer.CmdDraw(6) == ErrorCode::Success);
             },
             dst);
-        return ByteColor(pixels[0], pixels[1], pixels[2], pixels[3]);
+        return ByteColor(*pixels[0], *pixels[1], *pixels[2], *pixels[3]);
     };
 
     /** Two colours agree to within the rounding a UNORM attachment does, and no further. */
@@ -14815,9 +14815,9 @@ TEST_CASE("Forge the sampler address modes and border colours", "[forge]")
 
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout));
-    pipeline_desc.push_constant_ranges.PushBack(
-        {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)});
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout)) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.push_constant_ranges.PushBack(
+        {.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)}) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     Forge::Texture row = ForgeTest::Unwrap(Forge::Texture::Create(fixture.device, {.format = k_format,
@@ -14869,13 +14869,13 @@ TEST_CASE("Forge the sampler address modes and border colours", "[forge]")
     constexpr f32 k_coordinates[] = {1.25f, 1.75f, -0.25f, -0.75f, -1.75f};
 
     Opal::DynamicArray<ImageAddressMode> modes;
-    modes.PushBack(ImageAddressMode::Clamp);
-    modes.PushBack(ImageAddressMode::Border);
-    modes.PushBack(ImageAddressMode::Repeat);
-    modes.PushBack(ImageAddressMode::MirrorRepeat);
+    REQUIRE(modes.PushBack(ImageAddressMode::Clamp) == Opal::ErrorCode::Success);
+    REQUIRE(modes.PushBack(ImageAddressMode::Border) == Opal::ErrorCode::Success);
+    REQUIRE(modes.PushBack(ImageAddressMode::Repeat) == Opal::ErrorCode::Success);
+    REQUIRE(modes.PushBack(ImageAddressMode::MirrorRepeat) == Opal::ErrorCode::Success);
     if (has_mirror_once)
     {
-        modes.PushBack(ImageAddressMode::MirrorOnce);
+        REQUIRE(modes.PushBack(ImageAddressMode::MirrorOnce) == Opal::ErrorCode::Success);
     }
 
     SECTION("Each address mode lands on the texel the wrapping table says")
@@ -15086,7 +15086,7 @@ TEST_CASE("Forge stencil state that differs between the faces", "[forge]")
                                    REQUIRE(command_buffer.CmdDraw(6) == ErrorCode::Success);
                                    REQUIRE(command_buffer.CmdEndRendering() == ErrorCode::Success);
                                }) == ErrorCode::Success);
-        Opal::DynamicArray<u8> pixels(k_table_side * k_table_side * 4);
+        Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(k_table_side * k_table_side * 4).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), color, pixels, 0, Forge::ImageLayout::TransferSource) ==
                 ErrorCode::Success);
         return CountCovered(pixels, k_table_side) == k_table_side * k_table_side;
@@ -15241,7 +15241,7 @@ TEST_CASE("Forge the stencil fail and depth fail operations", "[forge]")
     {
         Forge::GraphicsPipelineDesc pipeline_desc = MakePushedColorPipelineDesc(vertex_shader, fragment_shader, k_table_color_format);
         pipeline_desc.rasterizer.front_face = winding;
-        pipeline_desc.color_blend_attachments[0].color_write_mask = Forge::ColorWriteMaskBits::None;
+        pipeline_desc.color_blend_attachments[0]->color_write_mask = Forge::ColorWriteMaskBits::None;
         pipeline_desc.depth_attachment_format = k_table_depth_stencil_format;
         pipeline_desc.stencil_attachment_format = k_table_depth_stencil_format;
 
@@ -15372,12 +15372,12 @@ Opal::DynamicArray<u8> CompileToSpirv(const char* source, const char* entry_poin
 {
 #if RNDR_SHADER_COMPILER
     ShaderCompiler compiler;
-    REQUIRE(compiler.LoadModule(Opal::StringUtf8(source), ShaderOutputFormat::SpirV) == ErrorCode::Success);
-    CompileResult result = ForgeTest::Unwrap(compiler.CompileEntryPoint(Opal::StringUtf8(entry_point)));
+    REQUIRE(compiler.LoadModule(source, ShaderOutputFormat::SpirV) == ErrorCode::Success);
+    CompileResult result = ForgeTest::Unwrap(compiler.CompileEntryPoint(entry_point));
     return std::move(result.code);
 #else
     Opal::DynamicArray<u8> code =
-        GetShaderCache().Find(GetShaderCache().MakeKey(Opal::StringUtf8(source), Opal::StringUtf8(entry_point), ShaderOutputFormat::SpirV));
+        GetShaderCache().Find(GetShaderCache().MakeKey(source, entry_point, ShaderOutputFormat::SpirV));
     INFO("No compiler in this build, and the shader cache has no " << entry_point);
     REQUIRE(!code.IsEmpty());
     return code;
@@ -15546,7 +15546,7 @@ TEST_CASE("Forge slangc and ShaderCompiler produce the same module", "[forge]")
 #if !defined(RNDR_TEST_SLANGC)
     SKIP("This build has no host slangc.");
 #else
-    const Opal::StringUtf8 slangc(RNDR_TEST_SLANGC);
+    const Opal::StringUtf8 slangc = Opal::StringUtf8::Create(RNDR_TEST_SLANGC).GetValue();
     if (!Opal::Exists(slangc))
     {
         SKIP("slangc is not where the build said it would be.");
@@ -15671,8 +15671,8 @@ TEST_CASE("Forge reading timestamp ticks without blocking", "[forge]")
         REQUIRE(Forge::ImmediateSubmit(fixture.device, fixture.GetQueue(), [&](Forge::CommandBuffer& command_buffer)
                                        { REQUIRE(command_buffer.CmdResetQueryPool(pool) == ErrorCode::Success); }) == ErrorCode::Success);
         Opal::InPlaceArray<u64, 2> ticks;
-        ticks[0] = 0xDEAD;
-        ticks[1] = 0xBEEF;
+        *ticks[0] = 0xDEAD;
+        *ticks[1] = 0xBEEF;
         REQUIRE_FALSE(ForgeTest::Unwrap(pool.TryGetResults({ticks.GetData(), 2})));
         // The contract says the contents are unspecified on a false, since the driver may write into the
         // range either way, so nothing is asserted about what is in there now - only that it said no.
@@ -15695,14 +15695,14 @@ TEST_CASE("Forge reading timestamp ticks without blocking", "[forge]")
         REQUIRE(ForgeTest::Unwrap(pool.TryGetResults({tried.GetData(), 2})));
         Opal::InPlaceArray<u64, 2> blocked;
         REQUIRE(pool.GetResults({blocked.GetData(), 2}) == ErrorCode::Success);
-        REQUIRE(tried[0] == blocked[0]);
-        REQUIRE(tried[1] == blocked[1]);
-        REQUIRE(tried[1] >= tried[0]);
+        REQUIRE(*tried[0] == *blocked[0]);
+        REQUIRE(*tried[1] == *blocked[1]);
+        REQUIRE(*tried[1] >= *tried[0]);
 
         // One query at a time, from an offset, which is the other half of what first_query is for.
         Opal::InPlaceArray<u64, 1> second;
         REQUIRE(ForgeTest::Unwrap(pool.TryGetResults({second.GetData(), 1}, 1)));
-        REQUIRE(second[0] == tried[1]);
+        REQUIRE(*second[0] == *tried[1]);
     }
     SECTION("A range that does not fit in the pool is refused before anything is read")
     {
@@ -15933,23 +15933,23 @@ TEST_CASE("Forge loading a mesh from a file", "[forge]")
 
         // The positions, which is the one part of the packing a caller can check against what it wrote. Read
         // as bytes and compared as floats, since that is how the buffer is handed to a vertex binding.
-        Opal::DynamicArray<f32> floats(static_cast<i64>(mesh.vertex_count) * 8);
+        Opal::DynamicArray<f32> floats = Opal::DynamicArray<f32>::Create(static_cast<i64>(mesh.vertex_count) * 8).GetValue();
         memcpy(floats.GetData(), mesh.vertices.GetData(), mesh.vertices.GetSize());
-        f32 lowest_x = floats[0];
-        f32 highest_x = floats[0];
+        f32 lowest_x = *floats[0];
+        f32 highest_x = *floats[0];
         for (u32 vertex = 0; vertex < mesh.vertex_count; ++vertex)
         {
-            lowest_x = Opal::Min(lowest_x, floats[vertex * 8]);
-            highest_x = Opal::Max(highest_x, floats[vertex * 8]);
+            lowest_x = Opal::Min(lowest_x, *floats[vertex * 8]);
+            highest_x = Opal::Max(highest_x, *floats[vertex * 8]);
             // The normal of a flat triangle in the z plane, whichever way round assimp wound it.
-            const f32 normal_z = floats[vertex * 8 + 5];
+            const f32 normal_z = *floats[vertex * 8 + 5];
             REQUIRE(Opal::Abs(normal_z) == Catch::Approx(1.0f).margin(0.01));
         }
         REQUIRE(lowest_x == Catch::Approx(-1.0f).margin(0.01));
         REQUIRE(highest_x == Catch::Approx(1.0f).margin(0.01));
 
         // Every index names a vertex that is there, which is the other half of what a mesh has to hold up.
-        Opal::DynamicArray<u32> indices(mesh.index_count);
+        Opal::DynamicArray<u32> indices = Opal::DynamicArray<u32>::Create(mesh.index_count).GetValue();
         memcpy(indices.GetData(), mesh.indices.GetData(), mesh.indices.GetSize());
         for (const u32 index : indices)
         {
@@ -15972,11 +15972,11 @@ TEST_CASE("Forge loading a mesh from a file", "[forge]")
         Forge::Mesh mesh;
         REQUIRE(Forge::LoadMesh(path, mesh) == ErrorCode::Success);
         REQUIRE(mesh.vertex_count == 3);
-        Opal::DynamicArray<f32> floats(static_cast<i64>(mesh.vertex_count) * 8);
+        Opal::DynamicArray<f32> floats = Opal::DynamicArray<f32>::Create(static_cast<i64>(mesh.vertex_count) * 8).GetValue();
         memcpy(floats.GetData(), mesh.vertices.GetData(), mesh.vertices.GetSize());
         for (u32 vertex = 0; vertex < mesh.vertex_count; ++vertex)
         {
-            const f32 normal_z = floats[vertex * 8 + 5];
+            const f32 normal_z = *floats[vertex * 8 + 5];
             REQUIRE(Opal::Abs(normal_z) == Catch::Approx(1.0f).margin(0.01));
         }
     }
@@ -16096,8 +16096,8 @@ TEST_CASE("Forge a mesh shader draw", "[forge]")
         pipeline_desc.mesh_shader = mesh_shader;
         pipeline_desc.fragment_shader = fragment_shader;
         pipeline_desc.rasterizer.cull_mode = Face::None;
-        pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-        pipeline_desc.color_attachment_formats.PushBack(k_format);
+        REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+        REQUIRE(pipeline_desc.color_attachment_formats.PushBack(k_format) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
         Forge::Texture color = MakeColorTarget(fixture.device, k_side, k_format);
@@ -16120,8 +16120,8 @@ TEST_CASE("Forge a mesh shader draw", "[forge]")
         pipeline_desc.mesh_shader = mesh_shader;
         pipeline_desc.fragment_shader = fragment_shader;
         pipeline_desc.rasterizer.cull_mode = Face::None;
-        pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-        pipeline_desc.color_attachment_formats.PushBack(k_format);
+        REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+        REQUIRE(pipeline_desc.color_attachment_formats.PushBack(k_format) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
         Forge::Texture color = MakeColorTarget(fixture.device, k_side, k_format);
@@ -16142,16 +16142,16 @@ TEST_CASE("Forge a mesh shader draw", "[forge]")
         both_desc.vertex_shader = vertex_shader;
         both_desc.mesh_shader = mesh_shader;
         both_desc.fragment_shader = fragment_shader;
-        both_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-        both_desc.color_attachment_formats.PushBack(k_format);
+        REQUIRE(both_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+        REQUIRE(both_desc.color_attachment_formats.PushBack(k_format) == Opal::ErrorCode::Success);
         REQUIRE(Forge::Pipeline::Create(fixture.device, both_desc).GetErrorOr(ErrorCode::Success) == ErrorCode::InvalidArgument);
 
         // A task stage in front of nothing, which Vulkan has no shape for.
         Forge::GraphicsPipelineDesc task_only_desc;
         task_only_desc.task_shader = mesh_shader;
         task_only_desc.fragment_shader = fragment_shader;
-        task_only_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-        task_only_desc.color_attachment_formats.PushBack(k_format);
+        REQUIRE(task_only_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+        REQUIRE(task_only_desc.color_attachment_formats.PushBack(k_format) == Opal::ErrorCode::Success);
         REQUIRE(Forge::Pipeline::Create(fixture.device, task_only_desc).GetErrorOr(ErrorCode::Success) == ErrorCode::InvalidArgument);
     }
     REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -16350,8 +16350,8 @@ Forge::GraphicsPipelineDesc MakeStagePipelineDesc(PixelFormat format)
 {
     Forge::GraphicsPipelineDesc pipeline_desc;
     pipeline_desc.rasterizer.cull_mode = Face::None;
-    pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-    pipeline_desc.color_attachment_formats.PushBack(format);
+    REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.color_attachment_formats.PushBack(format) == Opal::ErrorCode::Success);
     return pipeline_desc;
 }
 
@@ -16439,8 +16439,8 @@ TEST_CASE("Forge mesh task draws read from a buffer", "[forge]")
     pipeline_desc.mesh_shader = mesh_shader;
     pipeline_desc.fragment_shader = fragment_shader;
     pipeline_desc.rasterizer.cull_mode = Face::None;
-    pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-    pipeline_desc.color_attachment_formats.PushBack(k_format);
+    REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.color_attachment_formats.PushBack(k_format) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
     auto make_device_buffer = [&](u64 size)
@@ -16791,7 +16791,7 @@ TEST_CASE("Forge layered rendering", "[forge]")
                       const Forge::Buffer& vertices, u32 vertex_count)
     {
         const u32 target_layer_count = target.GetDesc().array_layer_count;
-        Opal::DynamicArray<u8> red(k_side * k_side * target_layer_count * 4);
+        Opal::DynamicArray<u8> red = Opal::DynamicArray<u8>::Create(k_side * k_side * target_layer_count * 4).GetValue();
         for (u64 texel = 0; texel < red.GetSize() / 4; ++texel)
         {
             memcpy(red.GetData() + texel * 4, k_red, 4);
@@ -16804,9 +16804,9 @@ TEST_CASE("Forge layered rendering", "[forge]")
                         REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToColorAttachment(target)) == ErrorCode::Success);
                         const Forge::RenderingDesc rendering_desc{
                             .render_area_extent = {k_side, k_side},
-                            .color_attachments = {Forge::RenderingAttachmentDesc{.texture = target,
+                            .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = target,
                                                                                  .load_operation = Forge::AttachmentLoadOperation::Load,
-                                                                                 .store_operation = Forge::AttachmentStoreOperation::Store}},
+                                                                                 .store_operation = Forge::AttachmentStoreOperation::Store}}).GetValue(),
                             .layer_count = layer_count,
                             .view_mask = view_mask};
                         REQUIRE(command_buffer.CmdBeginRendering(rendering_desc) == ErrorCode::Success);
@@ -16817,7 +16817,7 @@ TEST_CASE("Forge layered rendering", "[forge]")
                         REQUIRE(command_buffer.CmdDraw(vertex_count) == ErrorCode::Success);
                         REQUIRE(command_buffer.CmdEndRendering() == ErrorCode::Success);
                     }) == ErrorCode::Success);
-        Opal::DynamicArray<u8> pixels(k_side * k_side * 4 * target_layer_count);
+        Opal::DynamicArray<u8> pixels = Opal::DynamicArray<u8>::Create(k_side * k_side * 4 * target_layer_count).GetValue();
         REQUIRE(Forge::ReadBackTexture(fixture.device, fixture.GetQueue(), target, pixels, 0, Forge::ImageLayout::TransferSource) ==
                 ErrorCode::Success);
         return pixels;
@@ -16829,10 +16829,10 @@ TEST_CASE("Forge layered rendering", "[forge]")
         for (i32 texel = 0; texel < k_side * k_side; ++texel)
         {
             const i32 base = layer_base + texel * 4;
-            INFO("layer " << layer << " texel " << texel << " rgba " << +pixels[base] << " " << +pixels[base + 1] << " "
-                          << +pixels[base + 2] << " " << +pixels[base + 3]);
-            REQUIRE((pixels[base] == color[0] && pixels[base + 1] == color[1] && pixels[base + 2] == color[2] &&
-                     pixels[base + 3] == color[3]));
+            INFO("layer " << layer << " texel " << texel << " rgba " << +*pixels[base] << " " << +*pixels[base + 1] << " "
+                          << +*pixels[base + 2] << " " << +*pixels[base + 3]);
+            REQUIRE((*pixels[base] == color[0] && *pixels[base + 1] == color[1] && *pixels[base + 2] == color[2] &&
+                     *pixels[base + 3] == color[3]));
         }
     };
     auto make_multiview_pipeline = [&](const Forge::Device& device, u32 view_mask)
@@ -16869,8 +16869,8 @@ TEST_CASE("Forge layered rendering", "[forge]")
         pipeline_desc.vertex_input.AddBinding(0, sizeof(LayeredVertex), DataRepetition::PerVertex);
         REQUIRE(pipeline_desc.vertex_input.AddAttribute(0, 0, PixelFormat::R32G32_SFLOAT, 0) == ErrorCode::Success);
         REQUIRE(pipeline_desc.vertex_input.AddAttribute(0, 1, PixelFormat::R32_UINT, 2 * sizeof(f32)) == ErrorCode::Success);
-        pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-        pipeline_desc.color_attachment_formats.PushBack(k_format);
+        REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+        REQUIRE(pipeline_desc.color_attachment_formats.PushBack(k_format) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
         // The second layer's triangle goes first, so a pass that ignored the layer would end up green.
@@ -16924,8 +16924,8 @@ TEST_CASE("Forge layered rendering", "[forge]")
         auto begin = [&](bool through_view, u32 layer_count, u32 view_mask)
         {
             Forge::RenderingDesc rendering_desc{.render_area_extent = {k_side, k_side}, .layer_count = layer_count, .view_mask = view_mask};
-            rendering_desc.color_attachments.PushBack(through_view ? Forge::RenderingAttachmentDesc{.view = first_layer}
-                                                                   : Forge::RenderingAttachmentDesc{.texture = target});
+            REQUIRE(rendering_desc.color_attachments.PushBack(through_view ? Forge::RenderingAttachmentDesc{.view = first_layer}
+                                                                   : Forge::RenderingAttachmentDesc{.texture = target}) == Opal::ErrorCode::Success);
             return command_buffer.CmdBeginRendering(rendering_desc);
         };
         REQUIRE(begin(false, 0, 0) == ErrorCode::InvalidArgument);
@@ -16963,7 +16963,7 @@ TEST_CASE("Forge layered rendering", "[forge]")
         auto begin = [&](u32 layer_count, u32 view_mask)
         {
             return command_buffer.CmdBeginRendering({.render_area_extent = {k_side, k_side},
-                                                     .color_attachments = {Forge::RenderingAttachmentDesc{.texture = target}},
+                                                     .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = target}}).GetValue(),
                                                      .layer_count = layer_count,
                                                      .view_mask = view_mask});
         };
@@ -16987,8 +16987,8 @@ TEST_CASE("Forge layered rendering", "[forge]")
         pipeline_desc.geometry_shader = geometry_shader;
         pipeline_desc.fragment_shader = fragment_shader;
         pipeline_desc.topology = PrimitiveTopology::Point;
-        pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{});
-        pipeline_desc.color_attachment_formats.PushBack(k_format);
+        REQUIRE(pipeline_desc.color_blend_attachments.PushBack(Forge::ColorBlendDesc{}) == Opal::ErrorCode::Success);
+        REQUIRE(pipeline_desc.color_attachment_formats.PushBack(k_format) == Opal::ErrorCode::Success);
         pipeline_desc.view_mask = 0b1;
         REQUIRE(Forge::Pipeline::Create(fixture.device, pipeline_desc).GetErrorOr(ErrorCode::Success) == ErrorCode::InvalidArgument);
         REQUIRE_NO_VALIDATION_ERROR(fixture);
@@ -17283,7 +17283,7 @@ Forge::Pipeline MakeSetPipeline(const Forge::Device& device, const Forge::Shader
 {
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
     return ForgeTest::Unwrap(Forge::Pipeline::Create(device, pipeline_desc));
 }
 
@@ -17303,7 +17303,7 @@ Opal::DynamicArray<u32> DispatchIntoStorageBuffer(ForgeFixture& fixture, const F
     const Forge::Buffer output = MakeWipedOutput(fixture.device, word_count);
     REQUIRE(set.Update(0, output) == ErrorCode::Success);
     DispatchWithSet(fixture.device, fixture.GetQueue(), pipeline, set);
-    Opal::DynamicArray<u32> words(word_count);
+    Opal::DynamicArray<u32> words = Opal::DynamicArray<u32>::Create(word_count).GetValue();
     REQUIRE(output.Read({reinterpret_cast<u8*>(words.GetData()), words.GetSize() * sizeof(u32)}) == ErrorCode::Success);
     return words;
 }
@@ -17344,7 +17344,7 @@ TEST_CASE("Forge scalar block layout", "[forge]")
         for (i32 i = 0; i < 12; ++i)
         {
             f32 value = 0.0f;
-            memcpy(&value, &words[i], sizeof(value));
+            memcpy(&value, &*words[i], sizeof(value));
             INFO("float " << i << " is " << value);
             // Five floats an element with nothing between them, and nothing past the second element.
             REQUIRE(value == (i < 10 ? static_cast<f32>(i + 1) : 0.0f));
@@ -17452,7 +17452,7 @@ TEST_CASE("Forge 64-bit atomics", "[forge]")
         const Forge::Buffer output = MakeWipedOutput(fixture.device, 2 * word_count);
         REQUIRE(set.Update(0, output) == ErrorCode::Success);
         DispatchWithSet(fixture.device, fixture.GetQueue(), pipeline, set, k_group_count);
-        Opal::DynamicArray<u64> words(word_count);
+        Opal::DynamicArray<u64> words = Opal::DynamicArray<u64>::Create(word_count).GetValue();
         REQUIRE(output.Read({reinterpret_cast<u8*>(words.GetData()), words.GetSize() * sizeof(u64)}) == ErrorCode::Success);
         return words;
     };
@@ -17466,8 +17466,8 @@ TEST_CASE("Forge 64-bit atomics", "[forge]")
             expected = Opal::Max(expected, PackedKey(index));
         }
         const Opal::DynamicArray<u64> words = run(fixture, "main_buffer_max", 1);
-        INFO("expected " << expected << ", got " << words[0]);
-        REQUIRE(words[0] == expected);
+        INFO("expected " << expected << ", got " << *words[0]);
+        REQUIRE(*words[0] == expected);
         REQUIRE_NO_VALIDATION_ERROR(fixture);
     }
     SECTION("A maximum taken in shared memory is each workgroup's own largest key")
@@ -17481,8 +17481,8 @@ TEST_CASE("Forge 64-bit atomics", "[forge]")
             {
                 expected = Opal::Max(expected, PackedKey(index));
             }
-            INFO("group " << group << " expected " << expected << ", got " << words[group]);
-            REQUIRE(words[group] == expected);
+            INFO("group " << group << " expected " << expected << ", got " << *words[group]);
+            REQUIRE(*words[group] == expected);
         }
         REQUIRE_NO_VALIDATION_ERROR(fixture);
     }
@@ -17525,7 +17525,7 @@ TEST_CASE("Forge runtime descriptor arrays", "[forge]")
             ForgeTest::Unwrap(Forge::DescriptorSetLayout::Create(fixture.device, MakeStorageLayoutDesc()));
         const Forge::Pipeline pipeline = MakeSetPipeline(fixture.device, shader, layout);
         const Opal::DynamicArray<u32> words = DispatchIntoStorageBuffer(fixture, pipeline, layout, 1);
-        REQUIRE(words[0] == 4321u);
+        REQUIRE(*words[0] == 4321u);
         REQUIRE_NO_VALIDATION_ERROR(fixture);
     };
 
@@ -17585,7 +17585,7 @@ TEST_CASE("Forge variable descriptor count", "[forge]")
             fixture.device, MakeStorageLayoutDesc(4, Forge::DescriptorBindingFlagBits::VariableDescriptorCount)));
         const Forge::Pipeline pipeline = MakeSetPipeline(fixture.device, shader, layout);
         const Opal::DynamicArray<u32> words = DispatchIntoStorageBuffer(fixture, pipeline, layout, 1, 1);
-        REQUIRE(words[0] == 4321u);
+        REQUIRE(*words[0] == 4321u);
         REQUIRE_NO_VALIDATION_ERROR(fixture);
     }
     SECTION("Off by default, a variable count binding is refused")
@@ -17673,8 +17673,8 @@ TEST_CASE("Forge a BC compressed texture uploaded and sampled", "[forge]")
     SampleHarness harness = MakeSampleHarness(fixture.device, k_side * k_side);
     Forge::ComputePipelineDesc pipeline_desc;
     pipeline_desc.shader = shader;
-    pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout));
-    pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)});
+    REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(harness.layout)) == Opal::ErrorCode::Success);
+    REQUIRE(pipeline_desc.push_constant_ranges.PushBack({.shader_stages = ShaderTypeBits::Compute, .offset = 0, .size = sizeof(SampleParams)}) == Opal::ErrorCode::Success);
     const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
     const Forge::Sampler nearest =
         ForgeTest::Unwrap(Forge::Sampler::Create(fixture.device, {.min_filter = ImageFilter::Nearest, .mag_filter = ImageFilter::Nearest}));
@@ -17754,10 +17754,10 @@ TEST_CASE("Forge a transient attachment", "[forge]")
                                 ErrorCode::Success);
                         const Forge::RenderingDesc rendering_desc{
                             .render_area_extent = {k_side, k_side},
-                            .color_attachments = {Forge::RenderingAttachmentDesc{.texture = color,
+                            .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create({Forge::RenderingAttachmentDesc{.texture = color,
                                                                                  .load_operation = Forge::AttachmentLoadOperation::Clear,
                                                                                  .store_operation = Forge::AttachmentStoreOperation::Store,
-                                                                                 .clear_value = Vector4f{0.0f, 0.0f, 1.0f, 1.0f}}},
+                                                                                 .clear_value = Vector4f{0.0f, 0.0f, 1.0f, 1.0f}}}).GetValue(),
                             // Cleared in and never stored: the whole of the depth buffer's life is this pass.
                             .depth_attachment = Forge::RenderingAttachmentDesc{.texture = depth,
                                                                                .load_operation = Forge::AttachmentLoadOperation::Clear,
@@ -17909,18 +17909,18 @@ TestFrame MakeTestFrame(PixelFormat format)
     const u32 sample_size = frame.bits == 10 ? 2 : 1;
     const u32 luma_bytes = k_frame_size * k_frame_size * sample_size;
     const u32 chroma_bytes = k_chroma_size * k_chroma_size * sample_size;
-    frame.bytes = Opal::DynamicArray<u8>(luma_bytes + 2 * chroma_bytes);
+    frame.bytes = Opal::DynamicArray<u8>::Create(luma_bytes + 2 * chroma_bytes).GetValue();
     // An 8-bit code as it is stored: a byte, or four times it in the top ten bits of a little endian word.
     const auto put = [&frame, sample_size](u32 offset, u32 code8)
     {
         if (sample_size == 1)
         {
-            frame.bytes[offset] = static_cast<u8>(code8);
+            *frame.bytes[offset] = static_cast<u8>(code8);
             return;
         }
         const u32 word = (code8 * 4) << 6;
-        frame.bytes[offset] = static_cast<u8>(word & 0xFF);
-        frame.bytes[offset + 1] = static_cast<u8>(word >> 8);
+        *frame.bytes[offset] = static_cast<u8>(word & 0xFF);
+        *frame.bytes[offset + 1] = static_cast<u8>(word >> 8);
     };
     for (u32 y = 0; y < k_frame_size; ++y)
     {
@@ -17948,12 +17948,12 @@ TestFrame MakeTestFrame(PixelFormat format)
             }
         }
     }
-    frame.planes.PushBack({.buffer_offset = 0, .texture_subresource = {.aspect_mask = Forge::ImageAspectBits::Plane0}});
-    frame.planes.PushBack({.buffer_offset = luma_bytes, .texture_subresource = {.aspect_mask = Forge::ImageAspectBits::Plane1}});
+    REQUIRE(frame.planes.PushBack({.buffer_offset = 0, .texture_subresource = {.aspect_mask = Forge::ImageAspectBits::Plane0}}) == Opal::ErrorCode::Success);
+    REQUIRE(frame.planes.PushBack({.buffer_offset = luma_bytes, .texture_subresource = {.aspect_mask = Forge::ImageAspectBits::Plane1}}) == Opal::ErrorCode::Success);
     if (three_planes)
     {
-        frame.planes.PushBack(
-            {.buffer_offset = luma_bytes + chroma_bytes, .texture_subresource = {.aspect_mask = Forge::ImageAspectBits::Plane2}});
+        REQUIRE(frame.planes.PushBack(
+            {.buffer_offset = luma_bytes + chroma_bytes, .texture_subresource = {.aspect_mask = Forge::ImageAspectBits::Plane2}}) == Opal::ErrorCode::Success);
     }
     return frame;
 }
@@ -18063,7 +18063,7 @@ TEST_CASE("Forge a video frame sampled through a YCbCr conversion", "[forge]")
 
         Forge::ComputePipelineDesc pipeline_desc;
         pipeline_desc.shader = shader;
-        pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout));
+        REQUIRE(pipeline_desc.descriptor_set_layouts.PushBack(Opal::Ref<const Forge::DescriptorSetLayout>(layout)) == Opal::ErrorCode::Success);
         const Forge::Pipeline pipeline = ForgeTest::Unwrap(Forge::Pipeline::Create(fixture.device, pipeline_desc));
 
         const Forge::Buffer output = ForgeTest::Unwrap(Forge::Buffer::Create(
@@ -18882,7 +18882,7 @@ TEST_CASE("Forge a video session and its AV1 parameters", "[forge]")
         }
         const Forge::Buffer bitstream = ForgeTest::Unwrap(Forge::Buffer::Create(
             fixture.device, {.size = size_alignment * 64, .usage = Forge::BufferUsageBits::VideoDecodeSource, .video_profile = profile}));
-        const Opal::DynamicArray<u8> zeros(size_alignment * 64, static_cast<u8>(0));
+        const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(size_alignment * 64, static_cast<u8>(0)).GetValue();
         REQUIRE(bitstream.Update({zeros.GetData(), zeros.GetSize()}) == ErrorCode::Success);
         Forge::VideoDecodeDesc decode{.bitstream = bitstream,
                                       .output = {.view = coincide ? dpb_view : output_view, .coded_extent = extent},
@@ -19023,7 +19023,7 @@ TEST_CASE("Forge a video session and its AV1 parameters", "[forge]")
         const Forge::Buffer bitstream = ForgeTest::Unwrap(Forge::Buffer::Create(
             fixture.device,
             {.size = size_alignment * 64, .usage = Forge::BufferUsageBits::VideoDecodeSource, .video_profile = grain_profile}));
-        const Opal::DynamicArray<u8> zeros(size_alignment * 64, static_cast<u8>(0));
+        const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(size_alignment * 64, static_cast<u8>(0)).GetValue();
         REQUIRE(bitstream.Update({zeros.GetData(), zeros.GetSize()}) == ErrorCode::Success);
         Av1PictureStorage picture;
         const auto make_decode = [&](const Forge::TextureView& output_of)
@@ -19225,7 +19225,7 @@ TEST_CASE("Forge video status queries", "[forge]")
         }
         const Forge::Buffer bitstream = ForgeTest::Unwrap(Forge::Buffer::Create(
             fixture.device, {.size = size_alignment * 64, .usage = Forge::BufferUsageBits::VideoDecodeSource, .video_profile = profile}));
-        const Opal::DynamicArray<u8> zeros(size_alignment * 64, static_cast<u8>(0));
+        const Opal::DynamicArray<u8> zeros = Opal::DynamicArray<u8>::Create(size_alignment * 64, static_cast<u8>(0)).GetValue();
         REQUIRE(bitstream.Update({zeros.GetData(), zeros.GetSize()}) == ErrorCode::Success);
 
         const Vector2i extent{1920, 1088};

@@ -73,13 +73,13 @@ void Rndr::FlyCamera::Tick(f32 delta_seconds)
 
 Rndr::f32 Rndr::FlyCamera::ClampYaw(f32 yaw)
 {
-    if (yaw > Opal::k_pi_float)
+    if (yaw > Opal::k_pi<f32>)
     {
-        yaw -= 2 * Opal::k_pi_float;
+        yaw -= 2 * Opal::k_pi<f32>;
     }
-    if (yaw < -Opal::k_pi_float)
+    if (yaw < -Opal::k_pi<f32>)
     {
-        yaw += 2 * Opal::k_pi_float;
+        yaw += 2 * Opal::k_pi<f32>;
     }
     return yaw;
 }

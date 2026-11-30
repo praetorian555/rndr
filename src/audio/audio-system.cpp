@@ -20,7 +20,7 @@ Rndr::AudioMixerDesc MixerDesc(const Rndr::AudioSystemDesc& desc)
 
 }  // namespace
 
-Rndr::AudioSystem::AudioSystem(const AudioSystemDesc& desc) : m_mixer(MixerDesc(desc))
+Rndr::AudioSystem::AudioSystem(CreateKey, const AudioSystemDesc& desc) : m_mixer(MixerDesc(desc))
 {
     m_mixer.SetMasterVolume(desc.master_volume);
 }
@@ -29,7 +29,7 @@ Opal::Expected<Opal::ScopePtr<Rndr::AudioSystem>, Rndr::ErrorCode> Rndr::AudioSy
 {
     using Result = Opal::Expected<Opal::ScopePtr<AudioSystem>, ErrorCode>;
 
-    Opal::ScopePtr<AudioSystem> system = Opal::MakeScoped<AudioSystem>(Opal::GetDefaultAllocator(), desc);
+    Opal::ScopePtr<AudioSystem> system = Opal::MakeScoped<AudioSystem>(Opal::GetDefaultAllocator(), CreateKey{}, desc);
     if (!system.IsValid())
     {
         return Result(ErrorCode::OutOfMemory);

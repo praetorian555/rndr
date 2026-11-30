@@ -12,6 +12,7 @@
 #include "rndr/canvas/render-target.hpp"
 #include "rndr/canvas/timestamp-query.hpp"
 #include "rndr/trace.hpp"
+#include "rndr/log.hpp"
 
 void Rndr::Canvas::DrawList::SetViewport(i32 x, i32 y, i32 width, i32 height)
 {
@@ -20,14 +21,14 @@ void Rndr::Canvas::DrawList::SetViewport(i32 x, i32 y, i32 width, i32 height)
     cmd.y = y;
     cmd.width = width;
     cmd.height = height;
-    m_commands.EmplaceBack(cmd);
+    RNDR_LOG_IF_FAILED(m_commands.EmplaceBack(cmd));
 }
 
 void Rndr::Canvas::DrawList::SetRenderTarget(const RenderTarget& target)
 {
     Impl::SetRenderTargetCommand cmd;
     cmd.target = &target;
-    m_commands.PushBack(std::move(cmd));
+    RNDR_LOG_IF_FAILED(m_commands.PushBack(std::move(cmd)));
     m_target_color_format = target.GetColorAttachmentCount() > 0 ? target.GetColorAttachment(0).GetDesc().format : Format::EnumCount;
 }
 
@@ -35,7 +36,7 @@ void Rndr::Canvas::DrawList::SetRenderTarget(const Context& context)
 {
     Impl::SetContextCommand cmd;
     cmd.context = &context;
-    m_commands.PushBack(std::move(cmd));
+    RNDR_LOG_IF_FAILED(m_commands.PushBack(std::move(cmd)));
     m_target_color_format = context.GetColorFormat();
 }
 
@@ -48,7 +49,7 @@ void Rndr::Canvas::DrawList::Clear(const Vector4f& color, f32 depth, i32 stencil
     cmd.clear_color = true;
     cmd.clear_depth = true;
     cmd.clear_stencil = true;
-    m_commands.EmplaceBack(cmd);
+    RNDR_LOG_IF_FAILED(m_commands.EmplaceBack(cmd));
 }
 
 void Rndr::Canvas::DrawList::ClearColor(const Vector4f& color)
@@ -58,7 +59,7 @@ void Rndr::Canvas::DrawList::ClearColor(const Vector4f& color)
     cmd.clear_color = true;
     cmd.clear_depth = false;
     cmd.clear_stencil = false;
-    m_commands.EmplaceBack(cmd);
+    RNDR_LOG_IF_FAILED(m_commands.EmplaceBack(cmd));
 }
 
 void Rndr::Canvas::DrawList::ClearDepthStencil(f32 depth, i32 stencil)
@@ -69,7 +70,7 @@ void Rndr::Canvas::DrawList::ClearDepthStencil(f32 depth, i32 stencil)
     cmd.clear_color = false;
     cmd.clear_depth = true;
     cmd.clear_stencil = true;
-    m_commands.EmplaceBack(cmd);
+    RNDR_LOG_IF_FAILED(m_commands.EmplaceBack(cmd));
 }
 
 void Rndr::Canvas::DrawList::Draw(Mesh& mesh, Brush& brush)
@@ -77,7 +78,7 @@ void Rndr::Canvas::DrawList::Draw(Mesh& mesh, Brush& brush)
     Impl::DrawMeshCommand cmd;
     cmd.mesh = &mesh;
     cmd.brush = &brush;
-    m_commands.PushBack(std::move(cmd));
+    RNDR_LOG_IF_FAILED(m_commands.PushBack(std::move(cmd)));
 }
 
 void Rndr::Canvas::DrawList::DrawInstanced(Mesh& mesh, Brush& brush, u32 instance_count)
@@ -86,7 +87,7 @@ void Rndr::Canvas::DrawList::DrawInstanced(Mesh& mesh, Brush& brush, u32 instanc
     cmd.mesh = &mesh;
     cmd.brush = &brush;
     cmd.instance_count = instance_count;
-    m_commands.PushBack(std::move(cmd));
+    RNDR_LOG_IF_FAILED(m_commands.PushBack(std::move(cmd)));
 }
 
 // void Rndr::Canvas::DrawList::DrawIndirect(const Mesh& mesh, Brush& brush, const DrawCommandBuffer<DrawCommand>& commands)
@@ -114,7 +115,7 @@ void Rndr::Canvas::DrawList::Dispatch(Brush& brush, u32 group_count_x, u32 group
     cmd.group_count_x = group_count_x;
     cmd.group_count_y = group_count_y;
     cmd.group_count_z = group_count_z;
-    m_commands.EmplaceBack(cmd);
+    RNDR_LOG_IF_FAILED(m_commands.EmplaceBack(cmd));
 }
 
 #if !RNDR_WEB
@@ -190,7 +191,7 @@ void Rndr::Canvas::DrawList::BlitTexture(const Texture& source, i32 src_x, i32 s
     cmd.dst_width = dst_width;
     cmd.dst_height = dst_height;
     cmd.filter = filter;
-    m_commands.PushBack(std::move(cmd));
+    RNDR_LOG_IF_FAILED(m_commands.PushBack(std::move(cmd)));
 }
 
 void Rndr::Canvas::DrawList::BlitTarget(const RenderTarget& source, i32 src_x, i32 src_y, i32 src_width, i32 src_height,
@@ -209,25 +210,25 @@ void Rndr::Canvas::DrawList::BlitTarget(const RenderTarget& source, i32 src_x, i
     cmd.dst_width = dst_width;
     cmd.dst_height = dst_height;
     cmd.filter = filter;
-    m_commands.PushBack(std::move(cmd));
+    RNDR_LOG_IF_FAILED(m_commands.PushBack(std::move(cmd)));
 }
 
 void Rndr::Canvas::DrawList::WriteTimestamp(TimestampQuery& query)
 {
     Impl::WriteTimestampCommand cmd;
     cmd.query = &query;
-    m_commands.PushBack(std::move(cmd));
+    RNDR_LOG_IF_FAILED(m_commands.PushBack(std::move(cmd)));
 }
 #endif
 
 void Rndr::Canvas::DrawList::BeginEvent(const char* event_name)
 {
-    m_commands.EmplaceBack<Impl::BeginEventCommand>({event_name});
+    RNDR_LOG_IF_FAILED(m_commands.EmplaceBack<Impl::BeginEventCommand>({event_name}));
 }
 
 void Rndr::Canvas::DrawList::EndEvent(const char* event_name)
 {
-    m_commands.EmplaceBack<Impl::EndEventCommand>({event_name});
+    RNDR_LOG_IF_FAILED(m_commands.EmplaceBack<Impl::EndEventCommand>({event_name}));
 }
 
 #if !RNDR_WEB
@@ -237,7 +238,7 @@ void Rndr::Canvas::DrawList::Execute()
 
     for (u64 i = 0; i < m_commands.GetSize(); ++i)
     {
-        m_commands[i].Visit(Opal::Overloaded{
+        m_commands[i]->Visit(Opal::Overloaded{
             [](const Impl::SetViewportCommand& c) { glViewport(c.x, c.y, c.width, c.height); },
             [](const Impl::SetRenderTargetCommand& c) { glBindFramebuffer(GL_FRAMEBUFFER, c.target->GetNativeHandle()); },
             [](const Impl::SetContextCommand& c)

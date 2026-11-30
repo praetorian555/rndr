@@ -52,6 +52,11 @@ struct AudioSystemDesc
  */
 class AudioSystem
 {
+    struct CreateKey
+    {
+        explicit CreateKey() = default;
+    };
+
 public:
     /**
      * Builds the mixer and opens the output device.
@@ -160,12 +165,11 @@ public:
     /** Sounds cut short because a sound of at least their priority needed the voice. */
     [[nodiscard]] u32 GetStolenVoiceCount() const;
 
+public:
+    /** Used by Create; call Create instead. */
+    AudioSystem(CreateKey key, const AudioSystemDesc& desc);
+
 private:
-    explicit AudioSystem(const AudioSystemDesc& desc);
-
-    template <typename T, typename... Args>
-    friend T* Opal::New(Opal::AllocatorBase* /*allocator*/, Args&&... /*args*/);
-
     // Declaration order is destruction order in reverse: the device goes first and takes its thread with it, so
     // nothing is reading the mixer when the mixer, and with it every clip, is freed.
     AudioMixer m_mixer;

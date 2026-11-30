@@ -58,7 +58,7 @@ bool ParseArguments(int argc, char** argv, Arguments& out)
         }
         else
         {
-            out.source = argv[i];
+            RNDR_LOG_IF_FAILED(out.source.Assign(argv[i]));
             continue;
         }
         if (i + 1 >= argc)
@@ -66,7 +66,11 @@ bool ParseArguments(int argc, char** argv, Arguments& out)
             RNDR_LOG_ERROR("rndr_bake: {} needs a value", argv[i]);
             return false;
         }
-        *value = argv[++i];
+        if (value->Assign(argv[++i]) != Opal::ErrorCode::Success)
+        {
+            RNDR_LOG_ERROR("rndr_bake: out of memory reading the arguments");
+            return false;
+        }
     }
     if (out.source.IsEmpty() || out.namespace_name.IsEmpty() || out.output_dir.IsEmpty() || out.name.IsEmpty())
     {
@@ -120,8 +124,8 @@ std::string DepfilePath(const Opal::StringUtf8& path)
 
 Opal::StringUtf8 Joined(const Opal::StringUtf8& directory, const Opal::StringUtf8& name, const char* suffix)
 {
-    Opal::StringUtf8 file_name = name.Clone();
-    file_name += suffix;
+    Opal::StringUtf8 file_name = name.Clone().GetValue();
+    RNDR_LOG_IF_FAILED(file_name.Append(suffix));
     return Opal::Paths::Combine(*directory, *file_name).GetValue();
 }
 
@@ -144,10 +148,10 @@ int Bake(const Arguments& arguments)
     }
 
     ShaderBakeOptions options;
-    options.namespace_name = arguments.namespace_name.Clone();
-    options.header_include = arguments.name.Clone();
-    options.header_include += ".baked.hpp";
-    options.source_path = arguments.source.Clone();
+    options.namespace_name = arguments.namespace_name.Clone().GetValue();
+    options.header_include = arguments.name.Clone().GetValue();
+    RNDR_LOG_IF_FAILED(options.header_include.Append(".baked.hpp"));
+    options.source_path = arguments.source.Clone().GetValue();
     Opal::Expected<ShaderBakeOutput, ErrorCode> output =
         GenerateBakedShader(module.GetValue(), entry_points.GetValue(), constants.GetValue(), options);
     if (!output.HasValue())
@@ -171,7 +175,7 @@ int Bake(const Arguments& arguments)
             text += " \\\n  " + DepfilePath(dependency);
         }
         text += "\n";
-        if (Opal::WriteStringToFile(arguments.depfile, Opal::StringUtf8(text.c_str())) != Opal::ErrorCode::Success)
+        if (Opal::WriteStringToFile(arguments.depfile, Opal::StringViewUtf8(text.c_str(), text.size())) != Opal::ErrorCode::Success)
         {
             RNDR_LOG_ERROR("rndr_bake: failed to write {}", *arguments.depfile);
             return 1;
@@ -188,7 +192,7 @@ int main(int argc, char** argv)
     Opal::Logger& logger = Opal::GetLogger();
     if (!logger.IsCategoryRegistered("Rndr"))
     {
-        logger.RegisterCategory("Rndr", Opal::LogLevel::Warning);
+        RNDR_LOG_IF_FAILED(logger.RegisterCategory("Rndr", Opal::LogLevel::Warning));
     }
 
     Arguments arguments;

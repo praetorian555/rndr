@@ -430,19 +430,19 @@ public:
      * @return Builder for chaining callback and binding configuration, or ErrorCode::InvalidArgument when the
      * context already contains an action with this name.
      */
-    Opal::Expected<InputActionBuilder, ErrorCode> AddAction(Opal::StringUtf8 name);
+    Opal::Expected<InputActionBuilder, ErrorCode> AddAction(Opal::StringViewUtf8 name);
 
     /**
      * Removes an action by name.
      * @param name The action name to remove.
      * @return True if the action was found and removed.
      */
-    bool RemoveAction(const Opal::StringUtf8& name);
+    bool RemoveAction(Opal::StringViewUtf8 name);
 
-    [[nodiscard]] bool ContainsAction(const Opal::StringUtf8& name) const;
+    [[nodiscard]] bool ContainsAction(Opal::StringViewUtf8 name) const;
 
-    [[nodiscard]] InputAction* GetAction(const Opal::StringUtf8& name);
-    [[nodiscard]] const InputAction* GetAction(const Opal::StringUtf8& name) const;
+    [[nodiscard]] InputAction* GetAction(Opal::StringViewUtf8 name);
+    [[nodiscard]] const InputAction* GetAction(Opal::StringViewUtf8 name) const;
 
     [[nodiscard]] bool IsEnabled() const;
     void SetEnabled(bool enabled);

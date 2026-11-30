@@ -1,6 +1,5 @@
 #include "rndr/forge/pipeline.hpp"
 
-#include "opal/exceptions.h"
 
 #include "rndr/pixel-format.hpp"
 
@@ -261,8 +260,8 @@ static Opal::Optional<VkVertexInputRate> ToVkVertexInputRate(Rndr::DataRepetitio
 
 Rndr::Forge::VertexInputDesc::Binding& Rndr::Forge::VertexInputDesc::AddBinding(u32 binding, u32 stride, DataRepetition input_rate)
 {
-    bindings.PushBack(Binding{.binding = binding, .stride = stride, .input_rate = input_rate});
-    return bindings[bindings.GetSize() - 1];
+    RNDR_LOG_IF_FAILED(bindings.PushBack(Binding{.binding = binding, .stride = stride, .input_rate = input_rate}));
+    return *bindings[bindings.GetSize() - 1];
 }
 
 Rndr::ErrorCode Rndr::Forge::VertexInputDesc::AddAttribute(u32 binding, u32 location, PixelFormat format, u32 offset)
@@ -271,7 +270,7 @@ Rndr::ErrorCode Rndr::Forge::VertexInputDesc::AddAttribute(u32 binding, u32 loca
     {
         if (b.binding == binding)
         {
-            b.attributes.PushBack(Attribute{.location = location, .format = format, .offset = offset});
+            OPAL_TRY(b.attributes.PushBack(Attribute{.location = location, .format = format, .offset = offset}));
             return ErrorCode::Success;
         }
     }
@@ -294,18 +293,18 @@ Opal::Expected<Rndr::Forge::VertexInputDesc, Rndr::ErrorCode> Rndr::Forge::Verte
 
     // Reflection reports the attributes in no promised order, and the packing below is defined by location.
     Opal::DynamicArray<const ShaderInputInfo*> sorted;
-    sorted.Reserve(inputs.GetSize());
+    OPAL_TRY(sorted.Reserve(inputs.GetSize()));
     for (i32 i = 0; i < inputs.GetSize(); ++i)
     {
-        sorted.PushBack(&inputs[i]);
+        OPAL_TRY(sorted.PushBack(&*inputs[i]));
     }
     for (i32 i = 1; i < sorted.GetSize(); ++i)
     {
-        for (i32 j = i; j > 0 && sorted[j - 1]->location > sorted[j]->location; --j)
+        for (i32 j = i; j > 0 && (*sorted[j - 1])->location > (*sorted[j])->location; --j)
         {
-            const ShaderInputInfo* swap = sorted[j - 1];
-            sorted[j - 1] = sorted[j];
-            sorted[j] = swap;
+            const ShaderInputInfo* swap = *sorted[j - 1];
+            *sorted[j - 1] = *sorted[j];
+            *sorted[j] = swap;
         }
     }
 
@@ -314,7 +313,7 @@ Opal::Expected<Rndr::Forge::VertexInputDesc, Rndr::ErrorCode> Rndr::Forge::Verte
     u32 offset = 0;
     for (i32 i = 0; i < sorted.GetSize(); ++i)
     {
-        const ShaderInputInfo& input = *sorted[i];
+        const ShaderInputInfo& input = **sorted[i];
         const u32 size = GetPixelSize(input.format);
         if (size == 0)
         {
@@ -324,7 +323,7 @@ Opal::Expected<Rndr::Forge::VertexInputDesc, Rndr::ErrorCode> Rndr::Forge::Verte
                 input.name.GetData());
             return Result(ErrorCode::InvalidArgument);
         }
-        target.attributes.PushBack(Attribute{.location = input.location, .format = input.format, .offset = offset});
+        OPAL_TRY(target.attributes.PushBack(Attribute{.location = input.location, .format = input.format, .offset = offset}));
         offset += size;
     }
     // Tightly packed, so the stride is what the last attribute ends at.
@@ -338,26 +337,26 @@ Opal::DynamicArray<Rndr::Forge::PushConstantRange> Rndr::Forge::PushConstantRang
     Opal::DynamicArray<PushConstantRange> ranges;
     for (i32 shader_index = 0; shader_index < shaders.GetSize(); ++shader_index)
     {
-        const Shader& shader = shaders[shader_index].Get();
+        const Shader& shader = shaders[shader_index]->Get();
         const Opal::ArrayView<const ShaderPushConstantInfo> blocks = shader.GetPushConstants();
         for (i32 block_index = 0; block_index < blocks.GetSize(); ++block_index)
         {
-            const ShaderPushConstantInfo& block = blocks[block_index];
+            const ShaderPushConstantInfo& block = *blocks[block_index];
             // One block declared by two stages is one range naming both, not two ranges - which is what
             // Vulkan wants and what a vertex and fragment shader sharing a block produce.
             bool merged = false;
             for (i32 i = 0; i < ranges.GetSize(); ++i)
             {
-                if (ranges[i].offset == block.offset && ranges[i].size == block.size)
+                if (ranges[i]->offset == block.offset && ranges[i]->size == block.size)
                 {
-                    ranges[i].shader_stages |= shader.GetShaderStage();
+                    ranges[i]->shader_stages |= shader.GetShaderStage();
                     merged = true;
                     break;
                 }
             }
             if (!merged)
             {
-                ranges.PushBack(PushConstantRange{.shader_stages = shader.GetShaderStage(), .offset = block.offset, .size = block.size});
+                RNDR_LOG_IF_FAILED(ranges.PushBack(PushConstantRange{.shader_stages = shader.GetShaderStage(), .offset = block.offset, .size = block.size}));
             }
         }
     }
@@ -382,7 +381,7 @@ Rndr::ErrorCode RequireVertexInputMatchesShader(const Rndr::Forge::VertexInputDe
     const Opal::ArrayView<const Rndr::Forge::ShaderInputInfo> inputs = vertex_shader.GetInputs();
     for (Rndr::i32 i = 0; i < inputs.GetSize(); ++i)
     {
-        const Rndr::Forge::ShaderInputInfo& input = inputs[i];
+        const Rndr::Forge::ShaderInputInfo& input = *inputs[i];
         const Rndr::Forge::VertexInputDesc::Attribute* attribute = nullptr;
         for (const Rndr::Forge::VertexInputDesc::Binding& binding : vertex_input.bindings)
         {
@@ -423,15 +422,15 @@ Rndr::ErrorCode RequirePushConstantsCovered(Opal::ArrayView<const Rndr::Forge::P
 {
     for (Rndr::i32 shader_index = 0; shader_index < shaders.GetSize(); ++shader_index)
     {
-        const Rndr::Forge::Shader& shader = shaders[shader_index].Get();
+        const Rndr::Forge::Shader& shader = shaders[shader_index]->Get();
         const Opal::ArrayView<const Rndr::Forge::ShaderPushConstantInfo> blocks = shader.GetPushConstants();
         for (Rndr::i32 block_index = 0; block_index < blocks.GetSize(); ++block_index)
         {
-            const Rndr::Forge::ShaderPushConstantInfo& block = blocks[block_index];
+            const Rndr::Forge::ShaderPushConstantInfo& block = *blocks[block_index];
             bool covered = false;
             for (Rndr::i32 i = 0; i < ranges.GetSize(); ++i)
             {
-                const Rndr::Forge::PushConstantRange& range = ranges[i];
+                const Rndr::Forge::PushConstantRange& range = *ranges[i];
                 if (range.offset <= block.offset && range.offset + range.size >= block.offset + block.size)
                 {
                     covered = true;
@@ -471,7 +470,7 @@ Rndr::ErrorCode Rndr::Forge::Pipeline::CreatePipelineLayout(
     Opal::DynamicArray<VkDescriptorSetLayout> native_layouts;
     for (const auto& layout : descriptor_set_layouts)
     {
-        native_layouts.PushBack(layout->GetNativeDescriptorSetLayout());
+        OPAL_TRY(native_layouts.PushBack(layout->GetNativeDescriptorSetLayout()));
     }
 
     // What vkCreatePipelineLayout requires of the ranges, refused here rather than left for the layer: without it a
@@ -511,12 +510,12 @@ Rndr::ErrorCode Rndr::Forge::Pipeline::CreatePipelineLayout(
     m_push_constant_ranges.Clear();
     for (const auto& range : push_constant_ranges)
     {
-        m_push_constant_ranges.PushBack(range);
-        native_push_constants.PushBack(VkPushConstantRange{
+        OPAL_TRY(m_push_constant_ranges.PushBack(range));
+        OPAL_TRY(native_push_constants.PushBack(VkPushConstantRange{
             .stageFlags = ToVkShaderStageFlags(range.shader_stages),
             .offset = range.offset,
             .size = range.size,
-        });
+        }));
     }
 
     const VkPipelineLayoutCreateInfo layout_create_info{
@@ -606,10 +605,10 @@ Rndr::ErrorCode RequireNoDuplicateNames(Opal::ArrayView<const Rndr::Forge::Speci
     {
         for (Rndr::i32 j = i + 1; j < values.GetSize(); ++j)
         {
-            if (values[i].name == values[j].name)
+            if (values[i]->name == values[j]->name)
             {
                 RNDR_LOG_ERROR("Forge: specialization constant {} was given a value twice",
-                               values[i].name.GetData());
+                               values[i]->name.GetData());
                 return Rndr::ErrorCode::InvalidArgument;
             }
         }
@@ -634,10 +633,10 @@ Opal::Expected<StageSpecialization, Rndr::ErrorCode> BuildStageSpecialization(
     const Opal::ArrayView<const Rndr::Forge::SpecializationConstantInfo> declared = shader.GetSpecializationConstants();
     for (Rndr::i32 value_index = 0; value_index < values.GetSize(); ++value_index)
     {
-        const Rndr::Forge::SpecializationConstant& value = values[value_index];
+        const Rndr::Forge::SpecializationConstant& value = *values[value_index];
         for (Rndr::i32 declared_index = 0; declared_index < declared.GetSize(); ++declared_index)
         {
-            const Rndr::Forge::SpecializationConstantInfo& info = declared[declared_index];
+            const Rndr::Forge::SpecializationConstantInfo& info = *declared[declared_index];
             if (info.name != value.name)
             {
                 continue;
@@ -656,12 +655,12 @@ Opal::Expected<StageSpecialization, Rndr::ErrorCode> BuildStageSpecialization(
             const Rndr::u32 size = info.byte_size;
             RNDR_FORGE_CHECK_EXPECTED(RequireValueFits(value, size), Result);
             const auto offset = static_cast<Rndr::u32>(result.data.GetSize());
-            result.data.Resize(static_cast<Rndr::i32>(offset + size));
+            OPAL_TRY(result.data.Resize(static_cast<Rndr::i32>(offset + size)));
             // The low bytes of the pattern, which is the whole value on a little-endian host and what the
             // range check above just made sure of.
             memcpy(result.data.GetData() + offset, &value.value.bits, size);
-            result.entries.PushBack(VkSpecializationMapEntry{.constantID = info.constant_id, .offset = offset, .size = size});
-            out_matched[value_index] = true;
+            OPAL_TRY(result.entries.PushBack(VkSpecializationMapEntry{.constantID = info.constant_id, .offset = offset, .size = size}));
+            *out_matched[value_index] = true;
             break;
         }
     }
@@ -678,10 +677,10 @@ Rndr::ErrorCode RequireEveryValueMatched(Opal::ArrayView<const Rndr::Forge::Spec
 {
     for (Rndr::i32 i = 0; i < values.GetSize(); ++i)
     {
-        if (!matched[i])
+        if (!*matched[i])
         {
             RNDR_LOG_ERROR("Forge: no shader of this pipeline declares a specialization constant called {}",
-                           values[i].name.GetData());
+                           values[i]->name.GetData());
             return Rndr::ErrorCode::InvalidArgument;
         }
     }
@@ -766,44 +765,44 @@ Opal::Expected<Rndr::Forge::Pipeline, Rndr::ErrorCode> Rndr::Forge::Pipeline::Cr
     Opal::DynamicArray<Opal::Ref<const Shader>> stage_shaders;
     if (has_vertex)
     {
-        stage_shaders.PushBack(Opal::Ref<const Shader>(*desc.vertex_shader));
+        OPAL_TRY(stage_shaders.PushBack(Opal::Ref<const Shader>(*desc.vertex_shader)));
     }
     if (has_tessellation)
     {
-        stage_shaders.PushBack(Opal::Ref<const Shader>(*desc.tessellation_control_shader));
-        stage_shaders.PushBack(Opal::Ref<const Shader>(*desc.tessellation_evaluation_shader));
+        OPAL_TRY(stage_shaders.PushBack(Opal::Ref<const Shader>(*desc.tessellation_control_shader)));
+        OPAL_TRY(stage_shaders.PushBack(Opal::Ref<const Shader>(*desc.tessellation_evaluation_shader)));
     }
     if (has_geometry)
     {
-        stage_shaders.PushBack(Opal::Ref<const Shader>(*desc.geometry_shader));
+        OPAL_TRY(stage_shaders.PushBack(Opal::Ref<const Shader>(*desc.geometry_shader)));
     }
     if (has_task)
     {
-        stage_shaders.PushBack(Opal::Ref<const Shader>(*desc.task_shader));
+        OPAL_TRY(stage_shaders.PushBack(Opal::Ref<const Shader>(*desc.task_shader)));
     }
     if (has_mesh)
     {
-        stage_shaders.PushBack(Opal::Ref<const Shader>(*desc.mesh_shader));
+        OPAL_TRY(stage_shaders.PushBack(Opal::Ref<const Shader>(*desc.mesh_shader)));
     }
     if (desc.fragment_shader != nullptr)
     {
-        stage_shaders.PushBack(Opal::Ref<const Shader>(*desc.fragment_shader));
+        OPAL_TRY(stage_shaders.PushBack(Opal::Ref<const Shader>(*desc.fragment_shader)));
     }
 
-    Opal::DynamicArray<bool> matched(desc.specialization.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<bool> matched, Opal::DynamicArray<bool>::Create(desc.specialization.GetSize()));
     const Opal::ArrayView<const SpecializationConstant> values(desc.specialization.GetData(), desc.specialization.GetSize());
     RNDR_FORGE_CHECK_EXPECTED(RequireNoDuplicateNames(values), Result);
     // Built at its final size and written by index, so no element ever moves.
-    Opal::DynamicArray<StageSpecialization> stage_specializations(stage_shaders.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<StageSpecialization> stage_specializations, Opal::DynamicArray<StageSpecialization>::Create(stage_shaders.GetSize()));
     for (i32 i = 0; i < stage_shaders.GetSize(); ++i)
     {
         Opal::Expected<StageSpecialization, ErrorCode> stage_specialization =
-            BuildStageSpecialization(stage_shaders[i].Get(), values, matched);
+            BuildStageSpecialization(stage_shaders[i]->Get(), values, matched);
         if (!stage_specialization.HasValue())
         {
             return Result(stage_specialization.GetError());
         }
-        stage_specializations[i] = std::move(stage_specialization.GetValue());
+        *stage_specializations[i] = std::move(stage_specialization.GetValue());
     }
     RNDR_FORGE_CHECK_EXPECTED(RequireEveryValueMatched(values, matched), Result);
 
@@ -817,17 +816,17 @@ Opal::Expected<Rndr::Forge::Pipeline, Rndr::ErrorCode> Rndr::Forge::Pipeline::Cr
                                                           {stage_shaders.GetData(), stage_shaders.GetSize()}),
                               Result);
 
-    Opal::DynamicArray<VkPipelineShaderStageCreateInfo> shader_stages(stage_shaders.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<VkPipelineShaderStageCreateInfo> shader_stages, Opal::DynamicArray<VkPipelineShaderStageCreateInfo>::Create(stage_shaders.GetSize()));
     for (i32 i = 0; i < stage_shaders.GetSize(); ++i)
     {
-        const Shader& shader = stage_shaders[i].Get();
-        shader_stages[i] = VkPipelineShaderStageCreateInfo{
+        const Shader& shader = stage_shaders[i]->Get();
+        *shader_stages[i] = VkPipelineShaderStageCreateInfo{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             .stage = shader.GetNativeShaderStage(),
             .module = shader.GetNativeShaderModule(),
             .pName = shader.GetEntryPoint().GetData(),
             // Null rather than an empty one, which is what a stage with nothing to specialize means.
-            .pSpecializationInfo = stage_specializations[i].entries.IsEmpty() ? nullptr : &stage_specializations[i].info,
+            .pSpecializationInfo = stage_specializations[i]->entries.IsEmpty() ? nullptr : &stage_specializations[i]->info,
         };
     }
 
@@ -836,19 +835,19 @@ Opal::Expected<Rndr::Forge::Pipeline, Rndr::ErrorCode> Rndr::Forge::Pipeline::Cr
     for (const auto& binding : desc.vertex_input.bindings)
     {
         RNDR_FORGE_TRANSLATE_EXPECTED(input_rate, ToVkVertexInputRate(binding.input_rate), "VertexInputDesc::Binding::input_rate", Result);
-        vk_bindings.PushBack(VkVertexInputBindingDescription{
+        OPAL_TRY(vk_bindings.PushBack(VkVertexInputBindingDescription{
             .binding = binding.binding,
             .stride = binding.stride,
             .inputRate = input_rate,
-        });
+        }));
         for (const auto& attr : binding.attributes)
         {
-            vk_attributes.PushBack(VkVertexInputAttributeDescription{
+            OPAL_TRY(vk_attributes.PushBack(VkVertexInputAttributeDescription{
                 .location = attr.location,
                 .binding = binding.binding,
                 .format = ToVkFormat(attr.format),
                 .offset = attr.offset,
-            });
+            }));
         }
     }
 
@@ -988,7 +987,7 @@ Opal::Expected<Rndr::Forge::Pipeline, Rndr::ErrorCode> Rndr::Forge::Pipeline::Cr
     {
         for (i32 i = 1; i < desc.color_blend_attachments.GetSize(); ++i)
         {
-            if (!IsSameBlendState(desc.color_blend_attachments[0], desc.color_blend_attachments[i]))
+            if (!IsSameBlendState(*desc.color_blend_attachments[0], *desc.color_blend_attachments[i]))
             {
                 RNDR_LOG_ERROR("Forge: color blend attachment {} differs from the first one, which needs the device created with "
                                "DeviceFeatures::independent_blend",
@@ -1007,7 +1006,7 @@ Opal::Expected<Rndr::Forge::Pipeline, Rndr::ErrorCode> Rndr::Forge::Pipeline::Cr
         RNDR_FORGE_TRANSLATE_EXPECTED(src_alpha, ToVkBlendFactor(cb.src_alpha_factor), "BlendDesc::src_alpha_factor", Result);
         RNDR_FORGE_TRANSLATE_EXPECTED(dst_alpha, ToVkBlendFactor(cb.dst_alpha_factor), "BlendDesc::dst_alpha_factor", Result);
         RNDR_FORGE_TRANSLATE_EXPECTED(alpha_operation, ToVkBlendOp(cb.alpha_operation), "BlendDesc::alpha_operation", Result);
-        color_blend_attachments.PushBack(VkPipelineColorBlendAttachmentState{
+        OPAL_TRY(color_blend_attachments.PushBack(VkPipelineColorBlendAttachmentState{
             .blendEnable = cb.blend_enabled ? VK_TRUE : VK_FALSE,
             .srcColorBlendFactor = src_color,
             .dstColorBlendFactor = dst_color,
@@ -1016,7 +1015,7 @@ Opal::Expected<Rndr::Forge::Pipeline, Rndr::ErrorCode> Rndr::Forge::Pipeline::Cr
             .dstAlphaBlendFactor = dst_alpha,
             .alphaBlendOp = alpha_operation,
             .colorWriteMask = static_cast<VkColorComponentFlags>(cb.color_write_mask),
-        });
+        }));
     }
 
     const VkPipelineColorBlendStateCreateInfo color_blend_state{
@@ -1059,7 +1058,7 @@ Opal::Expected<Rndr::Forge::Pipeline, Rndr::ErrorCode> Rndr::Forge::Pipeline::Cr
     Opal::DynamicArray<VkFormat> vk_color_formats;
     for (const auto& format : desc.color_attachment_formats)
     {
-        vk_color_formats.PushBack(ToVkFormat(format));
+        OPAL_TRY(vk_color_formats.PushBack(ToVkFormat(format)));
     }
 
     const VkPipelineRenderingCreateInfo rendering_create_info{
@@ -1080,9 +1079,9 @@ Opal::Expected<Rndr::Forge::Pipeline, Rndr::ErrorCode> Rndr::Forge::Pipeline::Cr
         RenderPassKey key;
         for (const VkFormat format : vk_color_formats)
         {
-            key.color_attachments.PushBack(
-                RenderPassAttachment{.format = format, .samples = sample_count, .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL});
-            key.color_resolve_layouts.PushBack(VK_IMAGE_LAYOUT_UNDEFINED);
+            OPAL_TRY(key.color_attachments.PushBack(
+                RenderPassAttachment{.format = format, .samples = sample_count, .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL}));
+            OPAL_TRY(key.color_resolve_layouts.PushBack(VK_IMAGE_LAYOUT_UNDEFINED));
         }
         const PixelFormat depth_stencil_format =
             desc.depth_attachment_format != PixelFormat::Undefined ? desc.depth_attachment_format : desc.stencil_attachment_format;
@@ -1138,7 +1137,7 @@ Opal::Expected<Rndr::Forge::Pipeline, Rndr::ErrorCode> Rndr::Forge::Pipeline::Cr
                                                             {desc.push_constant_ranges.GetData(), desc.push_constant_ranges.GetSize()}),
                               Result);
 
-    Opal::DynamicArray<bool> matched(desc.specialization.GetSize());
+    OPAL_TRY_LET(Opal::DynamicArray<bool> matched, Opal::DynamicArray<bool>::Create(desc.specialization.GetSize()));
     const Opal::ArrayView<const SpecializationConstant> values(desc.specialization.GetData(), desc.specialization.GetSize());
     RNDR_FORGE_CHECK_EXPECTED(RequireNoDuplicateNames(values), Result);
     Opal::Expected<StageSpecialization, ErrorCode> stage_specialization_result = BuildStageSpecialization(*desc.shader, values, matched);

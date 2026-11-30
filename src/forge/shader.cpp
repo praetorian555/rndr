@@ -1,6 +1,5 @@
 #include "rndr/forge/shader.hpp"
 
-#include "opal/exceptions.h"
 
 #include "spirv_reflect.h"
 
@@ -178,12 +177,12 @@ Rndr::ErrorCode ReadInputs(const SpvReflectShaderModule& reflect_module, const c
     {
         return Rndr::ErrorCode::Success;
     }
-    Opal::DynamicArray<SpvReflectInterfaceVariable*> variables(static_cast<Rndr::i32>(count));
+    OPAL_TRY_LET(Opal::DynamicArray<SpvReflectInterfaceVariable*> variables, Opal::DynamicArray<SpvReflectInterfaceVariable*>::Create(static_cast<Rndr::i32>(count)));
     RNDR_FORGE_CHECK(
         RequireReflected(spvReflectEnumerateEntryPointInputVariables(&reflect_module, entry_point, &count, variables.GetData()), "inputs"));
     for (Rndr::i32 i = 0; i < variables.GetSize(); ++i)
     {
-        const SpvReflectInterfaceVariable& variable = *variables[i];
+        const SpvReflectInterfaceVariable& variable = **variables[i];
         if (variable.built_in != -1)
         {
             continue;
@@ -191,11 +190,11 @@ Rndr::ErrorCode ReadInputs(const SpvReflectShaderModule& reflect_module, const c
         Rndr::Forge::ShaderInputInfo info;
         // Slang names a flattened struct member after the parameter it came from, so this reads "input.Pos"
         // rather than "Pos". Kept as reflection gives it - it is what appears in an error about a location.
-        info.name = variable.name != nullptr ? Opal::StringUtf8(variable.name) : Opal::StringUtf8();
+        OPAL_TRY(info.name.Assign(variable.name != nullptr ? variable.name : ""));
         info.location = variable.location;
         // SpvReflectFormat values are VkFormat values, which is what lets this go straight through.
         info.format = Rndr::FromVkFormat(static_cast<VkFormat>(variable.format));
-        out_inputs.PushBack(std::move(info));
+        OPAL_TRY(out_inputs.PushBack(std::move(info)));
     }
     return Rndr::ErrorCode::Success;
 }
@@ -242,14 +241,14 @@ Rndr::ErrorCode ReadBindings(const SpvReflectShaderModule& reflect_module, const
     {
         return Rndr::ErrorCode::Success;
     }
-    Opal::DynamicArray<SpvReflectDescriptorBinding*> bindings(static_cast<Rndr::i32>(count));
+    OPAL_TRY_LET(Opal::DynamicArray<SpvReflectDescriptorBinding*> bindings, Opal::DynamicArray<SpvReflectDescriptorBinding*>::Create(static_cast<Rndr::i32>(count)));
     RNDR_FORGE_CHECK(RequireReflected(
         spvReflectEnumerateEntryPointDescriptorBindings(&reflect_module, entry_point, &count, bindings.GetData()), "bindings"));
     for (Rndr::i32 i = 0; i < bindings.GetSize(); ++i)
     {
-        const SpvReflectDescriptorBinding& binding = *bindings[i];
+        const SpvReflectDescriptorBinding& binding = **bindings[i];
         Rndr::Forge::ShaderBindingInfo info;
-        info.name = binding.name != nullptr ? Opal::StringUtf8(binding.name) : Opal::StringUtf8();
+        OPAL_TRY(info.name.Assign(binding.name != nullptr ? binding.name : ""));
         info.set = binding.set;
         info.binding = binding.binding;
         const Opal::Optional<Rndr::Forge::DescriptorType> descriptor_type = ToDescriptorType(binding.descriptor_type);
@@ -260,7 +259,7 @@ Rndr::ErrorCode ReadBindings(const SpvReflectShaderModule& reflect_module, const
         }
         info.descriptor_type = descriptor_type.GetValue();
         info.descriptor_count = binding.count;
-        out_bindings.PushBack(std::move(info));
+        OPAL_TRY(out_bindings.PushBack(std::move(info)));
     }
     return Rndr::ErrorCode::Success;
 }
@@ -276,17 +275,17 @@ Rndr::ErrorCode ReadPushConstants(const SpvReflectShaderModule& reflect_module, 
     {
         return Rndr::ErrorCode::Success;
     }
-    Opal::DynamicArray<SpvReflectBlockVariable*> blocks(static_cast<Rndr::i32>(count));
+    OPAL_TRY_LET(Opal::DynamicArray<SpvReflectBlockVariable*> blocks, Opal::DynamicArray<SpvReflectBlockVariable*>::Create(static_cast<Rndr::i32>(count)));
     RNDR_FORGE_CHECK(RequireReflected(
         spvReflectEnumerateEntryPointPushConstantBlocks(&reflect_module, entry_point, &count, blocks.GetData()), "push constant blocks"));
     for (Rndr::i32 i = 0; i < blocks.GetSize(); ++i)
     {
-        const SpvReflectBlockVariable& block = *blocks[i];
+        const SpvReflectBlockVariable& block = **blocks[i];
         Rndr::Forge::ShaderPushConstantInfo info;
-        info.name = block.name != nullptr ? Opal::StringUtf8(block.name) : Opal::StringUtf8();
+        OPAL_TRY(info.name.Assign(block.name != nullptr ? block.name : ""));
         info.offset = block.offset;
         info.size = block.size;
-        out_push_constants.PushBack(std::move(info));
+        OPAL_TRY(out_push_constants.PushBack(std::move(info)));
     }
     return Rndr::ErrorCode::Success;
 }
@@ -342,7 +341,7 @@ Opal::Expected<Rndr::Forge::Shader, Rndr::ErrorCode> Rndr::Forge::Shader::FromSp
 
     Shader shader;
     shader.m_device = device;
-    shader.m_entry_point = desc.entry_point.Clone();
+    OPAL_TRY_LET(shader.m_entry_point, desc.entry_point.ToString());
 
     // Use spirv-reflect to detect the shader stage from the specified entry point.
     SpvReflectShaderModule reflect_module = {};
@@ -407,7 +406,7 @@ Opal::Expected<Rndr::Forge::Shader, Rndr::ErrorCode> Rndr::Forge::Shader::FromSp
     }
     if (constant_count > 0)
     {
-        Opal::DynamicArray<SpvReflectSpecializationConstant*> constants(static_cast<i32>(constant_count));
+        OPAL_TRY_LET(Opal::DynamicArray<SpvReflectSpecializationConstant*> constants, Opal::DynamicArray<SpvReflectSpecializationConstant*>::Create(static_cast<i32>(constant_count)));
         constants_result = spvReflectEnumerateSpecializationConstants(&reflect_module, &constant_count, constants.GetData());
         if (constants_result != SPV_REFLECT_RESULT_SUCCESS)
         {
@@ -416,14 +415,14 @@ Opal::Expected<Rndr::Forge::Shader, Rndr::ErrorCode> Rndr::Forge::Shader::FromSp
         }
         for (i32 i = 0; i < constants.GetSize(); ++i)
         {
-            const SpvReflectSpecializationConstant& constant = *constants[i];
+            const SpvReflectSpecializationConstant& constant = **constants[i];
             if (constant.type_description == nullptr)
             {
                 RNDR_LOG_ERROR("Forge: a specialization constant came back without a type");
                 return Result(ErrorCode::CorruptData);
             }
             SpecializationConstantInfo info;
-            info.name = constant.name != nullptr ? Opal::StringUtf8(constant.name) : Opal::StringUtf8();
+            OPAL_TRY(info.name.Assign(constant.name != nullptr ? constant.name : ""));
             info.constant_id = constant.constant_id;
             const Opal::Optional<SpecializationType> constant_type = ToSpecializationType(*constant.type_description, info.byte_size);
             if (!constant_type.HasValue())
@@ -440,7 +439,7 @@ Opal::Expected<Rndr::Forge::Shader, Rndr::ErrorCode> Rndr::Forge::Shader::FromSp
                 const u32 size = constant.default_value_size < 8 ? constant.default_value_size : 8;
                 memcpy(&info.default_value.bits, constant.default_value, size);
             }
-            shader.m_specialization_constants.PushBack(std::move(info));
+            OPAL_TRY(shader.m_specialization_constants.PushBack(std::move(info)));
         }
     }
 
@@ -470,17 +469,18 @@ Opal::Expected<Rndr::Forge::Shader, Rndr::ErrorCode> Rndr::Forge::Shader::FromSp
     Opal::DynamicArray<u8> spirv_data = File::ReadEntireFile(path);
     if (spirv_data.IsEmpty())
     {
-        RNDR_LOG_ERROR("Forge: the SPIR-V file could not be read or is empty: {}", path.GetData());
+        RNDR_LOG_ERROR("Forge: the SPIR-V file could not be read or is empty: {}", path);
         return Result(ErrorCode::FileNotFound);
     }
     return FromSpirvInMemory(device, Opal::ArrayView<const u8>(spirv_data.GetData(), spirv_data.GetSize()), desc);
 }
 
 Opal::Expected<Rndr::Forge::Shader, Rndr::ErrorCode> Rndr::Forge::Shader::FromSourceInMemory(const Device& device,
-                                                                                             const Opal::StringUtf8& source,
+                                                                                             Opal::StringViewUtf8 source_view,
                                                                                              const ShaderDesc& desc)
 {
     using Result = Opal::Expected<Shader, ErrorCode>;
+    OPAL_TRY_LET(const Opal::StringUtf8 source, source_view.ToString());
 
     if (source.IsEmpty())
     {
@@ -529,12 +529,12 @@ Opal::Expected<Rndr::Forge::Shader, Rndr::ErrorCode> Rndr::Forge::Shader::FromSo
 #else
     RNDR_LOG_ERROR("Forge: this build has no shader compiler and the cache has no code for entry point '{}'; load SPIR-V "
                    "compiled on the host instead",
-                   desc.entry_point.GetData());
+                   desc.entry_point);
     return Result(ErrorCode::FeatureNotSupported);
 #endif
 }
 
-Opal::Expected<Rndr::Forge::Shader, Rndr::ErrorCode> Rndr::Forge::Shader::FromSource(const Device& device, const Opal::StringUtf8& path,
+Opal::Expected<Rndr::Forge::Shader, Rndr::ErrorCode> Rndr::Forge::Shader::FromSource(const Device& device, Opal::StringViewUtf8 path,
                                                                                      const ShaderDesc& desc)
 {
     using Result = Opal::Expected<Shader, ErrorCode>;
@@ -542,7 +542,7 @@ Opal::Expected<Rndr::Forge::Shader, Rndr::ErrorCode> Rndr::Forge::Shader::FromSo
     const Opal::StringUtf8 source = File::ReadEntireTextFile(path);
     if (source.IsEmpty())
     {
-        RNDR_LOG_ERROR("Forge: the shader file could not be read or is empty: {}", path.GetData());
+        RNDR_LOG_ERROR("Forge: the shader file could not be read or is empty: {}", path);
         return Result(ErrorCode::FileNotFound);
     }
     return FromSourceInMemory(device, source, desc);

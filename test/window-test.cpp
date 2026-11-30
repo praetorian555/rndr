@@ -196,7 +196,7 @@ TEST_CASE("The clipboard gives back the text put on it", "[window]")
 
     SECTION("Text round trips unchanged")
     {
-        const Opal::StringUtf8 text(k_clipboard_text);
+        const Opal::StringUtf8 text = Opal::StringUtf8::Create(k_clipboard_text).GetValue();
         REQUIRE(app->SetClipboardText(text) == ErrorCode::Success);
         Opal::Expected<Opal::StringUtf8, ErrorCode> read = app->GetClipboardText();
         REQUIRE(read.HasValue());
@@ -204,7 +204,7 @@ TEST_CASE("The clipboard gives back the text put on it", "[window]")
     }
     SECTION("Empty text leaves an empty clipboard")
     {
-        REQUIRE(app->SetClipboardText(Opal::StringUtf8(k_clipboard_text)) == ErrorCode::Success);
+        REQUIRE(app->SetClipboardText(k_clipboard_text) == ErrorCode::Success);
         REQUIRE(app->SetClipboardText(Opal::StringUtf8()) == ErrorCode::Success);
         Opal::Expected<Opal::StringUtf8, ErrorCode> read = app->GetClipboardText();
         REQUIRE(read.HasValue());
@@ -212,11 +212,11 @@ TEST_CASE("The clipboard gives back the text put on it", "[window]")
     }
     SECTION("Text that is not UTF-8 is refused and the clipboard is left alone")
     {
-        REQUIRE(app->SetClipboardText(Opal::StringUtf8(k_clipboard_text)) == ErrorCode::Success);
-        REQUIRE(app->SetClipboardText(Opal::StringUtf8("\xFF\xFE")) == ErrorCode::InvalidArgument);
+        REQUIRE(app->SetClipboardText(k_clipboard_text) == ErrorCode::Success);
+        REQUIRE(app->SetClipboardText("\xFF\xFE") == ErrorCode::InvalidArgument);
         Opal::Expected<Opal::StringUtf8, ErrorCode> read = app->GetClipboardText();
         REQUIRE(read.HasValue());
-        REQUIRE(read.GetValue() == Opal::StringUtf8(k_clipboard_text));
+        REQUIRE(read.GetValue() == Opal::StringViewUtf8(k_clipboard_text));
     }
 
     if (before.HasValue() && before.GetValue().GetSize() > 0)
@@ -531,7 +531,7 @@ TEST_CASE("The application pastes what another X client copied", "[window]")
 
     SECTION("In one piece")
     {
-        const Opal::StringUtf8 text(k_clipboard_text);
+        const Opal::StringUtf8 text = Opal::StringUtf8::Create(k_clipboard_text).GetValue();
         auto [served, read] = paste_served_by_peer(text, 0);
         REQUIRE(served);
         REQUIRE(read.HasValue());

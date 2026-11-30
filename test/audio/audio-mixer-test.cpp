@@ -47,7 +47,7 @@ ErrorCode CreateClipError(AudioMixer& mixer, AudioClip&& clip)
 
 Opal::DynamicArray<f32> Mix(AudioMixer& mixer, u64 frame_count)
 {
-    Opal::DynamicArray<f32> out(frame_count * 2, 123.0f);  // a value Mix has to overwrite
+    Opal::DynamicArray<f32> out = Opal::DynamicArray<f32>::Create(frame_count * 2, 123.0f).GetValue();  // a value Mix has to overwrite
     mixer.Mix({out.GetData(), out.GetSize()});
     return out;
 }
@@ -58,18 +58,18 @@ void RequireFrames(const Opal::DynamicArray<f32>& out, u64 first, u64 last, f32 
     for (u64 frame = first; frame < last; frame++)
     {
         INFO("frame " << frame);
-        REQUIRE(out[frame * 2] == Catch::Approx(left).margin(margin));
-        REQUIRE(out[frame * 2 + 1] == Catch::Approx(right).margin(margin));
+        REQUIRE((*out[frame * 2]) == Catch::Approx(left).margin(margin));
+        REQUIRE((*out[frame * 2 + 1]) == Catch::Approx(right).margin(margin));
     }
 }
 
 /** A mono clip whose sample at frame f is f / frame_count, for cases that need to see where playback is. */
 AudioClip MakeRampClip(u32 sample_rate, u64 frame_count)
 {
-    Opal::DynamicArray<f32> samples(frame_count);
+    Opal::DynamicArray<f32> samples = Opal::DynamicArray<f32>::Create(frame_count).GetValue();
     for (u64 i = 0; i < frame_count; i++)
     {
-        samples[i] = static_cast<f32>(i) / static_cast<f32>(frame_count);
+        (*samples[i]) = static_cast<f32>(i) / static_cast<f32>(frame_count);
     }
     return AudioClip::Create(sample_rate, 1, {samples.GetData(), samples.GetSize()}).GetValue();
 }
@@ -183,7 +183,7 @@ TEST_CASE("Mixer playback", "[audio]")
         REQUIRE(mixer.IsPlaying(sound));
 
         const Opal::DynamicArray<f32> out = Mix(mixer, 1100);
-        REQUIRE(out[0] == Catch::Approx(0.0f).margin(0.01f));  // fades in rather than stepping
+        REQUIRE((*out[0]) == Catch::Approx(0.0f).margin(0.01f));  // fades in rather than stepping
         RequireFrames(out, k_ramp_frames, 1000, 0.5f * k_centre_gain, 0.5f * k_centre_gain);
         RequireFrames(out, 1000, 1100, 0.0f, 0.0f);
         REQUIRE_FALSE(mixer.IsPlaying(sound));
@@ -205,11 +205,11 @@ TEST_CASE("Mixer playback", "[audio]")
 
     SECTION("A stereo clip keeps its channels apart")
     {
-        Opal::DynamicArray<f32> samples(200);
+        Opal::DynamicArray<f32> samples = Opal::DynamicArray<f32>::Create(200).GetValue();
         for (u64 frame = 0; frame < 100; frame++)
         {
-            samples[frame * 2] = 0.25f;
-            samples[frame * 2 + 1] = -0.25f;
+            (*samples[frame * 2]) = 0.25f;
+            (*samples[frame * 2 + 1]) = -0.25f;
         }
         const AudioClipHandle stereo =
             CreateClipOrFail(mixer, AudioClip::Create(k_rate, 2, {samples.GetData(), samples.GetSize()}).GetValue());
@@ -270,7 +270,7 @@ TEST_CASE("Mixer playback", "[audio]")
         for (u64 frame = k_ramp_frames; frame < 400; frame++)
         {
             INFO("frame " << frame);
-            REQUIRE(out[frame * 2] == Catch::Approx(static_cast<f32>(frame) / 2.0f / 240.0f).margin(1e-5f));
+            REQUIRE((*out[frame * 2]) == Catch::Approx(static_cast<f32>(frame) / 2.0f / 240.0f).margin(1e-5f));
         }
     }
 
@@ -283,7 +283,7 @@ TEST_CASE("Mixer playback", "[audio]")
         for (u64 frame = k_ramp_frames; frame < 1000; frame++)
         {
             INFO("frame " << frame);
-            REQUIRE(out[frame * 2] == Catch::Approx(static_cast<f32>(frame % 100) / 100.0f).margin(1e-5f));
+            REQUIRE((*out[frame * 2]) == Catch::Approx(static_cast<f32>(frame % 100) / 100.0f).margin(1e-5f));
         }
         mixer.SetLooping(sound, false);
         Mix(mixer, 100);
@@ -303,8 +303,8 @@ TEST_CASE("Mixer playback", "[audio]")
     {
         mixer.Play(constant, {.pan = 0.5f});
         const Opal::DynamicArray<f32> out = Mix(mixer, 300);
-        const f32 left = out[299 * 2] / 0.5f;
-        const f32 right = out[299 * 2 + 1] / 0.5f;
+        const f32 left = (*out[299 * 2]) / 0.5f;
+        const f32 right = (*out[299 * 2 + 1]) / 0.5f;
         REQUIRE(left * left + right * right == Catch::Approx(1.0f).margin(1e-4f));
         REQUIRE(right > left);
     }
@@ -329,8 +329,8 @@ TEST_CASE("Mixer voice control", "[audio]")
         for (u64 frame = 1; frame < 300; frame++)
         {
             INFO("frame " << frame);
-            REQUIRE(out[frame * 2] <= out[(frame - 1) * 2] + 1e-6f);
-            REQUIRE(out[(frame - 1) * 2] - out[frame * 2] <= max_step);
+            REQUIRE((*out[frame * 2]) <= (*out[(frame - 1) * 2]) + 1e-6f);
+            REQUIRE((*out[(frame - 1) * 2]) - (*out[frame * 2]) <= max_step);
         }
         RequireFrames(out, k_ramp_frames + 1, 300, 0.0f, 0.0f);
 
@@ -371,8 +371,8 @@ TEST_CASE("Mixer voice control", "[audio]")
         mixer.Resume(sound);
         const Opal::DynamicArray<f32> resumed = Mix(mixer, 100);
         // Picks up at frame 200 of the clip, at full gain since the ramp finished before the pause.
-        REQUIRE(resumed[0] == Catch::Approx(200.0f / 1000.0f).margin(1e-5f));
-        REQUIRE(resumed[99 * 2] == Catch::Approx(299.0f / 1000.0f).margin(1e-5f));
+        REQUIRE((*resumed[0]) == Catch::Approx(200.0f / 1000.0f).margin(1e-5f));
+        REQUIRE((*resumed[99 * 2]) == Catch::Approx(299.0f / 1000.0f).margin(1e-5f));
     }
 
     SECTION("Pausing a stopping voice does not strand it")
@@ -417,12 +417,12 @@ TEST_CASE("Mixer voice control", "[audio]")
         Mix(mixer, 300);
         mixer.SetVolume(sound, 0.5f);
         const Opal::DynamicArray<f32> out = Mix(mixer, 300);
-        REQUIRE(out[0] > 0.4f);  // still near the old gain
+        REQUIRE((*out[0]) > 0.4f);  // still near the old gain
         RequireFrames(out, k_ramp_frames + 1, 300, 0.25f, 0.0f);
 
         mixer.SetPan(sound, 1.0f);
         const Opal::DynamicArray<f32> panned = Mix(mixer, 300);
-        REQUIRE(panned[0] > 0.2f);
+        REQUIRE((*panned[0]) > 0.2f);
         RequireFrames(panned, k_ramp_frames + 1, 300, 0.0f, 0.25f);
     }
 
@@ -433,7 +433,7 @@ TEST_CASE("Mixer voice control", "[audio]")
         Mix(mixer, 200);
         mixer.SetPitch(sound, 2.0f);
         const Opal::DynamicArray<f32> out = Mix(mixer, 100);
-        REQUIRE(out[99 * 2] == Catch::Approx((200.0f + 99.0f * 2.0f) / 1000.0f).margin(1e-5f));
+        REQUIRE((*out[99 * 2]) == Catch::Approx((200.0f + 99.0f * 2.0f) / 1000.0f).margin(1e-5f));
     }
 }
 

@@ -44,7 +44,7 @@ Opal::Expected<Opal::ScopePtr<Rndr::Application>, Rndr::ErrorCode> Rndr::Applica
         return ResultType(ErrorCode::InvalidArgument);
     }
 #endif
-    Opal::ScopePtr<Application> app = Opal::MakeScoped<Application>(nullptr, desc);
+    Opal::ScopePtr<Application> app = Opal::MakeScoped<Application>(nullptr, CreateKey{}, desc);
     if (!app.IsValid() || !app->m_platform_application.IsValid() || (desc.enable_input_system && !app->m_input_system.IsValid()))
     {
         return ResultType(ErrorCode::OutOfMemory);
@@ -64,7 +64,7 @@ Rndr::Application& Rndr::Application::GetChecked()
     return *g_instance;
 }
 
-Rndr::Application::Application(const ApplicationDesc& desc) : m_desc(desc)
+Rndr::Application::Application(CreateKey, const ApplicationDesc& desc) : m_desc(desc)
 {
 #if RNDR_WINDOWS
     m_platform_application = Opal::MakeScoped<PlatformApplication, WindowsApplication>(Opal::GetDefaultAllocator(), this);
@@ -160,7 +160,7 @@ Rndr::Vector2i Rndr::Application::GetCursorPosition() const
     return m_platform_application->GetCursorPosition();
 }
 
-Rndr::ErrorCode Rndr::Application::SetClipboardText(const Opal::StringUtf8& text)
+Rndr::ErrorCode Rndr::Application::SetClipboardText(Opal::StringViewUtf8 text)
 {
     return m_platform_application->SetClipboardText(text);
 }
@@ -289,17 +289,20 @@ void Rndr::Application::RegisterSystemMessageHandler(SystemMessageHandler* handl
             return;
         }
     }
-    m_system_message_handlers.PushBack(Opal::Ref(*handler));
+    if (m_system_message_handlers.PushBack(Opal::Ref(*handler)) != Opal::ErrorCode::Success)
+    {
+        RNDR_LOG_ERROR("Out of memory registering a system message handler");
+    }
 }
 
 void Rndr::Application::UnregisterSystemMessageHandler(SystemMessageHandler* handler)
 {
     for (u64 i = 0; i < m_system_message_handlers.GetSize(); i++)
     {
-        const Opal::Ref<SystemMessageHandler>& system_message_handler = m_system_message_handlers[i];
+        const Opal::Ref<SystemMessageHandler>& system_message_handler = *m_system_message_handlers[i];
         if (system_message_handler.GetPtr() == handler)
         {
-            m_system_message_handlers.EraseWithSwap(m_system_message_handlers.begin() + i);
+            (void)m_system_message_handlers.EraseWithSwap(m_system_message_handlers.begin() + i);
             return;
         }
     }

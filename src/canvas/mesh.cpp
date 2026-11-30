@@ -82,8 +82,9 @@ bool IsIntegerFormat(Rndr::Canvas::Format format)
 Opal::Expected<Rndr::Canvas::Mesh, Rndr::ErrorCode> Rndr::Canvas::Mesh::Create(const VertexLayout& layout,
                                                                                Opal::ArrayView<const u8> vertex_data,
                                                                                Opal::ArrayView<const u8> index_data,
-                                                                               Opal::StringUtf8 debug_name)
+                                                                               Opal::StringViewUtf8 debug_name_view)
 {
+    OPAL_TRY_LET(Opal::StringUtf8 debug_name, debug_name_view.ToString());
     RNDR_CPU_EVENT_SCOPED("Canvas::Mesh::Create");
     using ResultType = Opal::Expected<Mesh, ErrorCode>;
 
@@ -122,8 +123,8 @@ Opal::Expected<Rndr::Canvas::Mesh, Rndr::ErrorCode> Rndr::Canvas::Mesh::Create(c
     mesh.m_vertex_count = static_cast<u32>(vertex_data.GetSize() / stride);
     mesh.m_index_count = static_cast<u32>(index_data.GetSize() / sizeof(u32));
 
-    Opal::StringUtf8 vertex_buffer_name = mesh.m_debug_name + " - Vertex Buffer";
-    Opal::StringUtf8 index_buffer_name = mesh.m_debug_name + " - Index Buffer";
+    OPAL_TRY_LET(Opal::StringUtf8 vertex_buffer_name, Opal::Format("{} - Vertex Buffer", mesh.m_debug_name));
+    OPAL_TRY_LET(Opal::StringUtf8 index_buffer_name, Opal::Format("{} - Index Buffer", mesh.m_debug_name));
     auto vertex_buffer_result = Buffer::Create(BufferUsage::Vertex, vertex_data.GetSize(), 0, vertex_data, std::move(vertex_buffer_name));
     RNDR_CANVAS_CHECK_EXPECTED(vertex_buffer_result.GetErrorOr(ErrorCode::Success), ResultType);
     mesh.m_vertex_buffer = std::move(vertex_buffer_result).GetValue();
@@ -132,9 +133,9 @@ Opal::Expected<Rndr::Canvas::Mesh, Rndr::ErrorCode> Rndr::Canvas::Mesh::Create(c
     mesh.m_index_buffer = std::move(index_buffer_result).GetValue();
 
     // Store CPU-side copies for Clone().
-    mesh.m_vertex_data.Resize(vertex_data.GetSize());
+    OPAL_TRY(mesh.m_vertex_data.Resize(vertex_data.GetSize()));
     memcpy(mesh.m_vertex_data.GetData(), vertex_data.GetData(), vertex_data.GetSize());
-    mesh.m_index_data.Resize(index_data.GetSize());
+    OPAL_TRY(mesh.m_index_data.Resize(index_data.GetSize()));
     memcpy(mesh.m_index_data.GetData(), index_data.GetData(), index_data.GetSize());
 
 #if !RNDR_WEB
@@ -144,8 +145,9 @@ Opal::Expected<Rndr::Canvas::Mesh, Rndr::ErrorCode> Rndr::Canvas::Mesh::Create(c
 }
 
 Opal::Expected<Rndr::Canvas::Mesh, Rndr::ErrorCode> Rndr::Canvas::Mesh::Create(const VertexLayout& layout, i32 max_vertex_count,
-                                                                               i32 max_index_count, Opal::StringUtf8 debug_name)
+                                                                               i32 max_index_count, Opal::StringViewUtf8 debug_name_view)
 {
+    OPAL_TRY_LET(Opal::StringUtf8 debug_name, debug_name_view.ToString());
     using ResultType = Opal::Expected<Mesh, ErrorCode>;
 
     if (!layout.IsValid())
@@ -159,8 +161,8 @@ Opal::Expected<Rndr::Canvas::Mesh, Rndr::ErrorCode> Rndr::Canvas::Mesh::Create(c
     mesh.m_max_vertex_count = max_vertex_count;
     mesh.m_max_index_count = max_index_count;
     mesh.m_layout = layout.Clone();
-    Opal::StringUtf8 vertex_buffer_name = mesh.m_debug_name + " - Vertex Buffer";
-    Opal::StringUtf8 index_buffer_name = mesh.m_debug_name + " - Index Buffer";
+    OPAL_TRY_LET(Opal::StringUtf8 vertex_buffer_name, Opal::Format("{} - Vertex Buffer", mesh.m_debug_name));
+    OPAL_TRY_LET(Opal::StringUtf8 index_buffer_name, Opal::Format("{} - Index Buffer", mesh.m_debug_name));
     auto vertex_buffer_result =
         Buffer::Create(BufferUsage::Vertex, max_vertex_count * layout.GetStride(), 0, {}, std::move(vertex_buffer_name));
     RNDR_CANVAS_CHECK_EXPECTED(vertex_buffer_result.GetErrorOr(ErrorCode::Success), ResultType);
@@ -281,8 +283,8 @@ void Rndr::Canvas::Mesh::Append(Opal::ArrayView<const u8> vertex_data, Opal::Arr
     {
         return;
     }
-    m_vertex_data.Append(vertex_data);
-    m_index_data.Append(index_data);
+    RNDR_LOG_IF_FAILED(m_vertex_data.Append(vertex_data));
+    RNDR_LOG_IF_FAILED(m_index_data.Append(index_data));
     m_vertex_count += static_cast<u32>(vertex_data.GetSize()) / m_layout.GetStride();
     m_index_count += static_cast<u32>(index_data.GetSize() / sizeof(u32));
     m_dirty = true;
@@ -380,7 +382,7 @@ Rndr::ErrorCode Rndr::Canvas::Mesh::SetupVAO()
 
         offset += FormatByteSize(entry.format);
     }
-    const Opal::StringUtf8 vao_debug_name = m_debug_name + " - Vertex Array";
+    OPAL_TRY_LET(const Opal::StringUtf8 vao_debug_name, Opal::Format("{} - Vertex Array", m_debug_name));
     glObjectLabel(GL_VERTEX_ARRAY, m_vao, static_cast<GLsizei>(vao_debug_name.GetSize()), *vao_debug_name);
     return ErrorCode::Success;
 }

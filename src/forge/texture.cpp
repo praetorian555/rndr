@@ -263,7 +263,7 @@ Opal::Expected<Rndr::Forge::Texture, Rndr::ErrorCode> Rndr::Forge::Texture::Crea
     texture.m_device = device;
     texture.m_image = native_image;
     texture.m_desc = desc;
-    texture.m_layouts = Opal::DynamicArray<ImageLayout>(SubresourceCount(desc), ImageLayout::Undefined);
+    OPAL_TRY_LET(texture.m_layouts, Opal::DynamicArray<ImageLayout>::Create(SubresourceCount(desc), ImageLayout::Undefined));
     RNDR_FORGE_TRANSLATE_EXPECTED(view_type, ToVkImageViewType(desc.view_type), "TextureDesc::view_type", Result);
     const VkImageViewCreateInfo image_view_create_info = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -339,7 +339,7 @@ Rndr::ErrorCode Rndr::Forge::Texture::Init(const Device& device, const TextureDe
     m_device = device;
     // Vulkan says a freshly created image is in the undefined layout, whatever initialLayout below asks for,
     // so the grid starts there and the first barrier on the texture transitions out of it.
-    m_layouts = Opal::DynamicArray<ImageLayout>(SubresourceCount(m_desc), ImageLayout::Undefined);
+    OPAL_TRY_LET(m_layouts, Opal::DynamicArray<ImageLayout>::Create(SubresourceCount(m_desc), ImageLayout::Undefined));
 
     VmaAllocator gpu_allocator = device.GetGPUAllocator();
 
@@ -622,7 +622,7 @@ Opal::Expected<Rndr::Forge::Texture, Rndr::ErrorCode> Rndr::Forge::Texture::Crea
     Texture texture;
     texture.m_device = device;
     texture.m_desc = desc;
-    texture.m_layouts = Opal::DynamicArray<ImageLayout>(SubresourceCount(desc), ImageLayout::Undefined);
+    OPAL_TRY_LET(texture.m_layouts, Opal::DynamicArray<ImageLayout>::Create(SubresourceCount(desc), ImageLayout::Undefined));
     texture.m_external_format = is_external ? query.format.externalFormat : 0;
     texture.m_is_imported = true;
 
@@ -830,7 +830,7 @@ Opal::Expected<Rndr::Forge::ImageLayout, Rndr::ErrorCode> Rndr::Forge::Texture::
         RNDR_LOG_ERROR("Forge: the texture has no subresource at mip {} layer {}", mip_level, array_layer);
         return Result(ErrorCode::OutOfBounds);
     }
-    return Result(m_layouts[static_cast<i64>(mip_level) * m_desc.array_layer_count + array_layer]);
+    return Result(*m_layouts[static_cast<i64>(mip_level) * m_desc.array_layer_count + array_layer]);
 }
 
 Opal::Expected<Rndr::Forge::ImageLayout, Rndr::ErrorCode> Rndr::Forge::Texture::GetCurrentLayout(const ImageSubresourceRange& range) const
@@ -846,12 +846,12 @@ Opal::Expected<Rndr::Forge::ImageLayout, Rndr::ErrorCode> Rndr::Forge::Texture::
     {
         return Result(range_status);
     }
-    const ImageLayout common = m_layouts[static_cast<i64>(first_mip) * m_desc.array_layer_count + first_layer];
+    const ImageLayout common = *m_layouts[static_cast<i64>(first_mip) * m_desc.array_layer_count + first_layer];
     for (u32 mip = first_mip; mip < last_mip; ++mip)
     {
         for (u32 layer = first_layer; layer < last_layer; ++layer)
         {
-            const ImageLayout layout = m_layouts[static_cast<i64>(mip) * m_desc.array_layer_count + layer];
+            const ImageLayout layout = *m_layouts[static_cast<i64>(mip) * m_desc.array_layer_count + layer];
             if (layout != common)
             {
                 RNDR_LOG_ERROR(
@@ -889,7 +889,7 @@ Rndr::ErrorCode Rndr::Forge::Texture::SetCurrentLayout(const ImageSubresourceRan
     {
         for (u32 layer = first_layer; layer < last_layer; ++layer)
         {
-            m_layouts[static_cast<i64>(mip) * m_desc.array_layer_count + layer] = layout;
+            *m_layouts[static_cast<i64>(mip) * m_desc.array_layer_count + layer] = layout;
         }
     }
     return ErrorCode::Success;

@@ -753,7 +753,7 @@ Rndr::Vector2i Rndr::LinuxApplication::GetCursorPosition() const
     return pos;
 }
 
-Rndr::ErrorCode Rndr::LinuxApplication::SetClipboardText(const Opal::StringUtf8& text)
+Rndr::ErrorCode Rndr::LinuxApplication::SetClipboardText(Opal::StringViewUtf8 text)
 {
     if (m_connection == nullptr)
     {

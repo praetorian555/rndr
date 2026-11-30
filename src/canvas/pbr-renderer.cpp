@@ -33,7 +33,7 @@ bool Rndr::Canvas::PbrRenderer::BatchKey::operator==(const BatchKey& other) cons
     }
     for (int i = 0; i < textures.GetSize(); ++i)
     {
-        if (textures[i] != other.textures[i])
+        if (*textures[i] != *other.textures[i])
         {
             return false;
         }
@@ -177,12 +177,12 @@ void Rndr::Canvas::PbrRenderer::SetCameraPosition(const Point3f& camera_position
 
 void Rndr::Canvas::PbrRenderer::AddDirectionalLight(const Vector3f& direction, const Vector4f& color)
 {
-    m_directional_lights.PushBack({.direction = direction, .color = color});
+    RNDR_LOG_IF_FAILED(m_directional_lights.PushBack({.direction = direction, .color = color}));
 }
 
 void Rndr::Canvas::PbrRenderer::AddPointLight(const Point3f& position, const Vector4f& color)
 {
-    m_point_lights.PushBack({.position = position, .color = color});
+    RNDR_LOG_IF_FAILED(m_point_lights.PushBack({.position = position, .color = color}));
 }
 
 // Geometry ------------------------------------------------------------------
@@ -195,18 +195,17 @@ Rndr::ErrorCode Rndr::Canvas::PbrRenderer::EnsureGeometry(const Opal::StringUtf8
         return ErrorCode::Success;
     }
     const VertexLayout vertex_layout = m_shader.GetVertexLayout().Clone();
-    auto mesh_result = Mesh::Create(vertex_layout, vertex_data, index_data, key.Clone());
+    auto mesh_result = Mesh::Create(vertex_layout, vertex_data, index_data, key);
     RNDR_CANVAS_CHECK(mesh_result.GetErrorOr(ErrorCode::Success));
-    m_geometry_cache.Insert(key.Clone(), std::move(mesh_result).GetValue());
+    OPAL_TRY_LET(Opal::StringUtf8 cache_key, key.Clone());
+    OPAL_TRY(m_geometry_cache.Insert(std::move(cache_key), std::move(mesh_result).GetValue()));
     return ErrorCode::Success;
 }
 
 Rndr::ErrorCode Rndr::Canvas::PbrRenderer::DrawCube(const Matrix4x4f& transform, const PbrMaterialDesc& material, f32 u_tiling,
                                                     f32 v_tiling)
 {
-    Opal::StringUtf8 key(64, '\0');
-    snprintf(key.GetData(), key.GetSize(), "Cube_%u_%u", static_cast<u32>(u_tiling), static_cast<u32>(v_tiling));
-    key.Trim();
+    OPAL_TRY_LET(const Opal::StringUtf8 key, Opal::Format("Cube_{}_{}", static_cast<u32>(u_tiling), static_cast<u32>(v_tiling)));
 
     if (!m_geometry_cache.Contains(key))
     {
@@ -222,10 +221,8 @@ Rndr::ErrorCode Rndr::Canvas::PbrRenderer::DrawCube(const Matrix4x4f& transform,
 Rndr::ErrorCode Rndr::Canvas::PbrRenderer::DrawSphere(const Matrix4x4f& transform, const PbrMaterialDesc& material, f32 u_tiling,
                                                       f32 v_tiling, u32 latitude_segments, u32 longitude_segments)
 {
-    Opal::StringUtf8 key(128, '\0');
-    snprintf(key.GetData(), key.GetSize(), "Sphere_%u_%u_%u_%u", latitude_segments, longitude_segments, static_cast<u32>(u_tiling),
-             static_cast<u32>(v_tiling));
-    key.Trim();
+    OPAL_TRY_LET(const Opal::StringUtf8 key, Opal::Format("Sphere_{}_{}_{}_{}", latitude_segments, longitude_segments,
+                                                          static_cast<u32>(u_tiling), static_cast<u32>(v_tiling)));
 
     if (!m_geometry_cache.Contains(key))
     {
@@ -243,7 +240,8 @@ Rndr::ErrorCode Rndr::Canvas::PbrRenderer::DrawMesh(const Opal::StringUtf8& key,
 {
     if (!m_external_geometry.Contains(key))
     {
-        m_external_geometry.Insert(key.Clone(), Opal::Ref<const Mesh>(mesh));
+        OPAL_TRY_LET(Opal::StringUtf8 owned_key, key.Clone());
+        OPAL_TRY(m_external_geometry.Insert(std::move(owned_key), Opal::Ref<const Mesh>(mesh)));
     }
     return AddDrawEntry(key, transform, material);
 }
@@ -300,29 +298,32 @@ Rndr::ErrorCode Rndr::Canvas::PbrRenderer::AddDrawEntry(const Opal::StringUtf8& 
                                              const PbrMaterialDesc& material)
 {
     BatchKey batch_key;
-    batch_key.geometry_key = geometry_key.Clone();
-    batch_key.textures[0] = material.albedo_texture.Clone();
-    batch_key.textures[1] = material.emissive_texture.Clone();
-    batch_key.textures[2] = material.metallic_roughness_texture.Clone();
-    batch_key.textures[3] = material.normal_texture.Clone();
-    batch_key.textures[4] = material.ambient_occlusion_texture.Clone();
-    batch_key.textures[5] = material.opacity_texture.Clone();
+    OPAL_TRY_LET(batch_key.geometry_key, geometry_key.Clone());
+    *batch_key.textures[0] = material.albedo_texture.Clone();
+    *batch_key.textures[1] = material.emissive_texture.Clone();
+    *batch_key.textures[2] = material.metallic_roughness_texture.Clone();
+    *batch_key.textures[3] = material.normal_texture.Clone();
+    *batch_key.textures[4] = material.ambient_occlusion_texture.Clone();
+    *batch_key.textures[5] = material.opacity_texture.Clone();
 
     auto it = m_batches.Find(batch_key);
     if (it == m_batches.end())
     {
         BatchData data;
-        data.brush = Brush(BrushDesc{.depth_test = true, .depth_write = true}, "PBR Renderer - " + material.material_name.Clone());
+        OPAL_TRY_LET(const Opal::StringUtf8 brush_name, Opal::Format("PBR Renderer - {}", material.material_name));
+        data.brush = Brush(BrushDesc{.depth_test = true, .depth_write = true}, brush_name);
         RNDR_CANVAS_CHECK(data.brush.SetShader(m_shader));
-        auto instance_buffer_result = Buffer::Create(BufferUsage::Storage, k_max_instance_count * sizeof(InstanceData), 0, {},
-                                                     "PBR Renderer - " + material.material_name.Clone() + " - Instance Buffer");
+        OPAL_TRY_LET(const Opal::StringUtf8 buffer_name, Opal::Format("PBR Renderer - {} - Instance Buffer", material.material_name));
+        auto instance_buffer_result =
+            Buffer::Create(BufferUsage::Storage, k_max_instance_count * sizeof(InstanceData), 0, {}, buffer_name);
         RNDR_CANVAS_CHECK(instance_buffer_result.GetErrorOr(ErrorCode::Success));
         data.instance_buffer = std::move(instance_buffer_result).GetValue();
         BindTextures(data.brush, batch_key);
-        m_batches.Insert(batch_key.Clone(), std::move(data));
+        OPAL_TRY_LET(BatchKey owned_batch_key, batch_key.Clone());
+        OPAL_TRY(m_batches.Insert(std::move(owned_batch_key), std::move(data)));
         it = m_batches.Find(batch_key);
     }
-    it.GetValue().instances.PushBack(MakeInstanceData(transform, material));
+    OPAL_TRY(it.GetValue().instances.PushBack(MakeInstanceData(transform, material)));
     return ErrorCode::Success;
 }
 
@@ -338,7 +339,7 @@ void Rndr::Canvas::PbrRenderer::BindTextures(Brush& brush, const BatchKey& key)
     };
     for (i32 i = 0; i < 6; ++i)
     {
-        (void)brush.Set(k_texture_slots[i], key.textures[i] != nullptr ? *key.textures[i] : m_dummy_texture);
+        (void)brush.Set(k_texture_slots[i], *key.textures[i] != nullptr ? **key.textures[i] : m_dummy_texture);
     }
 #else
     static constexpr const char* k_texture_names[] = {
@@ -347,7 +348,7 @@ void Rndr::Canvas::PbrRenderer::BindTextures(Brush& brush, const BatchKey& key)
     };
     for (i32 i = 0; i < 6; ++i)
     {
-        brush.SetTexture(k_texture_names[i], key.textures[i] != nullptr ? *key.textures[i] : m_dummy_texture);
+        brush.SetTexture(k_texture_names[i], *key.textures[i] != nullptr ? **key.textures[i] : m_dummy_texture);
     }
 #endif
     BindEnvironment(brush);
@@ -412,16 +413,16 @@ void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
         constants.directional_light_count = dir_count;
         for (u32 i = 0; i < dir_count; ++i)
         {
-            const Vector3f& direction = m_directional_lights[i].direction;
+            const Vector3f& direction = m_directional_lights[i]->direction;
             constants.directional_light_directions[i] = Vector4f(direction.x, direction.y, direction.z, 0.0f);
-            constants.directional_light_colors[i] = m_directional_lights[i].color;
+            constants.directional_light_colors[i] = m_directional_lights[i]->color;
         }
         constants.point_light_count = point_count;
         for (u32 i = 0; i < point_count; ++i)
         {
-            const Point3f& position = m_point_lights[i].position;
+            const Point3f& position = m_point_lights[i]->position;
             constants.point_light_positions[i] = Vector4f(position.x, position.y, position.z, 0.0f);
-            constants.point_light_colors[i] = m_point_lights[i].color;
+            constants.point_light_colors[i] = m_point_lights[i]->color;
         }
         constants.draw_flags = m_draw_flags;
         constants.exposure = m_exposure;
@@ -449,18 +450,18 @@ void Rndr::Canvas::PbrRenderer::Render(DrawList& draw_list)
         (void)brush.SetUniform("directional_light_count", dir_count);
         for (u32 i = 0; i < dir_count; ++i)
         {
-            const Vector4f dir = {m_directional_lights[i].direction.x, m_directional_lights[i].direction.y,
-                                  m_directional_lights[i].direction.z, 0.0f};
+            const Vector4f dir = {m_directional_lights[i]->direction.x, m_directional_lights[i]->direction.y,
+                                  m_directional_lights[i]->direction.z, 0.0f};
             (void)brush.SetUniform("directional_light_directions", static_cast<i32>(i), dir);
-            (void)brush.SetUniform("directional_light_colors", static_cast<i32>(i), m_directional_lights[i].color);
+            (void)brush.SetUniform("directional_light_colors", static_cast<i32>(i), m_directional_lights[i]->color);
         }
 
         (void)brush.SetUniform("point_light_count", point_count);
         for (u32 i = 0; i < point_count; ++i)
         {
-            const Vector4f pos = {m_point_lights[i].position.x, m_point_lights[i].position.y, m_point_lights[i].position.z, 0.0f};
+            const Vector4f pos = {m_point_lights[i]->position.x, m_point_lights[i]->position.y, m_point_lights[i]->position.z, 0.0f};
             (void)brush.SetUniform("point_light_positions", static_cast<i32>(i), pos);
-            (void)brush.SetUniform("point_light_colors", static_cast<i32>(i), m_point_lights[i].color);
+            (void)brush.SetUniform("point_light_colors", static_cast<i32>(i), m_point_lights[i]->color);
         }
 #endif
 
@@ -540,7 +541,7 @@ void Rndr::Canvas::PbrRenderer::GenerateCube(Opal::DynamicArray<u8>& out_vertex_
             vertex.position = faces[f].verts[v];
             vertex.normal = faces[f].normal;
             vertex.tex_coord = faces[f].uvs[v];
-            out_vertex_data.Append(Opal::AsWritableBytes(vertex));
+            RNDR_LOG_IF_FAILED(out_vertex_data.Append(Opal::AsWritableBytes(vertex)));
         }
 
         u32 base = f * 4;
@@ -548,12 +549,12 @@ void Rndr::Canvas::PbrRenderer::GenerateCube(Opal::DynamicArray<u8>& out_vertex_
         u32 idx1 = base + 1;
         u32 idx2 = base + 2;
         u32 idx3 = base + 3;
-        out_index_data.Append(Opal::AsWritableBytes(idx0));
-        out_index_data.Append(Opal::AsWritableBytes(idx1));
-        out_index_data.Append(Opal::AsWritableBytes(idx2));
-        out_index_data.Append(Opal::AsWritableBytes(idx0));
-        out_index_data.Append(Opal::AsWritableBytes(idx2));
-        out_index_data.Append(Opal::AsWritableBytes(idx3));
+        RNDR_LOG_IF_FAILED(out_index_data.Append(Opal::AsWritableBytes(idx0)));
+        RNDR_LOG_IF_FAILED(out_index_data.Append(Opal::AsWritableBytes(idx1)));
+        RNDR_LOG_IF_FAILED(out_index_data.Append(Opal::AsWritableBytes(idx2)));
+        RNDR_LOG_IF_FAILED(out_index_data.Append(Opal::AsWritableBytes(idx0)));
+        RNDR_LOG_IF_FAILED(out_index_data.Append(Opal::AsWritableBytes(idx2)));
+        RNDR_LOG_IF_FAILED(out_index_data.Append(Opal::AsWritableBytes(idx3)));
     }
 }
 
@@ -569,13 +570,13 @@ void Rndr::Canvas::PbrRenderer::GenerateSphere(Opal::DynamicArray<u8>& out_verte
 
     for (u32 lat = 0; lat <= latitude_segments; ++lat)
     {
-        const f32 theta = static_cast<f32>(lat) * Opal::k_pi_float / static_cast<f32>(latitude_segments);
+        const f32 theta = static_cast<f32>(lat) * Opal::k_pi<f32> / static_cast<f32>(latitude_segments);
         const f32 sin_theta = Opal::Sin(theta);
         const f32 cos_theta = Opal::Cos(theta);
 
         for (u32 lon = 0; lon <= longitude_segments; ++lon)
         {
-            const f32 phi = static_cast<f32>(lon) * 2.0f * Opal::k_pi_float / static_cast<f32>(longitude_segments);
+            const f32 phi = static_cast<f32>(lon) * 2.0f * Opal::k_pi<f32> / static_cast<f32>(longitude_segments);
             const f32 sin_phi = Opal::Sin(phi);
             const f32 cos_phi = Opal::Cos(phi);
 
@@ -590,7 +591,7 @@ void Rndr::Canvas::PbrRenderer::GenerateSphere(Opal::DynamicArray<u8>& out_verte
             vertex.position = {x, y, z};
             vertex.normal = {x, y, z};
             vertex.tex_coord = {u, v};
-            out_vertex_data.Append(Opal::AsWritableBytes(vertex));
+            RNDR_LOG_IF_FAILED(out_vertex_data.Append(Opal::AsWritableBytes(vertex)));
         }
     }
 
@@ -602,12 +603,12 @@ void Rndr::Canvas::PbrRenderer::GenerateSphere(Opal::DynamicArray<u8>& out_verte
             u32 inc_current = current + 1;
             u32 next = current + longitude_segments + 1;
             u32 inc_next = next + 1;
-            out_index_data.Append(Opal::AsWritableBytes(current));
-            out_index_data.Append(Opal::AsWritableBytes(inc_current));
-            out_index_data.Append(Opal::AsWritableBytes(next));
-            out_index_data.Append(Opal::AsWritableBytes(inc_current));
-            out_index_data.Append(Opal::AsWritableBytes(inc_next));
-            out_index_data.Append(Opal::AsWritableBytes(next));
+            RNDR_LOG_IF_FAILED(out_index_data.Append(Opal::AsWritableBytes(current)));
+            RNDR_LOG_IF_FAILED(out_index_data.Append(Opal::AsWritableBytes(inc_current)));
+            RNDR_LOG_IF_FAILED(out_index_data.Append(Opal::AsWritableBytes(next)));
+            RNDR_LOG_IF_FAILED(out_index_data.Append(Opal::AsWritableBytes(inc_current)));
+            RNDR_LOG_IF_FAILED(out_index_data.Append(Opal::AsWritableBytes(inc_next)));
+            RNDR_LOG_IF_FAILED(out_index_data.Append(Opal::AsWritableBytes(next)));
         }
     }
 }
@@ -634,9 +635,9 @@ Rndr::ErrorCode ExtractMeshDataFromScene(const aiScene& ai_scene, Opal::DynamicA
         Rndr::Point3f position(ai_mesh->mVertices[vertex_idx].x, ai_mesh->mVertices[vertex_idx].y, ai_mesh->mVertices[vertex_idx].z);
         Rndr::Normal3f normal(ai_mesh->mNormals[vertex_idx].x, ai_mesh->mNormals[vertex_idx].y, ai_mesh->mNormals[vertex_idx].z);
         Rndr::Point2f uv(ai_mesh->mTextureCoords[0][vertex_idx].x, ai_mesh->mTextureCoords[0][vertex_idx].y);
-        out_vertex_data.Append(Opal::AsWritableBytes(position));
-        out_vertex_data.Append(Opal::AsWritableBytes(normal));
-        out_vertex_data.Append(Opal::AsWritableBytes(uv));
+        OPAL_TRY(out_vertex_data.Append(Opal::AsWritableBytes(position)));
+        OPAL_TRY(out_vertex_data.Append(Opal::AsWritableBytes(normal)));
+        OPAL_TRY(out_vertex_data.Append(Opal::AsWritableBytes(uv)));
     }
 
     for (Rndr::u32 face_idx = 0; face_idx < ai_mesh->mNumFaces; ++face_idx)
@@ -648,7 +649,7 @@ Rndr::ErrorCode ExtractMeshDataFromScene(const aiScene& ai_scene, Opal::DynamicA
         }
         for (Rndr::u32 index_idx = 0; index_idx < face.mNumIndices; ++index_idx)
         {
-            out_index_data.Append(Opal::AsWritableBytes<Rndr::u32>(face.mIndices[index_idx]));
+            OPAL_TRY(out_index_data.Append(Opal::AsWritableBytes<Rndr::u32>(face.mIndices[index_idx])));
         }
     }
     return Rndr::ErrorCode::Success;
@@ -799,7 +800,7 @@ Rndr::ErrorCode LoadMaterialFromScene(const aiScene& ai_scene, Rndr::u32 materia
     aiString ai_material_name;
     if (aiGetMaterialString(ai_material, AI_MATKEY_NAME, &ai_material_name) == AI_SUCCESS)
     {
-        out_model.material_name = ai_material_name.C_Str();
+        OPAL_TRY(out_model.material_name.Assign(ai_material_name.C_Str()));
     }
 
     // Material heuristics.
@@ -843,7 +844,7 @@ Opal::Expected<Rndr::Canvas::PbrModel, Rndr::ErrorCode> Rndr::Canvas::PbrRendere
 
     PbrModel model;
 
-    const Opal::StringUtf8 mesh_name = Opal::Paths::GetFileName(file_path).GetValue();
+    const Opal::StringViewUtf8 mesh_name = Opal::Paths::GetFileName(file_path);
     Opal::DynamicArray<u8> vertex_data;
     Opal::DynamicArray<u8> index_data;
     const ErrorCode extract_code = ExtractMeshDataFromScene(*scene, vertex_data, index_data);
@@ -853,7 +854,7 @@ Opal::Expected<Rndr::Canvas::PbrModel, Rndr::ErrorCode> Rndr::Canvas::PbrRendere
         return ResultType(extract_code);
     }
     const VertexLayout vertex_layout = m_shader.GetVertexLayout().Clone();
-    auto mesh_result = Mesh::Create(vertex_layout, Opal::AsBytes(vertex_data), Opal::AsBytes(index_data), mesh_name.Clone());
+    auto mesh_result = Mesh::Create(vertex_layout, Opal::AsBytes(vertex_data), Opal::AsBytes(index_data), mesh_name);
     if (!mesh_result.HasValue())
     {
         aiReleaseImport(scene);
@@ -863,7 +864,13 @@ Opal::Expected<Rndr::Canvas::PbrModel, Rndr::ErrorCode> Rndr::Canvas::PbrRendere
 
     if (scene->HasMeshes() && scene->mMeshes[0]->mMaterialIndex < scene->mNumMaterials)
     {
-        const Opal::StringUtf8 parent_path = Opal::Paths::GetParentPath(file_path).GetValue();
+        Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> parent_path_result = Opal::Paths::GetParentPath(file_path).ToString();
+        if (!parent_path_result.HasValue())
+        {
+            aiReleaseImport(scene);
+            return ResultType(ErrorCode::OutOfMemory);
+        }
+        const Opal::StringUtf8 parent_path = std::move(parent_path_result).GetValue();
         const ErrorCode material_code =
             LoadMaterialFromScene(*scene, scene->mMeshes[0]->mMaterialIndex, parent_path, texture_desc, flip_vertically, model);
         if (material_code != ErrorCode::Success)
@@ -895,7 +902,7 @@ Opal::Expected<Rndr::Canvas::PbrModel, Rndr::ErrorCode> Rndr::Canvas::PbrRendere
 Rndr::ErrorCode Rndr::Canvas::PbrRenderer::DrawModel(const Opal::StringUtf8& key, const PbrModel& model, const Matrix4x4f& transform)
 {
     PbrMaterialDesc desc;
-    desc.material_name = model.material_name.Clone();
+    OPAL_TRY_LET(desc.material_name, model.material_name.Clone());
     desc.albedo_color = model.albedo_color;
     desc.emissive_color = model.emissive_color;
     desc.roughness = model.roughness;

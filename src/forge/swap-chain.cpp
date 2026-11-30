@@ -167,7 +167,7 @@ Opal::Expected<Rndr::Forge::SwapChainSupportDetails, Rndr::ErrorCode> Rndr::Forg
     vkGetPhysicalDeviceSurfaceFormatsKHR(device.GetNativePhysicalDevice(), m_surface, &format_count, nullptr);
     if (format_count > 0)
     {
-        details.formats.Resize(format_count);
+        OPAL_TRY(details.formats.Resize(format_count));
         vkGetPhysicalDeviceSurfaceFormatsKHR(device.GetNativePhysicalDevice(), m_surface, &format_count, details.formats.GetData());
     }
 
@@ -175,7 +175,7 @@ Opal::Expected<Rndr::Forge::SwapChainSupportDetails, Rndr::ErrorCode> Rndr::Forg
     vkGetPhysicalDeviceSurfacePresentModesKHR(device.GetNativePhysicalDevice(), m_surface, &present_mode_count, nullptr);
     if (present_mode_count != 0)
     {
-        details.present_modes.Resize(present_mode_count);
+        OPAL_TRY(details.present_modes.Resize(present_mode_count));
         RNDR_FORGE_VK_CHECK_EXPECTED(vkGetPhysicalDeviceSurfacePresentModesKHR(device.GetNativePhysicalDevice(), m_surface,
                                                                                &present_mode_count, details.present_modes.GetData()),
                                      "vkGetPhysicalDeviceSurfacePresentModesKHR", Result);
@@ -307,7 +307,7 @@ Opal::Expected<const Rndr::Forge::Texture&, Rndr::ErrorCode> Rndr::Forge::SwapCh
         RNDR_LOG_ERROR("Forge: there is no acquired texture - AcquireTexture has to come first");
         return Result(ErrorCode::InvalidArgument);
     }
-    return Result(m_color_textures[static_cast<i32>(m_current_texture_index)]);
+    return Result(*m_color_textures[static_cast<i32>(m_current_texture_index)]);
 }
 
 Opal::Expected<Rndr::Forge::Texture&, Rndr::ErrorCode> Rndr::Forge::SwapChain::GetCurrentColorTexture()
@@ -319,7 +319,7 @@ Opal::Expected<Rndr::Forge::Texture&, Rndr::ErrorCode> Rndr::Forge::SwapChain::G
         RNDR_LOG_ERROR("Forge: there is no acquired texture - AcquireTexture has to come first");
         return Result(ErrorCode::InvalidArgument);
     }
-    return Result(m_color_textures[static_cast<i32>(m_current_texture_index)]);
+    return Result(*m_color_textures[static_cast<i32>(m_current_texture_index)]);
 }
 
 Opal::Expected<Rndr::Forge::AcquiredTexture, Rndr::ErrorCode> Rndr::Forge::SwapChain::AcquireTexture(const Semaphore& semaphore)
@@ -381,7 +381,7 @@ Opal::Expected<Rndr::Forge::AcquiredTexture, Rndr::ErrorCode> Rndr::Forge::SwapC
     // says the contents of a re-acquired texture are undefined. Undefined is also the cheapest thing to
     // transition out of, which is what a swap chain texture cleared at the top of every frame wants.
     // Undefined covers every subresource of a swap chain texture, so this range check cannot fail.
-    (void)m_color_textures[static_cast<i32>(texture_index)].SetCurrentLayout({}, ImageLayout::Undefined);
+    (void)m_color_textures[static_cast<i32>(texture_index)]->SetCurrentLayout({}, ImageLayout::Undefined);
     return Result(AcquiredTexture{SwapChainStatus::Success, texture_index});
 }
 
@@ -520,7 +520,7 @@ Rndr::ErrorCode Rndr::Forge::SwapChain::TakePresentTimes(Opal::DynamicArray<Pres
     RNDR_FORGE_CHECK(CollectPresentTimes());
     for (const PresentTime& time : m_timing.reported)
     {
-        out_times.PushBack(time);
+        OPAL_TRY(out_times.PushBack(time));
     }
     m_timing.reported.Clear();
     return ErrorCode::Success;
@@ -616,9 +616,9 @@ Rndr::ErrorCode Rndr::Forge::SwapChain::CollectPresentTimes()
             }
             if (m_timing.reported.GetSize() >= k_max_reported)
             {
-                m_timing.reported.Erase(m_timing.reported.begin());
+                OPAL_TRY(m_timing.reported.Erase(m_timing.reported.begin()));
             }
-            m_timing.reported.PushBack({.present_id = timing.presentId, .first_pixel_time = ToHostSeconds(stages[i].time)});
+            OPAL_TRY(m_timing.reported.PushBack({.present_id = timing.presentId, .first_pixel_time = ToHostSeconds(stages[i].time)}));
         }
         // The swap chain's time domains changed: what comes from here is read against the new choice.
         if (properties.timeDomainsCounter != m_timing.time_domains_counter)
@@ -988,7 +988,7 @@ Rndr::ErrorCode Rndr::Forge::SwapChain::Recreate()
     }
 
     Opal::DynamicArray<VkImage> images;
-    images.Resize(image_count);
+    OPAL_TRY(images.Resize(image_count));
     result = vkGetSwapchainImagesKHR(m_device->GetNativeDevice(), m_swap_chain, &image_count, images.GetData());
     if (result != VK_SUCCESS)
     {
@@ -1004,7 +1004,7 @@ Rndr::ErrorCode Rndr::Forge::SwapChain::Recreate()
         {
             return texture.GetError();
         }
-        m_color_textures.PushBack(std::move(texture.GetValue()));
+        OPAL_TRY(m_color_textures.PushBack(std::move(texture.GetValue())));
     }
     if (m_desc.use_depth)
     {

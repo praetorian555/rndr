@@ -46,6 +46,11 @@ public:
 
 class Application : public SystemMessageHandler
 {
+    struct CreateKey
+    {
+        explicit CreateKey() = default;
+    };
+
 public:
     using WindowCloseDelegate = Opal::Delegate<bool(const GenericWindow& /*window*/)>;
     WindowCloseDelegate on_window_close;
@@ -122,7 +127,7 @@ public:
     /** End of cursor manipulation API. */
 
     /** Clipboard API. See PlatformApplication for what each returns. */
-    ErrorCode SetClipboardText(const Opal::StringUtf8& text);
+    ErrorCode SetClipboardText(Opal::StringViewUtf8 text);
     [[nodiscard]] Opal::Expected<Opal::StringUtf8, ErrorCode> GetClipboardText();
     /** End of clipboard API. */
 
@@ -209,12 +214,11 @@ public:
     void OnLocationPermissionChanged(LocationPermission permission) override;
     /** End of SystemMessageHandler API */
 
+public:
+    /** Used by Create; call Create instead. */
+    Application(CreateKey key, const ApplicationDesc& desc);
+
 private:
-    explicit Application(const ApplicationDesc& desc);
-
-    template <typename T, typename... Args>
-    friend T* Opal::New(Opal::AllocatorBase* /*allocator*/, Args&&... /*args*/);
-
     ApplicationDesc m_desc;
     Opal::ScopePtr<class PlatformApplication> m_platform_application;
     Opal::ScopePtr<class InputSystem> m_input_system;

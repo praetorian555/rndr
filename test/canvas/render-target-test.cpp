@@ -3,7 +3,6 @@
 #include "canvas-test-common.hpp"
 
 #include "opal/container/scope-ptr.h"
-#include "opal/exceptions.h"
 
 #include "rndr/application.hpp"
 #include "rndr/canvas/context.hpp"
@@ -32,9 +31,9 @@ TEST_CASE("Canvas RenderTargetDesc builder", "[canvas][render-target]")
         desc.AddColor(128, 64);
 
         REQUIRE(desc.color_attachments.GetSize() == 1);
-        REQUIRE(desc.color_attachments[0].width == 128);
-        REQUIRE(desc.color_attachments[0].height == 64);
-        REQUIRE(desc.color_attachments[0].format == Rndr::Canvas::Format::RGBA8);
+        REQUIRE(desc.color_attachments[0]->width == 128);
+        REQUIRE(desc.color_attachments[0]->height == 64);
+        REQUIRE(desc.color_attachments[0]->format == Rndr::Canvas::Format::RGBA8);
     }
 
     SECTION("AddColor with explicit format")
@@ -42,7 +41,7 @@ TEST_CASE("Canvas RenderTargetDesc builder", "[canvas][render-target]")
         Rndr::Canvas::RenderTargetDesc desc;
         desc.AddColor(32, 32, Rndr::Canvas::Format::RGBA16F);
 
-        REQUIRE(desc.color_attachments[0].format == Rndr::Canvas::Format::RGBA16F);
+        REQUIRE(desc.color_attachments[0]->format == Rndr::Canvas::Format::RGBA16F);
     }
 
     SECTION("AddColor with TextureDesc")
@@ -56,7 +55,7 @@ TEST_CASE("Canvas RenderTargetDesc builder", "[canvas][render-target]")
         desc.AddColor(tex);
 
         REQUIRE(desc.color_attachments.GetSize() == 1);
-        REQUIRE(desc.color_attachments[0].min_filter == Rndr::Canvas::TextureFilter::Nearest);
+        REQUIRE(desc.color_attachments[0]->min_filter == Rndr::Canvas::TextureFilter::Nearest);
     }
 
     SECTION("SetDepthStencil")
@@ -87,7 +86,7 @@ TEST_CASE("Canvas RenderTargetDesc builder", "[canvas][render-target]")
         attachment.mip_level = 2;
         attachment.layer = 3;
 
-        Rndr::Canvas::RenderTargetAttachmentDesc clone = attachment.Clone();
+        Rndr::Canvas::RenderTargetAttachmentDesc clone = attachment.Clone().GetValue();
         REQUIRE(clone.width == 128);
         REQUIRE(clone.height == 64);
         REQUIRE(clone.format == Rndr::Canvas::Format::RGBA16F);
@@ -102,8 +101,8 @@ TEST_CASE("Canvas RenderTargetDesc builder", "[canvas][render-target]")
         desc.AddColor(64, 64, Rndr::Canvas::Format::RGBA8).AddColor(64, 64, Rndr::Canvas::Format::R8).SetDepthStencil(64, 64);
 
         REQUIRE(desc.color_attachments.GetSize() == 2);
-        REQUIRE(desc.color_attachments[0].format == Rndr::Canvas::Format::RGBA8);
-        REQUIRE(desc.color_attachments[1].format == Rndr::Canvas::Format::R8);
+        REQUIRE(desc.color_attachments[0]->format == Rndr::Canvas::Format::RGBA8);
+        REQUIRE(desc.color_attachments[1]->format == Rndr::Canvas::Format::R8);
         REQUIRE(desc.use_depth_stencil);
     }
 }

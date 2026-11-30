@@ -46,7 +46,7 @@ public:
 private:
     Opal::Ref<Application> m_app;
     Opal::Ref<GenericWindow> m_window;
-    ImGuiContextDesc m_desc;
+
     bool m_is_initialized = false;
     bool m_frame_started = false;
     bool m_is_demo_window_opened = false;

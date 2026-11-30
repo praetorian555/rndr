@@ -74,10 +74,10 @@ Rndr::AudioMixerDesc SanitizeDesc(const Rndr::AudioMixerDesc& desc)
 Rndr::AudioMixer::AudioMixer(const AudioMixerDesc& desc)
     : m_desc(SanitizeDesc(desc)),
       m_commands(m_desc.command_queue_capacity),
-      m_clips(m_desc.max_clips),
-      m_streams(m_desc.max_streams),
-      m_voices(m_desc.max_voices),
-      m_fading_voices(m_desc.max_voices)
+      m_clips(Opal::DynamicArray<ClipSlot>::Create(m_desc.max_clips).GetValue()),
+      m_streams(Opal::DynamicArray<StreamSlot>::Create(m_desc.max_streams).GetValue()),
+      m_voices(Opal::DynamicArray<Voice>::Create(m_desc.max_voices).GetValue()),
+      m_fading_voices(Opal::DynamicArray<Voice>::Create(m_desc.max_voices).GetValue())
 {
     m_gain_ramp_frames = std::max(1u, static_cast<u32>(static_cast<f32>(desc.sample_rate) * k_gain_ramp_seconds));
     for (Opal::Atomic<f32>& bus_volume : m_bus_volumes)
@@ -126,7 +126,7 @@ Opal::Expected<Rndr::AudioClipHandle, Rndr::ErrorCode> Rndr::AudioMixer::CreateC
     ReclaimClipSlots();
     for (u32 i = 0; i < m_clips.GetSize(); i++)
     {
-        ClipSlot& slot = m_clips[i];
+        ClipSlot& slot = *m_clips[i];
         if (slot.is_live || slot.is_pending_free)
         {
             continue;
@@ -150,7 +150,7 @@ bool Rndr::AudioMixer::IsClipValid(AudioClipHandle handle) const
     {
         return false;
     }
-    const ClipSlot& slot = m_clips[handle.index];
+    const ClipSlot& slot = *m_clips[handle.index];
     return slot.is_live && slot.generation == handle.generation;
 }
 
@@ -171,7 +171,7 @@ void Rndr::AudioMixer::DestroyClip(AudioClipHandle handle)
     }
     // The epoch is read after the send: the mix that picks the command up completes with at most the value read
     // here plus two, and nothing reads the clip after that.
-    ClipSlot& slot = m_clips[handle.index];
+    ClipSlot& slot = *m_clips[handle.index];
     slot.is_live = false;
     slot.is_pending_free = true;
     slot.free_after_epoch = m_mix_epoch.Load<Opal::MemoryOrder::Acquire>() + 2;
@@ -182,7 +182,7 @@ Rndr::SoundHandle Rndr::AudioMixer::AllocateVoice(u32& out_previous_generation)
     for (u32 attempt = 0; attempt < m_voices.GetSize(); attempt++)
     {
         const u32 index = (m_next_voice + attempt) % m_voices.GetSize();
-        Voice& voice = m_voices[index];
+        Voice& voice = *m_voices[index];
         if (voice.finished_generation.Load<Opal::MemoryOrder::Acquire>() != voice.generation)
         {
             continue;  // the audio thread has not finished the last sound put here
@@ -275,7 +275,7 @@ bool Rndr::AudioMixer::IsLive(SoundHandle sound) const
     {
         return false;
     }
-    const Voice& voice = m_voices[sound.index];
+    const Voice& voice = *m_voices[sound.index];
     return voice.generation == sound.generation && voice.finished_generation.Load<Opal::MemoryOrder::Acquire>() != sound.generation;
 }
 
@@ -325,7 +325,7 @@ Rndr::SoundHandle Rndr::AudioMixer::StartVoice(u32 source_index, bool is_stream,
     {
         // The audio thread never saw this generation, so hand the slot back as it was - which for a stolen slot
         // means the sound that was about to lose it keeps it, handle and all.
-        m_voices[sound.index].generation = previous_generation;
+        m_voices[sound.index]->generation = previous_generation;
         if (was_stolen)
         {
             m_stolen_voice_count--;
@@ -334,7 +334,7 @@ Rndr::SoundHandle Rndr::AudioMixer::StartVoice(u32 source_index, bool is_stream,
     }
 
     // Only now that the command is on its way: until it is, the slot still belongs to whoever was there.
-    Voice& voice = m_voices[sound.index];
+    Voice& voice = *m_voices[sound.index];
     voice.priority = desc.priority;
     voice.main_bus = command.desc.bus;
     voice.main_volume = command.desc.volume;
@@ -352,7 +352,7 @@ void Rndr::AudioMixer::Stop(SoundHandle sound)
     }
     // Ahead of the audio thread on purpose: a sound on its way out is the first one a new sound may take the
     // voice from, and that is true from the moment the stop is asked for.
-    m_voices[sound.index].stop_requested = true;
+    m_voices[sound.index]->stop_requested = true;
     Command command;
     command.type = Command::Type::Stop;
     command.sound = sound;
@@ -376,7 +376,7 @@ void Rndr::AudioMixer::Pause(SoundHandle sound)
     {
         return;
     }
-    m_voices[sound.index].pause_requested = true;
+    m_voices[sound.index]->pause_requested = true;
     Command command;
     command.type = Command::Type::Pause;
     command.sound = sound;
@@ -389,7 +389,7 @@ void Rndr::AudioMixer::Resume(SoundHandle sound)
     {
         return;
     }
-    m_voices[sound.index].pause_requested = false;
+    m_voices[sound.index]->pause_requested = false;
     Command command;
     command.type = Command::Type::Resume;
     command.sound = sound;
@@ -424,7 +424,7 @@ void Rndr::AudioMixer::SetVolume(SoundHandle sound, f32 volume)
     {
         return;
     }
-    m_voices[sound.index].main_volume = ClampVolume(volume);
+    m_voices[sound.index]->main_volume = ClampVolume(volume);
     Command command;
     command.type = Command::Type::SetVolume;
     command.sound = sound;
@@ -501,7 +501,7 @@ Opal::Expected<Rndr::AudioStreamHandle, Rndr::ErrorCode> Rndr::AudioMixer::Creat
     ReclaimStreamSlots();
     for (u32 i = 0; i < m_streams.GetSize(); i++)
     {
-        StreamSlot& slot = m_streams[i];
+        StreamSlot& slot = *m_streams[i];
         if (slot.is_live || slot.is_pending_free)
         {
             continue;
@@ -510,7 +510,7 @@ Opal::Expected<Rndr::AudioStreamHandle, Rndr::ErrorCode> Rndr::AudioMixer::Creat
         // The audio thread has not looked past is_known since the slot's last DestroyStream command, so everything
         // else can be reset in place; the CreateStream command publishes it.
         const u64 capacity_frames = desc.capacity_frames != 0 ? desc.capacity_frames : m_desc.sample_rate / 2;
-        slot.samples = Opal::DynamicArray<f32>(capacity_frames * desc.channel_count);
+        OPAL_TRY_LET(slot.samples, Opal::DynamicArray<f32>::Create(capacity_frames * desc.channel_count));
         slot.channel_count = desc.channel_count;
         slot.capacity_frames = capacity_frames;
         slot.sound = {};
@@ -556,7 +556,7 @@ const Rndr::AudioMixer::StreamSlot* Rndr::AudioMixer::FindStream(AudioStreamHand
     {
         return nullptr;
     }
-    const StreamSlot& slot = m_streams[handle.index];
+    const StreamSlot& slot = *m_streams[handle.index];
     return slot.is_live && slot.generation == handle.generation ? &slot : nullptr;
 }
 
@@ -797,7 +797,7 @@ void Rndr::AudioMixer::MoveToFading(Voice& voice)
     {
         // Every ghost is still fading, which takes a slot stolen more than once inside one ramp. Cut the one
         // closest to silence rather than grow the array on this thread.
-        ghost = &m_fading_voices[0];
+        ghost = &*m_fading_voices[0];
         for (Voice& candidate : m_fading_voices)
         {
             if (candidate.gain_left + candidate.gain_right < ghost->gain_left + ghost->gain_right)
@@ -837,7 +837,7 @@ void Rndr::AudioMixer::Execute(const Command& command)
     Voice* voice = nullptr;
     if (command.sound.IsValid() && command.sound.index < m_voices.GetSize())
     {
-        Voice& candidate = m_voices[command.sound.index];
+        Voice& candidate = *m_voices[command.sound.index];
         const bool is_this_sound = candidate.is_active && candidate.playing_generation == command.sound.generation;
         voice = is_this_sound ? &candidate : nullptr;
     }
@@ -846,7 +846,7 @@ void Rndr::AudioMixer::Execute(const Command& command)
     {
         case Command::Type::Play:
         {
-            Voice& fresh = m_voices[command.sound.index];
+            Voice& fresh = *m_voices[command.sound.index];
             if (fresh.is_active)
             {
                 // The slot was taken from a sound that is still playing. Hand what it was playing to a ghost so it
@@ -987,12 +987,12 @@ void Rndr::AudioMixer::Execute(const Command& command)
             }
             if (is_stream)
             {
-                m_streams[command.source_index].is_known = false;
+                m_streams[command.source_index]->is_known = false;
             }
             break;
         }
         case Command::Type::CreateStream:
-            m_streams[command.source_index].is_known = true;
+            m_streams[command.source_index]->is_known = true;
             break;
         case Command::Type::None:
             break;
@@ -1022,7 +1022,7 @@ void Rndr::AudioMixer::MixVoice(Voice& voice, Opal::ArrayView<f32> out, f32 mast
         MixStreamVoice(voice, out, master_volume);
         return;
     }
-    const AudioClip& clip = m_clips[voice.source_index].clip;
+    const AudioClip& clip = m_clips[voice.source_index]->clip;
     const Opal::ArrayView<const f32> samples = clip.GetData();
     const u64 clip_frame_count = clip.GetFrameCount();
     const u32 channel_count = clip.GetChannelCount();
@@ -1051,19 +1051,19 @@ void Rndr::AudioMixer::MixVoice(Voice& voice, Opal::ArrayView<f32> out, f32 mast
         f32 right = 0.0f;
         if (channel_count == 1)
         {
-            const f32 sample = samples[index] + (samples[next_index] - samples[index]) * fraction;
+            const f32 sample = *samples[index] + (*samples[next_index] - *samples[index]) * fraction;
             left = sample;
             right = sample;
         }
         else
         {
-            const f32 left_a = samples[index * 2];
-            const f32 right_a = samples[index * 2 + 1];
-            left = left_a + (samples[next_index * 2] - left_a) * fraction;
-            right = right_a + (samples[next_index * 2 + 1] - right_a) * fraction;
+            const f32 left_a = *samples[index * 2];
+            const f32 right_a = *samples[index * 2 + 1];
+            left = left_a + (*samples[next_index * 2] - left_a) * fraction;
+            right = right_a + (*samples[next_index * 2 + 1] - right_a) * fraction;
         }
-        out[frame * 2] += left * voice.gain_left;
-        out[frame * 2 + 1] += right * voice.gain_right;
+        *out[frame * 2] += left * voice.gain_left;
+        *out[frame * 2 + 1] += right * voice.gain_right;
 
         voice.position += position_step;
         if (voice.position >= clip_length)
@@ -1086,7 +1086,7 @@ void Rndr::AudioMixer::MixVoice(Voice& voice, Opal::ArrayView<f32> out, f32 mast
 
 void Rndr::AudioMixer::MixStreamVoice(Voice& voice, Opal::ArrayView<f32> out, f32 master_volume)
 {
-    StreamSlot& stream = m_streams[voice.source_index];
+    StreamSlot& stream = *m_streams[voice.source_index];
     const Opal::ArrayView<const f32> samples(stream.samples.GetData(), stream.samples.GetSize());
     const u64 out_frame_count = out.GetSize() / 2;
     const GainRamp ramp = GetGainRamp(voice, master_volume);
@@ -1111,16 +1111,16 @@ void Rndr::AudioMixer::MixStreamVoice(Voice& voice, Opal::ArrayView<f32> out, f3
             f32 right = 0.0f;
             if (stream.channel_count == 1)
             {
-                left = samples[index];
+                left = *samples[index];
                 right = left;
             }
             else
             {
-                left = samples[index * 2];
-                right = samples[index * 2 + 1];
+                left = *samples[index * 2];
+                right = *samples[index * 2 + 1];
             }
-            out[frame * 2] += left * voice.gain_left;
-            out[frame * 2 + 1] += right * voice.gain_right;
+            *out[frame * 2] += left * voice.gain_left;
+            *out[frame * 2 + 1] += right * voice.gain_right;
         }
 
         if (voice.is_stopping && voice.gain_left == 0.0f && voice.gain_right == 0.0f)

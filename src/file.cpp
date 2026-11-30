@@ -10,7 +10,6 @@
 #include "ktxvulkan.h"
 #endif
 
-#include "opal/exceptions.h"
 #include "opal/file-system.h"
 #include "opal/paths.h"
 
@@ -28,6 +27,11 @@ FILE* OpenFile(const char* file_path, const char* mode)
 #else
     return fopen(file_path, mode);
 #endif
+}
+
+Opal::StringViewUtf8 SubView(Opal::StringViewUtf8 view, Rndr::u64 start, Rndr::u64 count)
+{
+    return Opal::StringViewUtf8(view.GetData() + start, count);
 }
 
 }  // namespace
@@ -69,166 +73,166 @@ bool Rndr::FileHandler::Write(const void* buffer, size_t element_size, size_t el
     return written_elements == element_count;
 }
 
-Opal::DynamicArray<Rndr::u8> Rndr::File::ReadEntireFile(const Opal::StringUtf8& file_path)
+Opal::DynamicArray<Rndr::u8> Rndr::File::ReadEntireFile(Opal::StringViewUtf8 file_path)
 {
-    Opal::StringLocale file_path_locale;
-    file_path_locale.Resize(300);
-    const Opal::ErrorCode err = Opal::Transcode(file_path, file_path_locale);
-    if (err != Opal::ErrorCode::Success)
+    Opal::Expected<Opal::DynamicArray<u8>, Opal::ErrorCode> contents = Opal::ReadFileAsBytes(file_path);
+    if (!contents.HasValue())
     {
-        RNDR_LOG_ERROR("Failed to transcode file path!");
+        RNDR_LOG_ERROR("Failed to read file {}", file_path);
         return {};
     }
-    FILE* file = OpenFile(file_path_locale.GetData(), "rb");
-    if (file == nullptr)
-    {
-        RNDR_LOG_ERROR("Failed to open file {}", file_path.GetData());
-        return {};
-    }
-
-    fseek(file, 0, SEEK_END);
-    const i64 contents_size = ftell(file);
-    fseek(file, 0, SEEK_SET);
-    if (contents_size < 0)
-    {
-        RNDR_LOG_ERROR("Failed to find the size of file {}", file_path.GetData());
-        fclose(file);
-        return {};
-    }
-
-    Opal::DynamicArray<u8> contents(contents_size);
-    const u64 read_bytes = fread(contents.GetData(), 1, contents.GetSize(), file);
-    if (read_bytes != static_cast<u64>(contents_size))
-    {
-        RNDR_LOG_WARNING("Failed to read all bytes from the file!");
-    }
-
-    fclose(file);
-
-    return contents;
+    return std::move(contents).GetValue();
 }
 
-Opal::StringUtf8 Rndr::File::ReadEntireTextFile(const Opal::StringUtf8& file_path)
+Opal::StringUtf8 Rndr::File::ReadEntireTextFile(Opal::StringViewUtf8 file_path)
 {
-    Opal::DynamicArray<u8> contents = ReadEntireFile(file_path);
-    return {reinterpret_cast<char8*>(contents.GetData()), contents.GetSize()};
+    Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> contents = Opal::ReadFileAsString(file_path);
+    if (!contents.HasValue())
+    {
+        RNDR_LOG_ERROR("Failed to read file {}", file_path);
+        return {};
+    }
+    return std::move(contents).GetValue();
 }
 
-Opal::StringUtf8 Rndr::File::ReadShader(const Opal::StringUtf8& ref_path, const Opal::StringUtf8& shader_path)
+Opal::StringUtf8 Rndr::File::ReadShader(Opal::StringViewUtf8 ref_path, Opal::StringViewUtf8 shader_path)
 {
-    const Opal::StringUtf8 full_path = Opal::Paths::Combine(ref_path, shader_path).GetValue();
+    Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> full_path_result = Opal::Paths::Combine(ref_path, shader_path);
+    if (!full_path_result.HasValue())
+    {
+        RNDR_LOG_ERROR("Failed to combine shader path {} with {}", ref_path, shader_path);
+        return {};
+    }
+    const Opal::StringUtf8 full_path = std::move(full_path_result).GetValue();
     if (!Opal::Exists(full_path))
     {
-        RNDR_LOG_ERROR("Shader file {} does not exist!", full_path.GetData());
+        RNDR_LOG_ERROR("Shader file {} does not exist!", full_path);
         return {};
     }
 
     Opal::StringUtf8 shader_contents = ReadEntireTextFile(full_path);
     if (shader_contents.IsEmpty())
     {
-        RNDR_LOG_ERROR("Failed to read shader file {}!", full_path.GetData());
+        RNDR_LOG_ERROR("Failed to read shader file {}!", full_path);
         return {};
     }
 
     static constexpr u8 k_bom[] = {0xEF, 0xBB, 0xBF};
     if (shader_contents.GetSize() > sizeof(k_bom) && memcmp(shader_contents.GetData(), k_bom, sizeof(k_bom)) == 0)
     {
-        shader_contents.Erase(0, 3);
+        (void)shader_contents.Erase(0, 3);
     }
 
     while (true)
     {
-        u64 const result = Opal::Find(shader_contents, "#include");
-        if (result == Opal::StringUtf8::k_npos)
+        const Opal::Optional<u64> include_start = Opal::Find(shader_contents, "#include");
+        if (!include_start.HasValue())
         {
             break;
         }
 
-        const u64 include_start = Opal::Find(shader_contents, "#include");
-        const u64 include_end = Opal::Find(shader_contents, "\n", include_start);
-        const u64 include_length = include_end - include_start;
-        const Opal::StringUtf8 include_line = Opal::GetSubString(shader_contents, include_start, include_length).GetValue();
-        const u64 quote_start = Opal::Find(include_line, '\"');
-        const u64 quote_end = Opal::ReverseFind(include_line, '\"');
-        const u64 quote_length = quote_end - quote_start;
-        const u64 bracket_start = Opal::Find(include_line, '<');
-        const u64 bracket_end = Opal::ReverseFind(include_line, '>');
-        const u64 bracket_length = bracket_end - bracket_start;
-        Opal::StringUtf8 include_path;
-        if (quote_start != Opal::StringUtf8::k_npos)
+        const Opal::Optional<u64> include_end = Opal::Find(shader_contents, "\n", *include_start);
+        const u64 include_length = (include_end.HasValue() ? *include_end : shader_contents.GetSize()) - *include_start;
+        const Opal::StringViewUtf8 include_line = SubView(shader_contents, *include_start, include_length);
+        const Opal::Optional<u64> quote_start = Opal::Find(include_line, '"');
+        const Opal::Optional<u64> quote_end = Opal::ReverseFind(include_line, '"');
+        const Opal::Optional<u64> bracket_start = Opal::Find(include_line, '<');
+        const Opal::Optional<u64> bracket_end = Opal::ReverseFind(include_line, '>');
+        Opal::StringViewUtf8 include_path;
+        if (quote_start.HasValue() && *quote_end > *quote_start)
         {
-            include_path = Opal::GetSubString(include_line, quote_start + 1, quote_length - 1).GetValue();
+            include_path = SubView(include_line, *quote_start + 1, *quote_end - *quote_start - 1);
         }
-        else if (bracket_start != Opal::StringUtf8::k_npos)
+        else if (bracket_start.HasValue() && bracket_end.HasValue() && *bracket_end > *bracket_start)
         {
-            include_path = Opal::GetSubString(include_line, bracket_start + 1, bracket_length - 1).GetValue();
+            include_path = SubView(include_line, *bracket_start + 1, *bracket_end - *bracket_start - 1);
         }
         else
         {
-            RNDR_LOG_ERROR("Invalid include statement {}", include_line.GetData());
+            RNDR_LOG_ERROR("Invalid include statement {}", include_line);
             return {};
         }
-        auto parent_path_result = Opal::Paths::GetParentPath(full_path);
-        RNDR_ASSERT(parent_path_result.HasValue(), "Shader parent directory path is empty!");
-        const Opal::StringUtf8 parent_path = std::move(parent_path_result.GetValue());
+        const Opal::StringViewUtf8 parent_path = Opal::Paths::GetParentPath(full_path);
+        RNDR_ASSERT(!parent_path.IsEmpty(), "Shader parent directory path is empty!");
         const Opal::StringUtf8 include_contents = ReadShader(parent_path, include_path);
-        shader_contents.Erase(include_start, include_length);
-        shader_contents.Insert(include_start, include_contents);
+        const u64 start = *include_start;
+        if (!shader_contents.Erase(start, include_length).HasValue() ||
+            !shader_contents.Insert(start, include_contents).HasValue())
+        {
+            RNDR_LOG_ERROR("Failed to splice include {} into shader {}", include_path, full_path);
+            return {};
+        }
     }
 
     return shader_contents;
 }
 
-void Rndr::File::PrintShader(const Opal::StringUtf8& shader_contents)
+void Rndr::File::PrintShader(Opal::StringViewUtf8 shader_contents)
 {
     int line_number = 1;
-    Opal::StringUtf8 line_buffer;
-    for (const auto& c : shader_contents)
+    u64 line_start = 0;
+    for (u64 i = 0; i < shader_contents.GetSize(); ++i)
     {
-        if (c == '\n')
-        {
-            RNDR_LOG_INFO("{}: {}", line_number, line_buffer.GetData());
-            line_buffer.Erase();
-            line_number++;
-        }
-        else if (c == '\r')
+        if (shader_contents.GetData()[i] != '\n')
         {
             continue;
         }
-        else
+        Opal::StringViewUtf8 line = SubView(shader_contents, line_start, i - line_start);
+        if (!line.IsEmpty() && line.GetData()[line.GetSize() - 1] == '\r')
         {
-            line_buffer += c;
+            line = SubView(line, 0, line.GetSize() - 1);
         }
+        RNDR_LOG_INFO("{}: {}", line_number, line);
+        line_start = i + 1;
+        line_number++;
     }
 }
 
-bool Rndr::File::SaveImage(const Bitmap& bitmap, const Opal::StringUtf8& file_path)
+namespace
 {
-    Opal::StringLocale file_path_locale;
-    file_path_locale.Resize(300);
-    const Opal::ErrorCode err = Opal::Transcode(file_path, file_path_locale);
-    if (err != Opal::ErrorCode::Success)
+void AppendEncodedBytes(void* context, void* data, int size)
+{
+    auto* bytes = static_cast<Opal::DynamicArray<Rndr::u8>*>(context);
+    const Rndr::u8* begin = static_cast<const Rndr::u8*>(data);
+    if (bytes->Append(Opal::ArrayView<const Rndr::u8>(begin, static_cast<Rndr::u64>(size))) != Opal::ErrorCode::Success)
     {
-        RNDR_LOG_ERROR("Failed to transcode file path!");
-        return false;
+        bytes->Clear();
     }
+}
+}  // namespace
+
+bool Rndr::File::SaveImage(const Bitmap& bitmap, Opal::StringViewUtf8 file_path)
+{
+    Opal::DynamicArray<u8> encoded;
     int status = 0;
     const PixelFormat pixel_format = bitmap.GetPixelFormat();
     if (IsLowPrecisionFormat(pixel_format))
     {
-        status = stbi_write_png(file_path_locale.GetData(), bitmap.GetWidth(), bitmap.GetHeight(), bitmap.GetComponentCount(),
-                                bitmap.GetData(), static_cast<int>(bitmap.GetRowSize()));
+        status = stbi_write_png_to_func(&AppendEncodedBytes, &encoded, bitmap.GetWidth(), bitmap.GetHeight(), bitmap.GetComponentCount(),
+                                        bitmap.GetData(), static_cast<int>(bitmap.GetRowSize()));
     }
     else if (IsHighPrecisionFormat(pixel_format))
     {
         const f32* data = reinterpret_cast<const f32*>(bitmap.GetData());
-        status = stbi_write_hdr(file_path_locale.GetData(), bitmap.GetWidth(), bitmap.GetHeight(), bitmap.GetComponentCount(), data);
+        status = stbi_write_hdr_to_func(&AppendEncodedBytes, &encoded, bitmap.GetWidth(), bitmap.GetHeight(), bitmap.GetComponentCount(),
+                                        data);
     }
     else
     {
         RNDR_LOG_ERROR("Unsupported pixel format for saving!");
+        return false;
     }
-    return status == 1;
+    if (status != 1 || encoded.IsEmpty())
+    {
+        RNDR_LOG_ERROR("Failed to encode image {}", file_path);
+        return false;
+    }
+    if (Opal::WriteBytesToFile(file_path, Opal::ArrayView<const u8>(encoded.GetData(), encoded.GetSize())) != Opal::ErrorCode::Success)
+    {
+        RNDR_LOG_ERROR("Failed to write image {}", file_path);
+        return false;
+    }
+    return true;
 }
 
 #if RNDR_FORGE && defined(RNDR_KTX)
@@ -241,27 +245,31 @@ Rndr::PixelFormat VkFormatToPixelFormat(ktx_uint32_t vk_format)
 }  // namespace
 #endif
 
-Opal::Expected<Rndr::Bitmap, Rndr::ErrorCode> Rndr::File::LoadImage(const Opal::StringUtf8& file_path, bool flip_vertically,
+Opal::Expected<Rndr::Bitmap, Rndr::ErrorCode> Rndr::File::LoadImage(Opal::StringViewUtf8 file_path, bool flip_vertically,
                                                                     bool generate_mips)
 {
     using ResultType = Opal::Expected<Rndr::Bitmap, Rndr::ErrorCode>;
     if (!Opal::Exists(file_path))
     {
-        RNDR_LOG_ERROR("Image file does not exist: {}", *file_path);
+        RNDR_LOG_ERROR("Image file does not exist: {}", file_path);
         return ResultType(ErrorCode::FileNotFound);
     }
 
     // Determine file extension.
-    const Opal::StringUtf8 extension = Opal::Paths::GetExtension(file_path).GetValue();
+    const Opal::StringViewUtf8 extension = Opal::Paths::GetExtension(file_path);
 
 #if RNDR_FORGE && defined(RNDR_KTX)
     if (extension == ".ktx" || extension == ".ktx2")
     {
+        const Opal::DynamicArray<u8> ktx_bytes = ReadEntireFile(file_path);
         ktxTexture* ktx_texture = nullptr;
-        const KTX_error_code result = ktxTexture_CreateFromNamedFile(*file_path, KTX_TEXTURE_CREATE_LOAD_IMAGE_DATA_BIT, &ktx_texture);
+        const KTX_error_code result =
+            ktx_bytes.IsEmpty() ? KTX_FILE_READ_ERROR
+                                : ktxTexture_CreateFromMemory(ktx_bytes.GetData(), ktx_bytes.GetSize(), KTX_TEXTURE_CREATE_LOAD_IMAGE_DATA_BIT,
+                                                              &ktx_texture);
         if (result != KTX_SUCCESS || ktx_texture == nullptr)
         {
-            RNDR_LOG_ERROR("Failed to create ktx texture from file: {}", *file_path);
+            RNDR_LOG_ERROR("Failed to create ktx texture from file: {}", file_path);
             return ResultType(ErrorCode::CorruptData);
         }
 
@@ -294,7 +302,7 @@ Opal::Expected<Rndr::Bitmap, Rndr::ErrorCode> Rndr::File::LoadImage(const Opal::
     const Opal::DynamicArray<u8> file_bytes = ReadEntireFile(file_path);
     if (file_bytes.GetSize() == 0)
     {
-        RNDR_LOG_ERROR("Failed to read image {}", *file_path);
+        RNDR_LOG_ERROR("Failed to read image {}", file_path);
         return ResultType(ErrorCode::CorruptData);
     }
     return DecodeImage({file_bytes.GetData(), file_bytes.GetSize()}, flip_vertically, generate_mips);

@@ -23,7 +23,7 @@ Rndr::PlatformApplication::~PlatformApplication()
     {
         auto it = m_generic_windows.begin();
         Opal::ScopePtr<GenericWindow> window = std::move(*it);
-        m_generic_windows.Erase(it);
+        (void)m_generic_windows.Erase(it);
         // `window` is destroyed at the end of this iteration, after it has left m_generic_windows.
     }
 }
@@ -38,7 +38,7 @@ Opal::Expected<Opal::Ref<Rndr::GenericWindow>, Rndr::ErrorCode> Rndr::PlatformAp
         Opal::DynamicArray<MonitorInfo> monitors = GetMonitors();
         if (resolved_desc.monitor_index < static_cast<i32>(monitors.GetSize()))
         {
-            const MonitorInfo& monitor = monitors[resolved_desc.monitor_index];
+            const MonitorInfo& monitor = *monitors[resolved_desc.monitor_index];
             resolved_desc.start_x = monitor.position.x + (monitor.size.x - resolved_desc.width) / 2;
             resolved_desc.start_y = monitor.position.y + (monitor.size.y - resolved_desc.height) / 2;
         }
@@ -61,7 +61,7 @@ Opal::Expected<Opal::Ref<Rndr::GenericWindow>, Rndr::ErrorCode> Rndr::PlatformAp
     }
     Opal::ScopePtr<GenericWindow> window = std::move(window_result).GetValue();
     m_focused_window = window.Get();
-    m_generic_windows.PushBack(std::move(window));
+    OPAL_TRY(m_generic_windows.PushBack(std::move(window)));
     return ResultType(m_focused_window.Clone());
 }
 
@@ -71,7 +71,7 @@ void Rndr::PlatformApplication::DestroyGenericWindow(Opal::Ref<GenericWindow> wi
     {
         if (window.GetPtr() == it->Get())
         {
-            m_generic_windows.Erase(it);
+            (void)m_generic_windows.Erase(it);
             break;
         }
     }

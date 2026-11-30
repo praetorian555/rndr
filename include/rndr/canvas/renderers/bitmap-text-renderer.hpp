@@ -66,7 +66,7 @@ public:
     /** @return ErrorCode::Success, or whatever rebuilding the font atlas reports. */
     [[nodiscard]] ErrorCode SetAlphaMultiplier(f32 alpha_multiplier);
 
-    bool DrawText(const Opal::StringUtf8& text, const Vector2f& position, const Vector4f& color);
+    bool DrawText(Opal::StringViewUtf8 text, const Vector2f& position, const Vector4f& color);
 
     void BeginFrame();
     void Render(DrawList& draw_list);

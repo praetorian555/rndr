@@ -56,7 +56,7 @@ Opal::Expected<Rndr::Canvas::BitmapTextRenderer, Rndr::ErrorCode> Rndr::Canvas::
     using ResultType = Opal::Expected<BitmapTextRenderer, ErrorCode>;
     BitmapTextRenderer renderer;
     renderer.m_context = std::move(context);
-    renderer.m_desc = desc.Clone();
+    OPAL_TRY_LET(renderer.m_desc, desc.Clone());
     if (renderer.m_desc.oversample_h == 0)
     {
         renderer.m_desc.oversample_h = renderer.m_desc.font_size < 36.0f ? 2 : 1;
@@ -102,12 +102,12 @@ Rndr::ErrorCode Rndr::Canvas::BitmapTextRenderer::UpdateFontAtlas()
             RNDR_LOG_ERROR("Canvas: No fonts in the font file: {}", *m_desc.font_file_path);
             return ErrorCode::CorruptData;
         }
-        m_packed_chars.Resize(m_desc.code_point_count);
-        m_aligned_quads.Resize(m_desc.code_point_count);
+        OPAL_TRY(m_packed_chars.Resize(m_desc.code_point_count));
+        OPAL_TRY(m_aligned_quads.Resize(m_desc.code_point_count));
         stbtt_InitFont(&m_font_info, m_font_contents.GetData(), stbtt_GetFontOffsetForIndex(m_font_contents.GetData(), 0));
     }
 
-    m_atlas_data = Opal::DynamicArray<u8>(k_atlas_height * k_atlas_width);
+    OPAL_TRY_LET(m_atlas_data, Opal::DynamicArray<u8>::Create(k_atlas_height * k_atlas_width));
 
     // Render font into the atlas
     stbtt_pack_context pack_context{};
@@ -120,7 +120,7 @@ Rndr::ErrorCode Rndr::Canvas::BitmapTextRenderer::UpdateFontAtlas()
         f32 x = 0;
         f32 y = 0;
         stbtt_GetPackedQuad(m_packed_chars.GetData(), k_atlas_width, k_atlas_height, code_point_idx, &x, &y,
-                            &m_aligned_quads[code_point_idx], 0);
+                            &*m_aligned_quads[code_point_idx], 0);
     }
     for (u8& pixel : m_atlas_data)
     {
@@ -190,20 +190,20 @@ Rndr::ErrorCode Rndr::Canvas::BitmapTextRenderer::SetAlphaMultiplier(f32 alpha_m
     return ErrorCode::Success;
 }
 
-bool Rndr::Canvas::BitmapTextRenderer::DrawText(const Opal::StringUtf8& text, const Vector2f& in_position, const Vector4f& color)
+bool Rndr::Canvas::BitmapTextRenderer::DrawText(Opal::StringViewUtf8 text, const Vector2f& in_position, const Vector4f& color)
 {
     Point2f curr_position = {in_position.x, in_position.y};
     curr_position = Opal::Floor(curr_position);
     char next_c = 0;
     for (i32 i = 0; i < text.GetSize(); i++)
     {
-        const char c = text[i];
+        const char c = *text[i];
         if (i < text.GetSize() - 1)
         {
-            next_c = text[i + 1];
+            next_c = *text[i + 1];
         }
-        const stbtt_packedchar* packed_char = &m_packed_chars[c - m_desc.first_code_point];
-        const stbtt_aligned_quad* aligned_quad = &m_aligned_quads[c - m_desc.first_code_point];
+        const stbtt_packedchar* packed_char = &*m_packed_chars[c - m_desc.first_code_point];
+        const stbtt_aligned_quad* aligned_quad = &*m_aligned_quads[c - m_desc.first_code_point];
         Vector2f glyph_size;
         glyph_size.x = static_cast<f32>(aligned_quad->x1 - aligned_quad->x0);
         glyph_size.y = static_cast<f32>(aligned_quad->y1 - aligned_quad->y0);

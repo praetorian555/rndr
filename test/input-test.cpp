@@ -879,7 +879,7 @@ TEST_CASE("Text input: multiple characters each fire callback", "[input]")
     context.AddAction("TextInput").GetValue()
         .OnText([&](Rndr::uchar32 character)
         {
-            received_chars.PushBack(character);
+            REQUIRE(received_chars.PushBack(character) == Opal::ErrorCode::Success);
         })
         .BindText();
 
@@ -889,9 +889,9 @@ TEST_CASE("Text input: multiple characters each fire callback", "[input]")
     input_system.ProcessSystemEvents(0.0f);
 
     REQUIRE(received_chars.GetSize() == 3);
-    REQUIRE(received_chars[0] == U'H');
-    REQUIRE(received_chars[1] == U'i');
-    REQUIRE(received_chars[2] == U'!');
+    REQUIRE((*received_chars[0]) == U'H');
+    REQUIRE((*received_chars[1]) == U'i');
+    REQUIRE((*received_chars[2]) == U'!');
 }
 
 TEST_CASE("Text input: text binding does not fire on key events", "[input]")

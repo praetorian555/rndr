@@ -151,15 +151,15 @@ Rndr::i32 AddType(slang::TypeLayoutReflection* type_layout, Opal::DynamicArray<R
     else if (type.kind == Rndr::ShaderTypeKind::Struct)
     {
         const char* name = type_layout->getName();
-        type.name = name != nullptr ? name : "";
+        RNDR_LOG_IF_FAILED(type.name.Assign(name != nullptr ? name : ""));
         for (unsigned i = 0; i < type_layout->getFieldCount(); ++i)
         {
             slang::VariableLayoutReflection* field = type_layout->getFieldByIndex(i);
             Rndr::ShaderField out_field;
-            out_field.name = field->getName();
+            RNDR_LOG_IF_FAILED(out_field.name.Assign(field->getName()));
             out_field.offset = static_cast<Rndr::u32>(field->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM));
             out_field.type_index = AddType(field->getTypeLayout(), types);
-            type.fields.PushBack(std::move(out_field));
+            RNDR_LOG_IF_FAILED(type.fields.PushBack(std::move(out_field)));
         }
     }
 
@@ -169,7 +169,7 @@ Rndr::i32 AddType(slang::TypeLayoutReflection* type_layout, Opal::DynamicArray<R
         type.alignment = static_cast<Rndr::u32>(type_layout->getAlignment(SLANG_PARAMETER_CATEGORY_UNIFORM));
     }
 
-    types.PushBack(std::move(type));
+    RNDR_LOG_IF_FAILED(types.PushBack(std::move(type)));
     return static_cast<Rndr::i32>(types.GetSize() - 1);
 }
 
@@ -227,7 +227,7 @@ void ExtractUniformFields(slang::TypeLayoutReflection* type_layout, Rndr::i32 bi
     {
         slang::VariableLayoutReflection* field = element_layout->getFieldByIndex(i);
         Rndr::ShaderParameter sp;
-        sp.name = field->getName();
+        RNDR_LOG_IF_FAILED(sp.name.Assign(field->getName()));
         sp.binding_index = binding_index;
         sp.binding_space = binding_space;
         sp.offset = static_cast<Rndr::i32>(field->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM));
@@ -246,7 +246,7 @@ void ExtractUniformFields(slang::TypeLayoutReflection* type_layout, Rndr::i32 bi
             }
         }
 
-        out_params.PushBack(std::move(sp));
+        RNDR_LOG_IF_FAILED(out_params.PushBack(std::move(sp)));
     }
 }
 
@@ -262,7 +262,7 @@ void ExtractParam(slang::VariableLayoutReflection* param, Opal::DynamicArray<Rnd
     const Rndr::i32 binding_space = static_cast<Rndr::i32>(param->getBindingSpace());
 
     Rndr::ShaderParameter sp;
-    sp.name = param->getName();
+    RNDR_LOG_IF_FAILED(sp.name.Assign(param->getName()));
     sp.binding_index = binding_index;
     sp.binding_space = binding_space;
     sp.category = category;
@@ -279,7 +279,7 @@ void ExtractParam(slang::VariableLayoutReflection* param, Opal::DynamicArray<Rnd
                 {
                     sp.type_index = AddType(type_layout->getElementTypeLayout(), types);
                 }
-                out_params.PushBack(std::move(sp));
+                RNDR_LOG_IF_FAILED(out_params.PushBack(std::move(sp)));
                 ExtractUniformFields(type_layout, binding_index, binding_space, out_params, types);
                 return;
             }
@@ -305,7 +305,7 @@ void ExtractParam(slang::VariableLayoutReflection* param, Opal::DynamicArray<Rnd
         ExtractResourceDetails(param->getTypeLayout(), sp, types);
     }
 
-    out_params.PushBack(std::move(sp));
+    RNDR_LOG_IF_FAILED(out_params.PushBack(std::move(sp)));
 }
 
 /** The program's global parameters, without any entry point's. */
@@ -330,13 +330,13 @@ void ExtractGlobalParameters(slang::ProgramLayout* layout, Opal::DynamicArray<Rn
 
         // The scope's struct holds every global, resources and cbuffers too. Only the bare globals take bytes in the
         // buffer, so the rest are dropped: they have a size of 0 there.
-        Rndr::ShaderTypeLayout& scope = out.types[static_cast<Rndr::u64>(out.global_uniform_type_index)];
+        Rndr::ShaderTypeLayout& scope = *out.types[static_cast<Rndr::u64>(out.global_uniform_type_index)];
         Opal::DynamicArray<Rndr::ShaderField> bare_globals;
         for (Rndr::u64 i = 0; i < scope.fields.GetSize(); ++i)
         {
-            if (out.types[static_cast<Rndr::u64>(scope.fields[i].type_index)].size > 0)
+            if (out.types[static_cast<Rndr::u64>(scope.fields[i]->type_index)]->size > 0)
             {
-                bare_globals.PushBack(std::move(scope.fields[i]));
+                RNDR_LOG_IF_FAILED(bare_globals.PushBack(std::move(*scope.fields[i])));
             }
         }
         scope.fields = std::move(bare_globals);
@@ -371,11 +371,11 @@ void CollectDeclLocations(slang::ISession& session, slang::DeclReflection* decl,
                     location.line > 0)
                 {
                     DeclLocation entry;
-                    entry.scope = scope;
-                    entry.name = name;
-                    entry.path = location.filePath;
+                    RNDR_LOG_IF_FAILED(entry.scope.Assign(scope));
+                    RNDR_LOG_IF_FAILED(entry.name.Assign(name));
+                    RNDR_LOG_IF_FAILED(entry.path.Assign(location.filePath));
                     entry.line = static_cast<Rndr::u32>(location.line);
-                    out.PushBack(std::move(entry));
+                    RNDR_LOG_IF_FAILED(out.PushBack(std::move(entry)));
                 }
                 break;
             }
@@ -410,12 +410,12 @@ void AttachSourceLocations(slang::ISession& session, Rndr::CompileResult& out)
 
     for (Rndr::u64 type_index = 0; type_index < out.types.GetSize(); ++type_index)
     {
-        Rndr::ShaderTypeLayout& type = out.types[type_index];
+        Rndr::ShaderTypeLayout& type = *out.types[type_index];
         if (type.kind != Rndr::ShaderTypeKind::Struct)
         {
             continue;
         }
-        Opal::StringUtf8 scope = type.name.Clone();
+        Opal::StringUtf8 scope = type.name.Clone().GetValue();
         if (static_cast<Rndr::i32>(type_index) == out.global_uniform_type_index)
         {
             scope = "";
@@ -428,7 +428,7 @@ void AttachSourceLocations(slang::ISession& session, Rndr::CompileResult& out)
                     parameter.size == 0)
                 {
                     scope = "SLANG_ParameterGroup_";
-                    scope += parameter.name;
+                    RNDR_LOG_IF_FAILED(scope.Append(parameter.name));
                     break;
                 }
             }
@@ -443,7 +443,7 @@ void AttachSourceLocations(slang::ISession& session, Rndr::CompileResult& out)
             {
                 if (location.scope == scope && location.name == field.name)
                 {
-                    field.source_path = location.path.Clone();
+                    field.source_path = location.path.Clone().GetValue();
                     field.source_line = location.line;
                     break;
                 }
@@ -477,7 +477,7 @@ void ExtractVertexInputFromType(const char* name, slang::TypeLayoutReflection* t
     const slang::TypeReflection::Kind kind = type->getKind();
 
     Rndr::VertexInputAttribute attr;
-    attr.name = name;
+    RNDR_LOG_IF_FAILED(attr.name.Assign(name));
     attr.location = location;
 
     if (kind == slang::TypeReflection::Kind::Vector)
@@ -495,7 +495,7 @@ void ExtractVertexInputFromType(const char* name, slang::TypeLayoutReflection* t
         return;
     }
 
-    out_inputs.PushBack(std::move(attr));
+    RNDR_LOG_IF_FAILED(out_inputs.PushBack(std::move(attr)));
 }
 
 void ExtractVertexInputs(slang::EntryPointReflection* ep, Opal::DynamicArray<Rndr::VertexInputAttribute>& out_inputs)
@@ -545,12 +545,9 @@ void ExtractNumThreads(slang::EntryPointReflection* ep, Rndr::NumThreads& out)
 /** The diagnostic Slang wrote, after a message of our own. */
 Opal::StringUtf8 WithDiagnostics(const char* message, ISlangBlob* diagnostics)
 {
-    Opal::StringUtf8 msg = message;
-    if (diagnostics != nullptr)
-    {
-        msg = msg + "\n" + static_cast<const char*>(diagnostics->getBufferPointer());
-    }
-    return msg;
+    const char* detail = diagnostics != nullptr ? static_cast<const char*>(diagnostics->getBufferPointer()) : "";
+    Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> text = Opal::Format("{}\n{}", message, detail);
+    return text.HasValue() ? std::move(text).GetValue() : Opal::StringUtf8();
 }
 
 /**
@@ -624,7 +621,7 @@ bool IsTopLevelResource(const Rndr::ShaderParameter& p)
 Rndr::ShaderParameter CloneParameter(const Rndr::ShaderParameter& p)
 {
     Rndr::ShaderParameter copy;
-    copy.name = p.name.Clone();
+    copy.name = p.name.Clone().GetValue();
     copy.binding_index = p.binding_index;
     copy.binding_space = p.binding_space;
     copy.offset = p.offset;
@@ -677,7 +674,11 @@ void PatchGlslInstanceBuiltin(Opal::DynamicArray<Rndr::u8>& code)
 
     const Rndr::u8* src = code.GetData();
     Opal::DynamicArray<Rndr::u8> out;
-    out.Resize(size);  // The output is never longer than the input.
+    if (out.Resize(size) != Opal::ErrorCode::Success)  // The output is never longer than the input.
+    {
+        RNDR_LOG_ERROR("Out of memory patching gl_InstanceIndex, so the code is left as it was");
+        return;
+    }
     Rndr::u8* dst = out.GetData();
 
     Rndr::u64 read = 0;
@@ -699,7 +700,7 @@ void PatchGlslInstanceBuiltin(Opal::DynamicArray<Rndr::u8>& code)
         }
     }
 
-    out.Resize(write);
+    (void)out.Resize(write);
     code = std::move(out);
 }
 
@@ -841,8 +842,9 @@ Rndr::ErrorCode CreateSession(Rndr::ShaderOutputFormat format, Slang::ComPtr<sla
 }
 }  // namespace
 
-Rndr::ErrorCode Rndr::ShaderCompiler::LoadModule(const Opal::StringUtf8& source, ShaderOutputFormat format)
+Rndr::ErrorCode Rndr::ShaderCompiler::LoadModule(Opal::StringViewUtf8 source_view, ShaderOutputFormat format)
 {
+    OPAL_TRY_LET(const Opal::StringUtf8 source, source_view.ToString());
     m_impl->format = format;
     m_impl->module = nullptr;
 
@@ -882,9 +884,8 @@ Rndr::ErrorCode Rndr::ShaderCompiler::LoadModuleFromFile(const Opal::StringUtf8&
         RNDR_LOG_ERROR("Failed to read shader file {}", *path);
         return ErrorCode::FileNotFound;
     }
-    Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> directory = Opal::Paths::GetParentPath(path);
-    Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> name = Opal::Paths::GetStem(path);
-    if (!directory.HasValue() || !name.HasValue())
+    Opal::Expected<Opal::StringUtf8, Opal::ErrorCode> name = Opal::Paths::GetStem(path).ToString();
+    if (!name.HasValue())
     {
         RNDR_LOG_ERROR("Failed to split the shader path {}", *path);
         return ErrorCode::OutOfMemory;
@@ -925,7 +926,8 @@ Opal::Expected<Opal::DynamicArray<Opal::StringUtf8>, Rndr::ErrorCode> Rndr::Shad
         const char* dependency = m_impl->module->getDependencyFilePath(i);
         if (dependency != nullptr)
         {
-            paths.PushBack(Opal::StringUtf8(dependency));
+            OPAL_TRY_LET(Opal::StringUtf8 dependency_path, Opal::StringUtf8::Create(dependency));
+            OPAL_TRY(paths.PushBack(std::move(dependency_path)));
         }
     }
     return Result(std::move(paths));
@@ -967,7 +969,7 @@ Opal::Expected<Opal::DynamicArray<Rndr::ShaderConstant>, Rndr::ErrorCode> Rndr::
         }
 
         ShaderConstant constant;
-        constant.name = variable->getName();
+        OPAL_TRY(constant.name.Assign(variable->getName()));
         constant.scalar_type = FromSlangScalarType(type->getScalarType());
         int64_t integer_value = 0;
         if (SLANG_SUCCEEDED(variable->getDefaultValueInt(&integer_value)))
@@ -980,7 +982,7 @@ Opal::Expected<Opal::DynamicArray<Rndr::ShaderConstant>, Rndr::ErrorCode> Rndr::
             // An initializer Slang does not evaluate, such as a call. There is no value to hand on.
             continue;
         }
-        constants.PushBack(std::move(constant));
+        OPAL_TRY(constants.PushBack(std::move(constant)));
     }
     return Result(std::move(constants));
 }
@@ -1016,12 +1018,12 @@ Opal::Expected<Rndr::CompileResult, Rndr::ErrorCode> Rndr::ShaderCompiler::Compi
             // The first component is the module, which the session owns.
             for (u64 i = 1; i < components.GetSize(); ++i)
             {
-                components[i]->release();
+                (*components[i])->release();
             }
         }
     } entry_points;
     Opal::DynamicArray<slang::IComponentType*>& components = entry_points.components;
-    components.PushBack(m_impl->module);
+    OPAL_TRY(components.PushBack(m_impl->module));
     for (SlangInt32 i = 0; i < entry_point_count; ++i)
     {
         slang::IEntryPoint* ep = nullptr;
@@ -1031,7 +1033,7 @@ Opal::Expected<Rndr::CompileResult, Rndr::ErrorCode> Rndr::ShaderCompiler::Compi
             RNDR_LOG_ERROR("Failed to get entry point {} of the module", i);
             return Result(ErrorCode::ShaderCompilationError);
         }
-        components.PushBack(ep);
+        OPAL_TRY(components.PushBack(ep));
     }
 
     Slang::ComPtr<slang::IComponentType> composite;
@@ -1059,7 +1061,7 @@ Opal::Expected<Rndr::CompileResult, Rndr::ErrorCode> Rndr::ShaderCompiler::Compi
     }
 
     CompileResult out;
-    out.code.Resize(code_blob->getBufferSize());
+    OPAL_TRY(out.code.Resize(code_blob->getBufferSize()));
     memcpy(out.code.GetData(), code_blob->getBufferPointer(), code_blob->getBufferSize());
 
     slang::ProgramLayout* layout = linked_program->getLayout();
@@ -1123,16 +1125,16 @@ Opal::Expected<Opal::DynamicArray<Rndr::EntryPointInfo>, Rndr::ErrorCode> Rndr::
         {
             slang::EntryPointReflection* ep_ref = layout->getEntryPointByIndex(0);
             EntryPointInfo info;
-            info.name = ep_ref->getName();
+            OPAL_TRY(info.name.Assign(ep_ref->getName()));
             info.stage = FromSlangStage(ep_ref->getStage());
-            entries.PushBack(std::move(info));
+            OPAL_TRY(entries.PushBack(std::move(info)));
         }
     }
 
     return Result(std::move(entries));
 }
 
-Opal::Expected<Rndr::CompileResult, Rndr::ErrorCode> Rndr::ShaderCompiler::CompileEntryPoint(const Opal::StringUtf8& entry_point) const
+Opal::Expected<Rndr::CompileResult, Rndr::ErrorCode> Rndr::ShaderCompiler::CompileEntryPoint(Opal::StringViewUtf8 entry_point) const
 {
     using Result = Opal::Expected<CompileResult, ErrorCode>;
 
@@ -1143,10 +1145,11 @@ Opal::Expected<Rndr::CompileResult, Rndr::ErrorCode> Rndr::ShaderCompiler::Compi
     }
 
     Slang::ComPtr<slang::IEntryPoint> ep;
-    SlangResult result = m_impl->module->findEntryPointByName(*entry_point, ep.writeRef());
+    OPAL_TRY_LET(const Opal::StringUtf8 terminated_entry_point, entry_point.ToString());
+    SlangResult result = m_impl->module->findEntryPointByName(*terminated_entry_point, ep.writeRef());
     if (SLANG_FAILED(result))
     {
-        RNDR_LOG_ERROR("Failed to find entry point '{}'!", *entry_point);
+        RNDR_LOG_ERROR("Failed to find entry point '{}'!", entry_point);
         return Result(ErrorCode::ShaderCompilationError);
     }
 
@@ -1156,12 +1159,7 @@ Opal::Expected<Rndr::CompileResult, Rndr::ErrorCode> Rndr::ShaderCompiler::Compi
     result = m_impl->session->createCompositeComponentType(components, 2, linked_program.writeRef(), diagnostics.writeRef());
     if (SLANG_FAILED(result))
     {
-        Opal::StringUtf8 msg = "Failed to link Slang program!";
-        if (diagnostics != nullptr)
-        {
-            msg = msg + "\n" + static_cast<const char*>(diagnostics->getBufferPointer());
-        }
-        RNDR_LOG_ERROR("{}", *msg);
+        RNDR_LOG_ERROR("{}", *WithDiagnostics("Failed to link Slang program!", diagnostics));
         return Result(ErrorCode::ShaderCompilationError);
     }
 
@@ -1169,12 +1167,7 @@ Opal::Expected<Rndr::CompileResult, Rndr::ErrorCode> Rndr::ShaderCompiler::Compi
     result = linked_program->getEntryPointCode(0, 0, code_blob.writeRef(), diagnostics.writeRef());
     if (SLANG_FAILED(result))
     {
-        Opal::StringUtf8 msg = "Failed to get entry point code!";
-        if (diagnostics != nullptr)
-        {
-            msg = msg + "\n" + static_cast<const char*>(diagnostics->getBufferPointer());
-        }
-        RNDR_LOG_ERROR("{}", *msg);
+        RNDR_LOG_ERROR("{}", *WithDiagnostics("Failed to get entry point code!", diagnostics));
         return Result(ErrorCode::ShaderCompilationError);
     }
 
@@ -1183,7 +1176,7 @@ Opal::Expected<Rndr::CompileResult, Rndr::ErrorCode> Rndr::ShaderCompiler::Compi
     // Copy the compiled code (SPIR-V bytecode or GLSL text) into an owning array.
     const auto* code_data = static_cast<const u8*>(code_blob->getBufferPointer());
     const u64 code_size = code_blob->getBufferSize();
-    out.code.Resize(code_size);
+    OPAL_TRY(out.code.Resize(code_size));
     memcpy(out.code.GetData(), code_data, code_size);
 
     if (m_impl->format == ShaderOutputFormat::Glsl)
@@ -1224,9 +1217,9 @@ Opal::Expected<Opal::StringUtf8, Rndr::ErrorCode> Rndr::ShaderCompiler::FindSing
     int count = 0;
     for (u64 i = 0; i < entries.GetSize(); ++i)
     {
-        if (entries[i].stage == target_stage)
+        if (entries[i]->stage == target_stage)
         {
-            found_name = entries[i].name.Clone();
+            OPAL_TRY_LET(found_name, entries[i]->name.Clone());
             ++count;
         }
     }
@@ -1255,17 +1248,17 @@ Opal::Expected<Opal::DynamicArray<Rndr::ShaderParameter>, Rndr::ErrorCode> Rndr:
     // Include stage_a parameters, skip VaryingOutput (inter-stage).
     for (u64 i = 0; i < stage_a_params.GetSize(); ++i)
     {
-        const ShaderParameter& p = stage_a_params[i];
+        const ShaderParameter& p = *stage_a_params[i];
         if (p.category != ParameterCategory::VaryingOutput)
         {
-            merged.PushBack(CloneForMerge(p));
+            OPAL_TRY(merged.PushBack(CloneForMerge(p)));
         }
     }
 
     // Include stage_b parameters, skip VaryingInput (inter-stage), check for conflicts.
     for (u64 i = 0; i < stage_b_params.GetSize(); ++i)
     {
-        const ShaderParameter& fp = stage_b_params[i];
+        const ShaderParameter& fp = *stage_b_params[i];
         if (fp.category == ParameterCategory::VaryingInput)
         {
             continue;
@@ -1274,7 +1267,7 @@ Opal::Expected<Opal::DynamicArray<Rndr::ShaderParameter>, Rndr::ErrorCode> Rndr:
         bool duplicate = false;
         for (u64 j = 0; j < merged.GetSize(); ++j)
         {
-            const ShaderParameter& ep = merged[j];
+            const ShaderParameter& ep = *merged[j];
             if (ep.name == fp.name)
             {
                 if (ep.category != fp.category)
@@ -1293,7 +1286,7 @@ Opal::Expected<Opal::DynamicArray<Rndr::ShaderParameter>, Rndr::ErrorCode> Rndr:
             {
                 for (u64 j = 0; j < merged.GetSize(); ++j)
                 {
-                    const ShaderParameter& ep = merged[j];
+                    const ShaderParameter& ep = *merged[j];
                     if (IsTopLevelResource(ep) && ep.binding_index == fp.binding_index && ep.binding_space == fp.binding_space &&
                         ep.category != fp.category)
                     {
@@ -1302,7 +1295,7 @@ Opal::Expected<Opal::DynamicArray<Rndr::ShaderParameter>, Rndr::ErrorCode> Rndr:
                     }
                 }
             }
-            merged.PushBack(CloneForMerge(fp));
+            OPAL_TRY(merged.PushBack(CloneForMerge(fp)));
         }
     }
 

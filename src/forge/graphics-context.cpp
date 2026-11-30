@@ -218,12 +218,13 @@ VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(VkDebugUtilsMessageSeverityFlagBits
             }
             if (!objects.IsEmpty())
             {
-                objects += Opal::StringUtf8(", ");
+                RNDR_LOG_IF_FAILED(objects.Append(", "));
             }
-            objects += Opal::StringUtf8(object_name);
+            RNDR_LOG_IF_FAILED(objects.Append(object_name));
         }
-        log->messages.PushBack(DebugMessage{
-            .severity = forge_severity, .types = forge_types, .text = callback_data->pMessage, .objects = Opal::Move(objects)});
+        DebugMessage message{.severity = forge_severity, .types = forge_types, .objects = Opal::Move(objects)};
+        RNDR_LOG_IF_FAILED(message.text.Assign(callback_data->pMessage));
+        RNDR_LOG_IF_FAILED(log->messages.PushBack(Opal::Move(message)));
     }
     return VK_FALSE;
 }
@@ -259,12 +260,12 @@ Opal::DynamicArray<VkExtensionProperties> GetLayerInstanceExtensions(const char*
     {
         return {};
     }
-    Opal::DynamicArray<VkExtensionProperties> extensions(count);
+    Opal::DynamicArray<VkExtensionProperties> extensions = Opal::DynamicArray<VkExtensionProperties>::Create(count).GetValue();
     if (vkEnumerateInstanceExtensionProperties(layer_name, &count, extensions.GetData()) != VK_SUCCESS)
     {
         return {};
     }
-    extensions.Resize(count);
+    RNDR_LOG_IF_FAILED(extensions.Resize(count));
     return extensions;
 }
 
@@ -275,7 +276,7 @@ bool IsValidationLayerAvailable()
     {
         return false;
     }
-    Opal::DynamicArray<VkLayerProperties> layers(layer_count);
+    Opal::DynamicArray<VkLayerProperties> layers = Opal::DynamicArray<VkLayerProperties>::Create(layer_count).GetValue();
     if (vkEnumerateInstanceLayerProperties(&layer_count, layers.GetData()) != VK_SUCCESS)
     {
         return false;
@@ -305,7 +306,7 @@ Opal::Expected<Rndr::Forge::GraphicsContext, Rndr::ErrorCode> Rndr::Forge::Graph
     }
 
     GraphicsContext context;
-    context.m_desc = desc.Clone();
+    OPAL_TRY_LET(context.m_desc, desc.Clone());
 
     bool use_validation_layer = false;
 #if defined(RNDR_FORGE_VALIDATION)
@@ -326,11 +327,11 @@ Opal::Expected<Rndr::Forge::GraphicsContext, Rndr::ErrorCode> Rndr::Forge::Graph
     {
         for (const VkExtensionProperties& extension : GetLayerInstanceExtensions(k_validation_layer_name))
         {
-            supported_extensions.PushBack(extension);
+            OPAL_TRY(supported_extensions.PushBack(extension));
             if (strcmp(extension.extensionName, VK_EXT_LAYER_SETTINGS_EXTENSION_NAME) == 0)
             {
                 use_layer_settings = true;
-                required_extensions.PushBack(VK_EXT_LAYER_SETTINGS_EXTENSION_NAME);
+                OPAL_TRY(required_extensions.PushBack(VK_EXT_LAYER_SETTINGS_EXTENSION_NAME));
             }
         }
         if (!use_layer_settings)
@@ -370,7 +371,7 @@ Opal::Expected<Rndr::Forge::GraphicsContext, Rndr::ErrorCode> Rndr::Forge::Graph
     }
     if (is_offered && !is_requested)
     {
-        required_extensions.PushBack(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+        OPAL_TRY(required_extensions.PushBack(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME));
     }
     context.m_surface_capabilities2_enabled = is_requested || is_offered;
 
@@ -610,17 +611,17 @@ Opal::DynamicArray<const char*> Rndr::Forge::GraphicsContext::GetRequiredInstanc
     Opal::DynamicArray<const char*> required_extension_names;
     if (desc.required_instance_extensions.GetSize() > 0)
     {
-        required_extension_names.Resize(desc.required_instance_extensions.GetSize());
+        RNDR_LOG_IF_FAILED(required_extension_names.Resize(desc.required_instance_extensions.GetSize()));
         for (int i = 0; i < desc.required_instance_extensions.GetSize(); ++i)
         {
-            required_extension_names[i] = desc.required_instance_extensions[i].GetData();
+            *required_extension_names[i] = desc.required_instance_extensions[i]->GetData();
         }
     }
     // We need this extension if we want to display the image to the display
-    required_extension_names.PushBack(VK_KHR_SURFACE_EXTENSION_NAME);
+    RNDR_LOG_IF_FAILED(required_extension_names.PushBack(VK_KHR_SURFACE_EXTENSION_NAME));
 #if RNDR_WINDOWS
     // We need it if we want to display the image to the display on Windows
-    required_extension_names.PushBack(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
+    RNDR_LOG_IF_FAILED(required_extension_names.PushBack(VK_KHR_WIN32_SURFACE_EXTENSION_NAME));
 #elif RNDR_ANDROID
     required_extension_names.PushBack(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
 #elif RNDR_LINUX
@@ -630,7 +631,7 @@ Opal::DynamicArray<const char*> Rndr::Forge::GraphicsContext::GetRequiredInstanc
     // The validation layer has nowhere to report to without the debug messenger, so it pulls in the extension itself.
     if (desc.collect_debug_messages || use_validation_layer)
     {
-        required_extension_names.PushBack(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+        RNDR_LOG_IF_FAILED(required_extension_names.PushBack(VK_EXT_DEBUG_UTILS_EXTENSION_NAME));
     }
     return required_extension_names;
 }
@@ -645,7 +646,7 @@ Opal::DynamicArray<VkExtensionProperties> Rndr::Forge::GraphicsContext::GetSuppo
     {
         return extensions;
     }
-    extensions.Resize(count);
+    RNDR_LOG_IF_FAILED(extensions.Resize(count));
     vkEnumerateInstanceExtensionProperties(nullptr, &count, extensions.GetData());
     return extensions;
 }
@@ -671,7 +672,7 @@ Opal::Expected<Opal::DynamicArray<Rndr::Forge::PhysicalDevice>, Rndr::ErrorCode>
         return Result(ErrorCode::NoGraphicsDevice);
     }
 
-    Opal::DynamicArray<VkPhysicalDevice> physical_devices(gpu_count);
+    OPAL_TRY_LET(Opal::DynamicArray<VkPhysicalDevice> physical_devices, Opal::DynamicArray<VkPhysicalDevice>::Create(gpu_count));
     RNDR_FORGE_VK_CHECK_EXPECTED(vkEnumeratePhysicalDevices(m_instance, &gpu_count, physical_devices.GetData()),
                                  "vkEnumeratePhysicalDevices", Result);
 
@@ -683,7 +684,7 @@ Opal::Expected<Opal::DynamicArray<Rndr::Forge::PhysicalDevice>, Rndr::ErrorCode>
         {
             return Result(physical_device.GetError());
         }
-        gpu_list.PushBack(std::move(physical_device.GetValue()));
+        OPAL_TRY(gpu_list.PushBack(std::move(physical_device.GetValue())));
     }
     return Result(std::move(gpu_list));
 }

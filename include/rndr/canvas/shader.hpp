@@ -49,7 +49,7 @@ public:
      *         fragment entry point nor a compute one, ErrorCode::NoGraphicsDevice without a Canvas context, or
      *         ErrorCode::ShaderCompilationError for vertex inputs that map to no Attrib. The reason is logged.
      */
-    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromBaked(const BakedShader& baked, Opal::StringUtf8 debug_name = "");
+    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromBaked(const BakedShader& baked, Opal::StringViewUtf8 debug_name = "");
 #else
     /**
      * Create a shader program from a single source file containing both vertex and fragment entry
@@ -60,7 +60,7 @@ public:
      *         ErrorCode::InvalidArgument for an empty file, or whatever compiling the source reports.
      *         The reason is logged at error level.
      */
-    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromSource(const Opal::StringUtf8& path, Opal::StringUtf8 debug_name = "");
+    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromSource(Opal::StringViewUtf8 path, Opal::StringViewUtf8 debug_name = "");
 
     /**
      * Create a shader program from source code in memory containing both vertex and fragment entry
@@ -72,8 +72,8 @@ public:
      *         not line up, or ErrorCode::ShaderLinkingError when the GL program does not link. The
      *         compiler's message goes to the log.
      */
-    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromSourceInMemory(const Opal::StringUtf8& source,
-                                                                              Opal::StringUtf8 debug_name = "");
+    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromSourceInMemory(Opal::StringViewUtf8 source,
+                                                                              Opal::StringViewUtf8 debug_name = "");
 
     /**
      * Create a shader program from two separate source files for vertex and fragment stages.
@@ -83,9 +83,9 @@ public:
      * @return The shader, ErrorCode::FileNotFound when either path names nothing,
      *         ErrorCode::InvalidArgument for an empty file, or whatever compiling the sources reports.
      */
-    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromSources(const Opal::StringUtf8& vertex_path,
-                                                                       const Opal::StringUtf8& fragment_path,
-                                                                       Opal::StringUtf8 debug_name = "");
+    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromSources(Opal::StringViewUtf8 vertex_path,
+                                                                       Opal::StringViewUtf8 fragment_path,
+                                                                       Opal::StringViewUtf8 debug_name = "");
 
     /**
      * Create a shader program from two separate source strings for vertex and fragment stages.
@@ -96,9 +96,9 @@ public:
      *         ErrorCode::ShaderCompilationError when a source does not compile or its entry points do not
      *         line up, or ErrorCode::ShaderLinkingError when the GL program does not link.
      */
-    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromSourcesInMemory(const Opal::StringUtf8& vertex_source,
-                                                                               const Opal::StringUtf8& fragment_source,
-                                                                               Opal::StringUtf8 debug_name = "");
+    [[nodiscard]] static Opal::Expected<Shader, ErrorCode> FromSourcesInMemory(Opal::StringViewUtf8 vertex_source,
+                                                                               Opal::StringViewUtf8 fragment_source,
+                                                                               Opal::StringViewUtf8 debug_name = "");
 #endif
 
     Shader() = default;
@@ -148,7 +148,7 @@ public:
      * @param name Parameter name as declared in the shader source.
      * @return Pointer to the parameter, or nullptr if not found.
      */
-    [[nodiscard]] const ShaderParameter* FindParameter(const Opal::StringUtf8& name) const;
+    [[nodiscard]] const ShaderParameter* FindParameter(Opal::StringViewUtf8 name) const;
 #endif
 
     /** @return Vertex layout inferred from shader reflection. Empty for compute shaders. */

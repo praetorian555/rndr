@@ -271,7 +271,7 @@ private:
         Opal::DynamicArray<WGPUBindGroupLayoutEntry> entries;
         for (Rndr::u64 i = 0; i < Baked::k_shader.binding_count; ++i)
         {
-            const Rndr::BakedBinding& binding = Baked::k_shader.bindings[i];
+            const Rndr::BakedBinding& binding = *Baked::k_shader.bindings[i];
             WGPUBindGroupLayoutEntry entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
             entry.binding = binding.binding;
             // The stages the table gives, not every stage: WebGPU refuses a writable storage buffer, out_values here,

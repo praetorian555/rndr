@@ -127,7 +127,7 @@ Opal::DynamicArray<Expectation> g_expectations;
 
 void Compare(u64 index, Canvas::ReadResult& result)
 {
-    const Expectation& expected = g_expectations[index];
+    const Expectation& expected = *g_expectations[index];
     if (!result.HasValue())
     {
         Check(false, "%s: the read failed with %d", expected.what, static_cast<int>(result.GetError()));
@@ -958,7 +958,7 @@ void ExpectTarget(const char* what, const Canvas::RenderTarget& target, const Im
     const u64 index = g_expectations.GetSize();
     ExpectRead(what, Bytes(expected.bytes.Clone()), [pointer](Canvas::ReadCallback callback)
                { return pointer->GetColorAttachment(0).ReadAsync(0, std::move(callback)); }, tolerance);
-    g_expectations[index].care = expected.care.Clone();
+    g_expectations[index]->care = expected.care.Clone();
 }
 
 /** Read the canvas's current texture back, which the page copies itself since the canvas is no Canvas::Texture. */

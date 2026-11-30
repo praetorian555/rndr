@@ -32,7 +32,7 @@ Rndr::InputAction::Binding::Binding(const Binding& other) : type(other.type)
             hold = other.hold;
             break;
         case BindingType::Combo:
-            new (&combo) ComboBinding(other.combo.Clone());
+            new (&combo) ComboBinding(other.combo.Clone().GetValue());
             break;
         case BindingType::Text:
             break;
@@ -72,7 +72,7 @@ Rndr::InputAction::Binding& Rndr::InputAction::Binding::operator=(const Binding&
             hold = other.hold;
             break;
         case BindingType::Combo:
-            new (&combo) ComboBinding(other.combo.Clone());
+            new (&combo) ComboBinding(other.combo.Clone().GetValue());
             break;
         case BindingType::Text:
             break;
@@ -272,7 +272,7 @@ Rndr::InputActionBuilder& Rndr::InputActionBuilder::Bind(Key key, Trigger trigge
     InputAction::Binding binding;
     binding.type = InputAction::BindingType::Key;
     binding.key = InputAction::KeyBinding{.key = key, .trigger = trigger, .modifiers = modifiers};
-    m_action->m_bindings.PushBack(std::move(binding));
+    RNDR_LOG_IF_FAILED(m_action->m_bindings.PushBack(std::move(binding)));
     return *this;
 }
 
@@ -281,7 +281,7 @@ Rndr::InputActionBuilder& Rndr::InputActionBuilder::Bind(MouseButton button, Tri
     InputAction::Binding binding;
     binding.type = InputAction::BindingType::MouseButton;
     binding.mouse_button = InputAction::MouseButtonBinding{.button = button, .trigger = trigger};
-    m_action->m_bindings.PushBack(std::move(binding));
+    RNDR_LOG_IF_FAILED(m_action->m_bindings.PushBack(std::move(binding)));
     return *this;
 }
 
@@ -290,7 +290,7 @@ Rndr::InputActionBuilder& Rndr::InputActionBuilder::Bind(MouseAxis axis)
     InputAction::Binding binding;
     binding.type = InputAction::BindingType::MouseAxis;
     binding.mouse_axis = InputAction::MouseAxisBinding{.axis = axis};
-    m_action->m_bindings.PushBack(std::move(binding));
+    RNDR_LOG_IF_FAILED(m_action->m_bindings.PushBack(std::move(binding)));
     return *this;
 }
 
@@ -299,7 +299,7 @@ Rndr::InputActionBuilder& Rndr::InputActionBuilder::Bind(GamepadButton button, T
     InputAction::Binding binding;
     binding.type = InputAction::BindingType::GamepadButton;
     binding.gamepad_button = InputAction::GamepadButtonBinding{.button = button, .trigger = trigger, .gamepad_index = gamepad_index};
-    m_action->m_bindings.PushBack(std::move(binding));
+    RNDR_LOG_IF_FAILED(m_action->m_bindings.PushBack(std::move(binding)));
     return *this;
 }
 
@@ -308,7 +308,7 @@ Rndr::InputActionBuilder& Rndr::InputActionBuilder::Bind(GamepadAxis axis, f32 d
     InputAction::Binding binding;
     binding.type = InputAction::BindingType::GamepadAxis;
     binding.gamepad_axis = InputAction::GamepadAxisBinding{.axis = axis, .dead_zone = dead_zone, .gamepad_index = gamepad_index};
-    m_action->m_bindings.PushBack(std::move(binding));
+    RNDR_LOG_IF_FAILED(m_action->m_bindings.PushBack(std::move(binding)));
     return *this;
 }
 
@@ -318,7 +318,7 @@ Rndr::InputActionBuilder& Rndr::InputActionBuilder::BindHold(Key key, f32 durati
     InputAction::Binding binding;
     binding.type = InputAction::BindingType::Hold;
     binding.hold = InputAction::HoldBinding{.key = key, .duration_seconds = duration_seconds};
-    m_action->m_bindings.PushBack(std::move(binding));
+    RNDR_LOG_IF_FAILED(m_action->m_bindings.PushBack(std::move(binding)));
     return *this;
 }
 
@@ -332,10 +332,10 @@ Rndr::InputActionBuilder& Rndr::InputActionBuilder::BindCombo(Opal::ArrayView<Ke
     new (&binding.combo) InputAction::ComboBinding();
     for (const Key& k : keys)
     {
-        binding.combo.keys.PushBack(k);
+        RNDR_LOG_IF_FAILED(binding.combo.keys.PushBack(k));
     }
     binding.combo.timeout_seconds = timeout_seconds;
-    m_action->m_bindings.PushBack(std::move(binding));
+    RNDR_LOG_IF_FAILED(m_action->m_bindings.PushBack(std::move(binding)));
     return *this;
 }
 
@@ -343,7 +343,7 @@ Rndr::InputActionBuilder& Rndr::InputActionBuilder::BindText()
 {
     InputAction::Binding binding;
     binding.type = InputAction::BindingType::Text;
-    m_action->m_bindings.PushBack(std::move(binding));
+    RNDR_LOG_IF_FAILED(m_action->m_bindings.PushBack(std::move(binding)));
     return *this;
 }
 
@@ -381,34 +381,40 @@ const Opal::StringUtf8& Rndr::InputContext::GetName() const
     return m_name;
 }
 
-Opal::Expected<Rndr::InputActionBuilder, Rndr::ErrorCode> Rndr::InputContext::AddAction(Opal::StringUtf8 name)
+Opal::Expected<Rndr::InputActionBuilder, Rndr::ErrorCode> Rndr::InputContext::AddAction(Opal::StringViewUtf8 name)
 {
     using ResultType = Opal::Expected<InputActionBuilder, ErrorCode>;
     if (ContainsAction(name))
     {
-        RNDR_LOG_ERROR("Input context already contains an action named '{}'", name.GetData());
+        RNDR_LOG_ERROR("Input context already contains an action named '{}'", name);
         return ResultType(ErrorCode::InvalidArgument);
     }
     InputAction action;
-    action.m_name = std::move(name);
-    m_actions.PushBack(std::move(action));
-    return ResultType(InputActionBuilder(m_actions.Back()));
+    OPAL_TRY_LET(action.m_name, name.ToString());
+    if (m_actions.PushBack(std::move(action)) != Opal::ErrorCode::Success)
+    {
+        return ResultType(ErrorCode::OutOfMemory);
+    }
+    return ResultType(InputActionBuilder(m_actions.Back().GetValue()));
 }
 
-bool Rndr::InputContext::RemoveAction(const Opal::StringUtf8& name)
+bool Rndr::InputContext::RemoveAction(Opal::StringViewUtf8 name)
 {
     for (auto it = m_actions.begin(); it != m_actions.end(); ++it)
     {
         if (it->GetName() == name)
         {
-            m_actions.Erase(it);
+            if (!m_actions.Erase(it).HasValue())
+            {
+                return false;
+            }
             return true;
         }
     }
     return false;
 }
 
-bool Rndr::InputContext::ContainsAction(const Opal::StringUtf8& name) const
+bool Rndr::InputContext::ContainsAction(Opal::StringViewUtf8 name) const
 {
     for (const InputAction& action : m_actions)
     {
@@ -420,7 +426,7 @@ bool Rndr::InputContext::ContainsAction(const Opal::StringUtf8& name) const
     return false;
 }
 
-Rndr::InputAction* Rndr::InputContext::GetAction(const Opal::StringUtf8& name)
+Rndr::InputAction* Rndr::InputContext::GetAction(Opal::StringViewUtf8 name)
 {
     for (InputAction& action : m_actions)
     {
@@ -432,7 +438,7 @@ Rndr::InputAction* Rndr::InputContext::GetAction(const Opal::StringUtf8& name)
     return nullptr;
 }
 
-const Rndr::InputAction* Rndr::InputContext::GetAction(const Opal::StringUtf8& name) const
+const Rndr::InputAction* Rndr::InputContext::GetAction(Opal::StringViewUtf8 name) const
 {
     for (const InputAction& action : m_actions)
     {
@@ -459,7 +465,7 @@ void Rndr::InputContext::SetEnabled(bool enabled)
 Rndr::InputSystem::InputSystem()
     : m_default_context(Opal::StringUtf8("Default"))
 {
-    m_contexts.PushBack(Opal::Ref<InputContext>(m_default_context));
+    RNDR_LOG_IF_FAILED(m_contexts.PushBack(Opal::Ref<InputContext>(m_default_context)));
 }
 
 Rndr::InputSystem::~InputSystem() = default;
@@ -476,12 +482,12 @@ Rndr::f32 Rndr::InputSystem::GetDefaultDeadZone() const
 
 Rndr::InputContext& Rndr::InputSystem::GetCurrentContext()
 {
-    return m_contexts.Back().Get();
+    return m_contexts.Back().GetValue().Get();
 }
 
 const Rndr::InputContext& Rndr::InputSystem::GetCurrentContext() const
 {
-    return m_contexts.Back().Get();
+    return m_contexts.Back().GetValue().Get();
 }
 
 Opal::Expected<Rndr::InputContext&, Rndr::ErrorCode> Rndr::InputSystem::GetContextByName(const Opal::StringUtf8& name)
@@ -514,7 +520,7 @@ Opal::Expected<const Rndr::InputContext&, Rndr::ErrorCode> Rndr::InputSystem::Ge
 
 void Rndr::InputSystem::PushContext(InputContext& context)
 {
-    m_contexts.PushBack(Opal::Ref<InputContext>(context));
+    RNDR_LOG_IF_FAILED(m_contexts.PushBack(Opal::Ref<InputContext>(context)));
 }
 
 bool Rndr::InputSystem::PopContext()
@@ -524,7 +530,10 @@ bool Rndr::InputSystem::PopContext()
         RNDR_LOG_ERROR("Cannot pop default context");
         return false;
     }
-    m_contexts.PopBack();
+    if (m_contexts.PopBack() != Opal::ErrorCode::Success)
+    {
+        return false;
+    }
     return true;
 }
 
@@ -567,12 +576,12 @@ bool Rndr::InputSystem::OnButtonDown(const GenericWindow& window, InputPrimitive
         m_current_modifiers |= Modifiers::Alt;
     }
 
-    m_event_queue.PushBack(KeyEvent{
+    RNDR_LOG_IF_FAILED(m_event_queue.PushBack(KeyEvent{
         .window = &window,
         .key = key,
         .trigger = Trigger::Pressed,
         .is_repeated = is_repeated,
-    });
+    }));
     return true;
 }
 
@@ -598,21 +607,21 @@ bool Rndr::InputSystem::OnButtonUp(const GenericWindow& window, InputPrimitive k
         m_current_modifiers &= ~Modifiers::Alt;
     }
 
-    m_event_queue.PushBack(KeyEvent{
+    RNDR_LOG_IF_FAILED(m_event_queue.PushBack(KeyEvent{
         .window = &window,
         .key = key,
         .trigger = Trigger::Released,
         .is_repeated = is_repeated,
-    });
+    }));
     return true;
 }
 
 bool Rndr::InputSystem::OnCharacter(const GenericWindow& window, uchar32 character, bool /*is_repeated*/)
 {
-    m_event_queue.PushBack(CharacterEvent{
+    RNDR_LOG_IF_FAILED(m_event_queue.PushBack(CharacterEvent{
         .window = &window,
         .character = character,
-    });
+    }));
     return true;
 }
 
@@ -622,12 +631,12 @@ bool Rndr::InputSystem::OnMouseButtonDown(const GenericWindow& window, InputPrim
     {
         return false;
     }
-    m_event_queue.PushBack(MouseButtonEvent{
+    RNDR_LOG_IF_FAILED(m_event_queue.PushBack(MouseButtonEvent{
         .window = &window,
         .button = InputPrimitiveToMouseButton(primitive),
         .trigger = Trigger::Pressed,
         .cursor_position = cursor_position,
-    });
+    }));
     return true;
 }
 
@@ -637,12 +646,12 @@ bool Rndr::InputSystem::OnMouseButtonUp(const GenericWindow& window, InputPrimit
     {
         return false;
     }
-    m_event_queue.PushBack(MouseButtonEvent{
+    RNDR_LOG_IF_FAILED(m_event_queue.PushBack(MouseButtonEvent{
         .window = &window,
         .button = InputPrimitiveToMouseButton(primitive),
         .trigger = Trigger::Released,
         .cursor_position = cursor_position,
-    });
+    }));
     return true;
 }
 
@@ -654,52 +663,52 @@ bool Rndr::InputSystem::OnMouseDoubleClick(const GenericWindow& window, InputPri
 
 bool Rndr::InputSystem::OnMouseWheel(const GenericWindow& window, f32 wheel_delta, const Vector2i& cursor_position)
 {
-    m_event_queue.PushBack(MouseWheelEvent{
+    RNDR_LOG_IF_FAILED(m_event_queue.PushBack(MouseWheelEvent{
         .window = &window,
         .delta_wheel = wheel_delta,
         .cursor_position = cursor_position,
-    });
+    }));
     return true;
 }
 
 bool Rndr::InputSystem::OnMouseMove(const GenericWindow& window, f32 delta_x, f32 delta_y, const Vector2i& cursor_position)
 {
-    m_event_queue.PushBack(MouseMoveEvent{
+    RNDR_LOG_IF_FAILED(m_event_queue.PushBack(MouseMoveEvent{
         .window = &window,
         .delta_x = delta_x,
         .delta_y = delta_y,
         .cursor_position = cursor_position,
-    });
+    }));
     return true;
 }
 
 bool Rndr::InputSystem::OnGamepadButtonDown(u8 gamepad_index, GamepadButton button)
 {
-    m_event_queue.PushBack(GamepadButtonEvent{
+    RNDR_LOG_IF_FAILED(m_event_queue.PushBack(GamepadButtonEvent{
         .gamepad_index = gamepad_index,
         .button = button,
         .trigger = Trigger::Pressed,
-    });
+    }));
     return true;
 }
 
 bool Rndr::InputSystem::OnGamepadButtonUp(u8 gamepad_index, GamepadButton button)
 {
-    m_event_queue.PushBack(GamepadButtonEvent{
+    RNDR_LOG_IF_FAILED(m_event_queue.PushBack(GamepadButtonEvent{
         .gamepad_index = gamepad_index,
         .button = button,
         .trigger = Trigger::Released,
-    });
+    }));
     return true;
 }
 
 bool Rndr::InputSystem::OnGamepadAxis(u8 gamepad_index, GamepadAxis axis, f32 value)
 {
-    m_event_queue.PushBack(GamepadAxisEvent{
+    RNDR_LOG_IF_FAILED(m_event_queue.PushBack(GamepadAxisEvent{
         .gamepad_index = gamepad_index,
         .axis = axis,
         .raw_value = value,
-    });
+    }));
     return true;
 }
 
@@ -866,7 +875,7 @@ bool Rndr::InputSystem::DispatchKeyEvent(const KeyEvent& event, InputAction& act
             if (event.trigger == Trigger::Pressed && combo.keys.GetSize() > 0)
             {
                 const i32 step = combo.current_step;
-                if (combo.keys[step] == event.key)
+                if (*combo.keys[step] == event.key)
                 {
                     combo.current_step++;
                     combo.elapsed_since_last_step = 0.0f;

@@ -46,7 +46,7 @@ public:
      * console. A browser refuses a page that does not have the focus, and Firefox and Safari a call outside a click or a key.
      * @return ErrorCode::FeatureNotSupported when the page has no clipboard, which needs a secure context such as https or localhost.
      */
-    ErrorCode SetClipboardText(const Opal::StringUtf8& text) override;
+    ErrorCode SetClipboardText(Opal::StringViewUtf8 text) override;
     /** @return ErrorCode::FeatureNotSupported: the browser's clipboard answers later, and nothing has needed to wait for it yet. */
     [[nodiscard]] Opal::Expected<Opal::StringUtf8, ErrorCode> GetClipboardText() override;
 

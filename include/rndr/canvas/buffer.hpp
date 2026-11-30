@@ -47,7 +47,7 @@ public:
      */
     [[nodiscard]] static Opal::Expected<Buffer, ErrorCode> Create(BufferUsage usage, u64 size, u64 offset = 0,
                                                                   const Opal::ArrayView<const u8>& init_data = {},
-                                                                  Opal::StringUtf8 name = {});
+                                                                  Opal::StringViewUtf8 name = {});
     ~Buffer();
 
     Buffer(const Buffer&) = delete;

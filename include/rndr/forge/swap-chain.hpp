@@ -179,9 +179,9 @@ public:
      * applied after the projection: `GetPreRotation() * projection`. The identity when GetRotation is None.
      */
     [[nodiscard]] Matrix4x4f GetPreRotation() const;
-    [[nodiscard]] const Texture& GetColorTexture(u32 idx) const { return m_color_textures[idx]; }
+    [[nodiscard]] const Texture& GetColorTexture(u32 idx) const { return *m_color_textures[idx]; }
     /** The same texture, mutable, since a barrier on it moves the layout it tracks. */
-    [[nodiscard]] Texture& GetColorTexture(u32 idx) { return m_color_textures[idx]; }
+    [[nodiscard]] Texture& GetColorTexture(u32 idx) { return *m_color_textures[idx]; }
     [[nodiscard]] u32 GetColorTextureCount() const { return static_cast<u32>(m_color_textures.GetSize()); }
     /**
      * Whether this swap chain was created with a depth texture. A swap chain made with

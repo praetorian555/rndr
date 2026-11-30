@@ -33,7 +33,7 @@ TEST_CASE("Canvas Bitmap", "[canvas][bitmap]")
         Opal::InPlaceArray<Rndr::u8, k_size> data;
         for (int i = 0; i < k_size; ++i)
         {
-            data[i] = static_cast<Rndr::u8>(i + 1);
+            (*data[i]) = static_cast<Rndr::u8>(i + 1);
         }
         Rndr::Canvas::Bitmap bitmap = CanvasTest::Unwrap(Rndr::Canvas::Bitmap::Create(k_width, k_height, 1, Rndr::Canvas::Format::RGBA8, Opal::AsBytes(data)));
         REQUIRE(bitmap.IsValid());
@@ -50,7 +50,7 @@ TEST_CASE("Canvas Bitmap", "[canvas][bitmap]")
         Opal::InPlaceArray<Rndr::u8, k_half> data;
         for (int i = 0; i < k_half; ++i)
         {
-            data[i] = static_cast<Rndr::u8>(i + 1);
+            (*data[i]) = static_cast<Rndr::u8>(i + 1);
         }
         Rndr::Canvas::Bitmap bitmap = CanvasTest::Unwrap(Rndr::Canvas::Bitmap::Create(k_width, k_height, 1, Rndr::Canvas::Format::RGBA8, Opal::AsBytes(data)));
         REQUIRE(bitmap.IsValid());
@@ -66,7 +66,7 @@ TEST_CASE("Canvas Bitmap", "[canvas][bitmap]")
         Opal::InPlaceArray<Rndr::u8, k_total * 2> data;
         for (int i = 0; i < k_total * 2; ++i)
         {
-            data[i] = static_cast<Rndr::u8>(i + 1);
+            (*data[i]) = static_cast<Rndr::u8>(i + 1);
         }
         Rndr::Canvas::Bitmap bitmap = CanvasTest::Unwrap(Rndr::Canvas::Bitmap::Create(1, 1, 1, Rndr::Canvas::Format::RGBA8, Opal::AsBytes(data)));
         REQUIRE(bitmap.IsValid());
@@ -95,7 +95,7 @@ TEST_CASE("Canvas Bitmap", "[canvas][bitmap]")
         Opal::InPlaceArray<Rndr::u8, k_size> data;
         for (int i = 0; i < k_size; ++i)
         {
-            data[i] = static_cast<Rndr::u8>(i * 16);
+            (*data[i]) = static_cast<Rndr::u8>(i * 16);
         }
         Rndr::Canvas::Bitmap bitmap = CanvasTest::Unwrap(Rndr::Canvas::Bitmap::Create(k_width, k_height, 1, Rndr::Canvas::Format::RGBA8, Opal::AsBytes(data)));
 

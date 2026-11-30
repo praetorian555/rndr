@@ -21,7 +21,11 @@ Opal::Expected<Rndr::Bitmap, Rndr::ErrorCode> Rndr::Bitmap::Create(i32 width, i3
     bitmap.m_pixel_format = pixel_format;
     bitmap.m_comp_count = static_cast<i32>(Rndr::GetComponentCount(pixel_format));
     const u64 buffer_size = bitmap.GetTotalSize();
-    bitmap.m_data.Resize(buffer_size);
+    if (bitmap.m_data.Resize(buffer_size) != Opal::ErrorCode::Success)
+    {
+        RNDR_LOG_ERROR("Out of memory for a bitmap of {} bytes", buffer_size);
+        return Opal::Expected<Bitmap, ErrorCode>(ErrorCode::OutOfMemory);
+    }
     if (!data.IsEmpty())
     {
         const u64 copy_size = data.GetSize() < buffer_size ? data.GetSize() : buffer_size;
@@ -62,7 +66,7 @@ void Rndr::Bitmap::GenerateMips()
     }
     m_mip_count = mip_count;
 
-    m_data.Resize(GetTotalSize());
+    RNDR_LOG_IF_FAILED(m_data.Resize(GetTotalSize()));
 
     stbir_datatype data_type = STBIR_TYPE_UINT8;
     if (IsLowPrecisionFormat(m_pixel_format) && IsSrgbFormat(m_pixel_format))

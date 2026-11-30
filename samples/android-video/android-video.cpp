@@ -524,11 +524,11 @@ void BuildSource(Source& source, const Renderer& renderer, AHardwareBuffer* buff
     const Opal::Ref<const Rndr::Forge::Shader> shaders[] = {renderer.vertex_shader, renderer.fragment_shader};
     const Rndr::Forge::GraphicsPipelineDesc pipeline_desc{.vertex_shader = renderer.vertex_shader,
                                                           .fragment_shader = renderer.fragment_shader,
-                                                          .descriptor_set_layouts = {source.layout},
+                                                          .descriptor_set_layouts = Opal::DynamicArray<Opal::Ref<const Rndr::Forge::DescriptorSetLayout>>::Create({source.layout}).GetValue(),
                                                           .push_constant_ranges = Rndr::Forge::PushConstantRangesFromShaders({shaders, 2}),
                                                           .rasterizer = {.cull_mode = Rndr::Face::None},
-                                                          .color_blend_attachments = {Rndr::Forge::ColorBlendDesc{}},
-                                                          .color_attachment_formats = {renderer.target_format}};
+                                                          .color_blend_attachments = Opal::DynamicArray<Rndr::Forge::ColorBlendDesc>::Create({Rndr::Forge::ColorBlendDesc{}}).GetValue(),
+                                                          .color_attachment_formats = Opal::DynamicArray<Rndr::PixelFormat>::Create({renderer.target_format}).GetValue()};
     source.pipeline = Require(Rndr::Forge::Pipeline::Create(renderer.device, pipeline_desc));
     source.format = properties.format;
     source.external_format = properties.external_format.value;
@@ -755,9 +755,9 @@ void Run(android_app* android_application)
         const u64 completed = frame_number - k_frames_in_flight;
         for (i64 i = 0; i < static_cast<i64>(held_images.GetSize());)
         {
-            if (held_images[i].image != current_image && held_images[i].last_frame <= completed)
+            if (held_images[i]->image != current_image && held_images[i]->last_frame <= completed)
             {
-                AImage_delete(held_images[i].image);
+                AImage_delete(held_images[i]->image);
                 held_images.EraseWithSwap(held_images.begin() + i);
                 continue;
             }
@@ -776,10 +776,10 @@ void Run(android_app* android_application)
         const Rndr::Vector2i render_size = frame_context.GetRenderSize();
         const Rndr::Forge::RenderingDesc rendering_desc{
             .render_area_extent = render_size,
-            .color_attachments = {Rndr::Forge::RenderingAttachmentDesc{.texture = Require(frame_context.GetColorTexture()),
+            .color_attachments = Opal::DynamicArray<Rndr::Forge::RenderingAttachmentDesc>::Create({Rndr::Forge::RenderingAttachmentDesc{.texture = Require(frame_context.GetColorTexture()),
                                                                        .load_operation = Rndr::Forge::AttachmentLoadOperation::Clear,
                                                                        .store_operation = Rndr::Forge::AttachmentStoreOperation::Store,
-                                                                       .clear_value = Rndr::Vector4f{0.0f, 0.0f, 0.0f, 1.0f}}}};
+                                                                       .clear_value = Rndr::Vector4f{0.0f, 0.0f, 0.0f, 1.0f}}}).GetValue()};
         if (buffer == nullptr)
         {
             // The clip has not produced its first frame yet.

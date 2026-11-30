@@ -47,7 +47,7 @@ public:
 
     [[nodiscard]] bool IsGamepadConnected(u8 gamepad_index) const override;
 
-    ErrorCode SetClipboardText(const Opal::StringUtf8& text) override;
+    ErrorCode SetClipboardText(Opal::StringViewUtf8 text) override;
     [[nodiscard]] Opal::Expected<Opal::StringUtf8, ErrorCode> GetClipboardText() override;
 
     /** Asks the system to keep the display on through SetThreadExecutionState, which holds while the thread runs. */

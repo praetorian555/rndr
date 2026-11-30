@@ -39,7 +39,7 @@ struct ShaderCacheKey : Opal::ClonableBase<ShaderCacheKey>
      * Fills in `build_tag` from Slang, since no caller has a reason to pass a different one. Empty on a build
      * without the compiler - ShaderCache::MakeKey is the one that works there.
      */
-    [[nodiscard]] static ShaderCacheKey Make(const Opal::StringUtf8& source, const Opal::StringUtf8& entry_point,
+    [[nodiscard]] static ShaderCacheKey Make(Opal::StringViewUtf8 source, Opal::StringViewUtf8 entry_point,
                                              ShaderOutputFormat format);
 
     /** Names the file on disk and narrows the in-memory search. Never decides a hit on its own. */
@@ -76,7 +76,7 @@ public:
      * if it cannot be, the cache quietly stays memory-only rather than making shader compilation fail over
      * a cache.
      */
-    explicit ShaderCache(const Opal::StringUtf8& directory);
+    explicit ShaderCache(Opal::StringViewUtf8 directory);
 
     /**
      * The code compiled for this key, or an empty array when there is none.
@@ -99,7 +99,7 @@ public:
      * build-tag file, the tag of the compiler that filled it, so a directory filled on the host answers on a
      * device that cannot compile. A directory without the file is one in which nothing hits.
      */
-    [[nodiscard]] ShaderCacheKey MakeKey(const Opal::StringUtf8& source, const Opal::StringUtf8& entry_point,
+    [[nodiscard]] ShaderCacheKey MakeKey(Opal::StringViewUtf8 source, Opal::StringViewUtf8 entry_point,
                                          ShaderOutputFormat format) const;
 
     /** The build tag in the directory's build-tag file, empty when there is no directory or no file. */
@@ -122,6 +122,9 @@ private:
         ShaderCacheKey key;
         Opal::DynamicArray<u8> code;
     };
+
+    /** Keeps a copy of the key and the code in memory. */
+    Opal::ErrorCode AddEntry(u64 hash, const ShaderCacheKey& key, const Opal::DynamicArray<u8>& code) const;
 
     Opal::StringUtf8 m_directory;
     Opal::StringUtf8 m_directory_build_tag;

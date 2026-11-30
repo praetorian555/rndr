@@ -3,7 +3,6 @@
 #include "canvas-test-common.hpp"
 
 #include "opal/container/scope-ptr.h"
-#include "opal/exceptions.h"
 
 #include "rndr/application.hpp"
 #include "rndr/canvas/context.hpp"

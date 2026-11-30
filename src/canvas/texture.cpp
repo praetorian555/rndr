@@ -174,8 +174,9 @@ void ApplySamplerParams(GLuint handle, const Rndr::Canvas::TextureDesc& desc, Rn
 
 Opal::Expected<Rndr::Canvas::Texture, Rndr::ErrorCode> Rndr::Canvas::Texture::Create(const TextureDesc& desc,
                                                                                      const Opal::ArrayView<const u8>& init_data,
-                                                                                     const Opal::StringUtf8& name)
+                                                                                     Opal::StringViewUtf8 name_view)
 {
+    OPAL_TRY_LET(Opal::StringUtf8 name, name_view.ToString());
     RNDR_CPU_EVENT_SCOPED("Canvas::Texture::Create");
     using ResultType = Opal::Expected<Texture, ErrorCode>;
 
@@ -192,7 +193,7 @@ Opal::Expected<Rndr::Canvas::Texture, Rndr::ErrorCode> Rndr::Canvas::Texture::Cr
 
     Texture texture;
     texture.m_desc = desc;
-    texture.m_name = name.Clone();
+    OPAL_TRY_LET(texture.m_name, name.Clone());
     texture.m_max_mip_levels = desc.use_mips ? CalcMipLevels(desc.width, desc.height) : 1;
 
     const bool multisample = desc.sample_count > 1;
@@ -336,7 +337,7 @@ Opal::Expected<Rndr::Canvas::Texture, Rndr::ErrorCode> Rndr::Canvas::Texture::Cl
     Texture clone;
     clone.m_desc = m_desc;
     clone.m_max_mip_levels = m_max_mip_levels;
-    clone.m_name = m_name.Clone();
+    OPAL_TRY_LET(clone.m_name, m_name.Clone());
 
     const bool multisample = m_desc.sample_count > 1;
     const GLenum target = ToGLTarget(m_desc.type, multisample);
@@ -626,7 +627,7 @@ Opal::Expected<Opal::DynamicArray<Rndr::u8>, Rndr::ErrorCode> Rndr::Canvas::Text
     const u64 size = static_cast<u64>(width) * height * fmt.pixel_size;
 
     Opal::DynamicArray<u8> result;
-    result.Resize(size);
+    OPAL_TRY(result.Resize(size));
 
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glGetTextureSubImage(m_handle, mip_level, x, y, 0, width, height, 1, fmt.format, fmt.type, static_cast<GLsizei>(size),
@@ -677,7 +678,7 @@ Opal::Expected<Opal::DynamicArray<Rndr::u8>, Rndr::ErrorCode> Rndr::Canvas::Text
     const u64 size = static_cast<u64>(mip_width) * mip_height * fmt.pixel_size;
 
     Opal::DynamicArray<u8> result;
-    result.Resize(size);
+    OPAL_TRY(result.Resize(size));
 
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glGetTextureSubImage(m_handle, mip_level, 0, 0, layer, mip_width, mip_height, 1, fmt.format, fmt.type,

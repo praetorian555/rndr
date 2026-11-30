@@ -142,11 +142,17 @@ void SetDrawBuffers(Rndr::u32 framebuffer, Rndr::i32 color_attachment_count)
 }  // namespace
 
 Opal::Expected<Rndr::Canvas::RenderTarget, Rndr::ErrorCode> Rndr::Canvas::RenderTarget::Create(const RenderTargetDesc& desc,
-                                                                                               const Opal::StringUtf8& name)
+                                                                                               Opal::StringViewUtf8 name_view)
 {
+    OPAL_TRY_LET(Opal::StringUtf8 name, name_view.ToString());
     RNDR_CPU_EVENT_SCOPED("Canvas::RenderTarget::Create");
     using ResultType = Opal::Expected<RenderTarget, ErrorCode>;
 
+    if (desc.out_of_memory)
+    {
+        RNDR_LOG_ERROR("Canvas: A color attachment was lost to a failed allocation");
+        return ResultType(ErrorCode::OutOfMemory);
+    }
     if (desc.color_attachments.IsEmpty() && !desc.use_depth_stencil)
     {
         RNDR_LOG_ERROR("Canvas: A color or a depth/stencil attachment is required");
@@ -174,7 +180,7 @@ Opal::Expected<Rndr::Canvas::RenderTarget, Rndr::ErrorCode> Rndr::Canvas::Render
     // attachments it created.
     RenderTarget render_target;
     render_target.m_use_depth_stencil = desc.use_depth_stencil;
-    render_target.m_name = name.Clone();
+    OPAL_TRY_LET(render_target.m_name, name.Clone());
 
 #if !RNDR_WEB
     glCreateFramebuffers(1, &render_target.m_handle);
@@ -187,7 +193,7 @@ Opal::Expected<Rndr::Canvas::RenderTarget, Rndr::ErrorCode> Rndr::Canvas::Render
 
     for (i32 i = 0; i < static_cast<i32>(desc.color_attachments.GetSize()); ++i)
     {
-        const RenderTargetAttachmentDesc& attachment_desc = desc.color_attachments[i];
+        const RenderTargetAttachmentDesc& attachment_desc = *desc.color_attachments[i];
         Attachment attachment;
         attachment.mip_level = attachment_desc.mip_level;
         attachment.layer = attachment_desc.layer;
@@ -209,7 +215,7 @@ Opal::Expected<Rndr::Canvas::RenderTarget, Rndr::ErrorCode> Rndr::Canvas::Render
         AttachTexture(render_target.m_handle, static_cast<GLenum>(GL_COLOR_ATTACHMENT0 + i), attachment.Get(), attachment.mip_level,
                       attachment.layer);
 #endif
-        render_target.m_color_attachments.PushBack(std::move(attachment));
+        OPAL_TRY(render_target.m_color_attachments.PushBack(std::move(attachment)));
     }
 
     if (desc.use_depth_stencil)
@@ -312,7 +318,7 @@ Opal::Expected<Rndr::Canvas::RenderTarget, Rndr::ErrorCode> Rndr::Canvas::Render
 
     RenderTarget clone;
     clone.m_use_depth_stencil = m_use_depth_stencil;
-    clone.m_name = m_name.Clone();
+    OPAL_TRY_LET(clone.m_name, m_name.Clone());
 
 #if !RNDR_WEB
     glCreateFramebuffers(1, &clone.m_handle);
@@ -325,7 +331,7 @@ Opal::Expected<Rndr::Canvas::RenderTarget, Rndr::ErrorCode> Rndr::Canvas::Render
 
     for (i32 i = 0; i < static_cast<i32>(m_color_attachments.GetSize()); ++i)
     {
-        const Attachment& source = m_color_attachments[i];
+        const Attachment& source = *m_color_attachments[i];
         Attachment attachment;
         attachment.mip_level = source.mip_level;
         attachment.layer = source.layer;
@@ -346,7 +352,7 @@ Opal::Expected<Rndr::Canvas::RenderTarget, Rndr::ErrorCode> Rndr::Canvas::Render
         AttachTexture(clone.m_handle, static_cast<GLenum>(GL_COLOR_ATTACHMENT0 + i), attachment.Get(), attachment.mip_level,
                       attachment.layer);
 #endif
-        clone.m_color_attachments.PushBack(std::move(attachment));
+        OPAL_TRY(clone.m_color_attachments.PushBack(std::move(attachment)));
     }
 
     if (m_use_depth_stencil && m_depth_stencil_attachment.Get().IsValid())
@@ -464,7 +470,7 @@ Rndr::i32 Rndr::Canvas::RenderTarget::GetColorAttachmentCount() const
 
 const Rndr::Canvas::Texture& Rndr::Canvas::RenderTarget::GetColorAttachment(i32 index) const
 {
-    return m_color_attachments[index].Get();
+    return m_color_attachments[index]->Get();
 }
 
 const Rndr::Canvas::Texture& Rndr::Canvas::RenderTarget::GetDepthStencilAttachment() const
@@ -474,7 +480,7 @@ const Rndr::Canvas::Texture& Rndr::Canvas::RenderTarget::GetDepthStencilAttachme
 
 bool Rndr::Canvas::RenderTarget::IsColorAttachmentExternal(i32 index) const
 {
-    return m_color_attachments[index].IsExternal();
+    return m_color_attachments[index]->IsExternal();
 }
 
 bool Rndr::Canvas::RenderTarget::IsDepthStencilExternal() const
@@ -486,7 +492,7 @@ Rndr::i32 Rndr::Canvas::RenderTarget::GetWidth() const
 {
     if (!m_color_attachments.IsEmpty())
     {
-        const Attachment& attachment = m_color_attachments[0];
+        const Attachment& attachment = *m_color_attachments[0];
         return MipSize(attachment.Get().GetDesc().width, attachment.mip_level);
     }
     if (m_depth_stencil_attachment.Get().IsValid())
@@ -500,7 +506,7 @@ Rndr::i32 Rndr::Canvas::RenderTarget::GetHeight() const
 {
     if (!m_color_attachments.IsEmpty())
     {
-        const Attachment& attachment = m_color_attachments[0];
+        const Attachment& attachment = *m_color_attachments[0];
         return MipSize(attachment.Get().GetDesc().height, attachment.mip_level);
     }
     if (m_depth_stencil_attachment.Get().IsValid())
@@ -513,7 +519,7 @@ Rndr::i32 Rndr::Canvas::RenderTarget::GetHeight() const
 #if RNDR_WEB
 WGPUTextureView Rndr::Canvas::RenderTarget::GetColorAttachmentView(i32 index) const
 {
-    return m_color_attachments[index].view.Get();
+    return m_color_attachments[index]->view.Get();
 }
 
 WGPUTextureView Rndr::Canvas::RenderTarget::GetDepthStencilAttachmentView() const
@@ -523,12 +529,12 @@ WGPUTextureView Rndr::Canvas::RenderTarget::GetDepthStencilAttachmentView() cons
 
 Rndr::i32 Rndr::Canvas::RenderTarget::GetColorAttachmentMipLevel(i32 index) const
 {
-    return m_color_attachments[index].mip_level;
+    return m_color_attachments[index]->mip_level;
 }
 
 Rndr::i32 Rndr::Canvas::RenderTarget::GetColorAttachmentLayer(i32 index) const
 {
-    return m_color_attachments[index].layer < 0 ? 0 : m_color_attachments[index].layer;
+    return m_color_attachments[index]->layer < 0 ? 0 : m_color_attachments[index]->layer;
 }
 #else
 Rndr::u32 Rndr::Canvas::RenderTarget::GetNativeHandle() const

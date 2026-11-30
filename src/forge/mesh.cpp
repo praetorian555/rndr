@@ -52,9 +52,9 @@ Rndr::ErrorCode Rndr::Forge::LoadMesh(const Opal::StringUtf8& file_path, Mesh& o
         return ErrorCode::UnsupportedFormat;
     }
 
-    const Opal::StringUtf8 mesh_name = Opal::Paths::GetFileName(file_path).GetValue();
+    const Opal::StringViewUtf8 mesh_name = Opal::Paths::GetFileName(file_path);
 
-    out_mesh.name = mesh_name.Clone();
+    OPAL_TRY_LET(out_mesh.name, mesh_name.ToString());
     out_mesh.vertex_size = sizeof(Point3f) + sizeof(Normal3f) + sizeof(Point2f);
     out_mesh.vertex_count = 0;
     out_mesh.index_size = sizeof(u32);
@@ -67,9 +67,9 @@ Rndr::ErrorCode Rndr::Forge::LoadMesh(const Opal::StringUtf8& file_path, Mesh& o
         Point3f position(ai_mesh->mVertices[vertex_idx].x, ai_mesh->mVertices[vertex_idx].y, ai_mesh->mVertices[vertex_idx].z);
         Normal3f normal(ai_mesh->mNormals[vertex_idx].x, ai_mesh->mNormals[vertex_idx].y, ai_mesh->mNormals[vertex_idx].z);
         Point2f uv(ai_mesh->mTextureCoords[0][vertex_idx].x, ai_mesh->mTextureCoords[0][vertex_idx].y);
-        out_mesh.vertices.Append(Opal::AsWritableBytes(position));
-        out_mesh.vertices.Append(Opal::AsWritableBytes(normal));
-        out_mesh.vertices.Append(Opal::AsWritableBytes(uv));
+        OPAL_TRY(out_mesh.vertices.Append(Opal::AsWritableBytes(position)));
+        OPAL_TRY(out_mesh.vertices.Append(Opal::AsWritableBytes(normal)));
+        OPAL_TRY(out_mesh.vertices.Append(Opal::AsWritableBytes(uv)));
         ++out_mesh.vertex_count;
     }
 
@@ -82,7 +82,7 @@ Rndr::ErrorCode Rndr::Forge::LoadMesh(const Opal::StringUtf8& file_path, Mesh& o
         }
         for (u32 index_idx = 0; index_idx < face.mNumIndices; ++index_idx)
         {
-            out_mesh.indices.Append(Opal::AsWritableBytes<u32>(face.mIndices[index_idx]));
+            OPAL_TRY(out_mesh.indices.Append(Opal::AsWritableBytes<u32>(face.mIndices[index_idx])));
             ++out_mesh.index_count;
         }
     }

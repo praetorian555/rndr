@@ -5,7 +5,6 @@
 #include "canvas-test-common.hpp"
 
 #include "opal/container/scope-ptr.h"
-#include "opal/exceptions.h"
 
 #include "rndr/application.hpp"
 #include "rndr/canvas/context.hpp"
@@ -369,7 +368,7 @@ TEST_CASE("Canvas Texture", "[canvas][texture]")
         REQUIRE(read_back.GetSize() == sizeof(pixels));
         for (Rndr::i32 i = 0; i < 16; ++i)
         {
-            REQUIRE(read_back[i] == pixels[i]);
+            REQUIRE((*read_back[i]) == pixels[i]);
         }
     }
 
@@ -395,7 +394,7 @@ TEST_CASE("Canvas Texture", "[canvas][texture]")
         REQUIRE(read_back.GetSize() == sizeof(region));
         for (Rndr::i32 i = 0; i < 16; ++i)
         {
-            REQUIRE(read_back[i] == region[i]);
+            REQUIRE((*read_back[i]) == region[i]);
         }
     }
 
@@ -422,7 +421,7 @@ TEST_CASE("Canvas Texture", "[canvas][texture]")
         REQUIRE(read_back.GetSize() == sizeof(face));
         for (Rndr::i32 i = 0; i < 16; ++i)
         {
-            REQUIRE(read_back[i] == face[i]);
+            REQUIRE((*read_back[i]) == face[i]);
         }
     }
 

@@ -30,7 +30,7 @@ void APIENTRY DebugOutputCallback(GLenum source, GLenum type, unsigned int id, G
     {
         return;
     }
-    g_log_messages.Insert(message_key);
+    RNDR_LOG_IF_FAILED(g_log_messages.Insert(message_key));
     switch (severity)
     {
         case GL_DEBUG_SEVERITY_HIGH:
