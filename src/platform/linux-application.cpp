@@ -29,6 +29,8 @@
 #include <xkbcommon/xkbcommon-x11.h>
 #include <xkbcommon/xkbcommon.h>
 
+#include "opal/try.h"
+
 #include "rndr/application.hpp"
 #include "rndr/log.hpp"
 #include "rndr/monitor-info.hpp"
@@ -99,7 +101,7 @@ Rndr::LinuxApplication::~LinuxApplication()
     {
         auto it = m_generic_windows.begin();
         Opal::ScopePtr<GenericWindow> window = std::move(*it);
-        m_generic_windows.Erase(it);
+        (void)m_generic_windows.Erase(it);
     }
 
     for (xcb_generic_event_t* event : m_deferred_events)
@@ -283,8 +285,9 @@ void Rndr::LinuxApplication::ProcessSystemEvents(u32 timeout_ms)
     // iterated: a handler that pastes adds to the list while it is being walked.
     for (u64 i = 0; i < m_deferred_events.GetSize(); ++i)
     {
-        ProcessEvent(m_deferred_events[i]);
-        free(m_deferred_events[i]);
+        xcb_generic_event_t* deferred = *m_deferred_events[i];
+        ProcessEvent(deferred);
+        free(deferred);
     }
     m_deferred_events.Clear();
 
@@ -807,7 +810,8 @@ Opal::Expected<Opal::StringUtf8, Rndr::ErrorCode> Rndr::LinuxApplication::GetCli
     }
     if (owner == m_clipboard_window)
     {
-        return Result(Opal::StringUtf8(m_clipboard_text.GetData(), m_clipboard_text.GetSize()));
+        OPAL_TRY_LET(Opal::StringUtf8 copy, m_clipboard_text.Clone());
+        return Result(std::move(copy));
     }
 
     // Ask the owner to write the text as UTF-8 into a property of the clipboard window, and wait for it to
@@ -930,7 +934,11 @@ xcb_generic_event_t* Rndr::LinuxApplication::WaitForClipboardEvent(Predicate is_
         }
         else
         {
-            m_deferred_events.PushBack(event);
+            if (m_deferred_events.PushBack(event) != Opal::ErrorCode::Success)
+            {
+                RNDR_LOG_ERROR("Out of memory, dropping an X event that arrived during a clipboard wait");
+                free(event);
+            }
         }
     }
 }
@@ -957,8 +965,9 @@ Opal::Expected<Opal::StringUtf8, Rndr::ErrorCode> Rndr::LinuxApplication::ReadCl
     if (reply->type != m_atoms.incr)
     {
         const auto* data = static_cast<const char8*>(xcb_get_property_value(reply));
-        bytes.Append(Opal::ArrayView<const char8>(data, static_cast<u64>(xcb_get_property_value_length(reply))));
+        const Opal::ErrorCode appended = bytes.Append(Opal::ArrayView<const char8>(data, static_cast<u64>(xcb_get_property_value_length(reply))));
         free(reply);
+        OPAL_TRY(appended);
     }
     else
     {
@@ -995,8 +1004,9 @@ Opal::Expected<Opal::StringUtf8, Rndr::ErrorCode> Rndr::LinuxApplication::ReadCl
             }
             const i32 piece_length = xcb_get_property_value_length(piece);
             const auto* data = static_cast<const char8*>(xcb_get_property_value(piece));
-            bytes.Append(Opal::ArrayView<const char8>(data, static_cast<u64>(piece_length)));
+            const Opal::ErrorCode appended = bytes.Append(Opal::ArrayView<const char8>(data, static_cast<u64>(piece_length)));
             free(piece);
+            OPAL_TRY(appended);
             if (piece_length == 0)
             {
                 break;
@@ -1004,7 +1014,7 @@ Opal::Expected<Opal::StringUtf8, Rndr::ErrorCode> Rndr::LinuxApplication::ReadCl
         }
     }
 
-    const Opal::StringUtf8 raw(bytes.GetData(), bytes.GetSize());
+    const Opal::StringViewUtf8 raw(bytes.GetData(), bytes.GetSize());
     Opal::StringUtf8 text;
     if (Opal::Transcode(raw, text) != Opal::ErrorCode::Success)
     {
@@ -1066,11 +1076,8 @@ Opal::DynamicArray<Rndr::MonitorInfo> Rndr::LinuxApplication::GetMonitors() cons
             xcb_get_atom_name_reply(m_connection, xcb_get_atom_name(m_connection, monitor->name), nullptr);
         if (name_reply != nullptr)
         {
-            char name_buffer[128] = {};
-            const int name_length = xcb_get_atom_name_name_length(name_reply);
-            const int copy_length = name_length < 127 ? name_length : 127;
-            memcpy(name_buffer, xcb_get_atom_name_name(name_reply), static_cast<size_t>(copy_length));
-            info.name = Opal::StringUtf8(name_buffer);
+            const Opal::StringViewUtf8 name(xcb_get_atom_name_name(name_reply), static_cast<u64>(xcb_get_atom_name_name_length(name_reply)));
+            RNDR_LOG_IF_FAILED(info.name.Assign(name));
             free(name_reply);
         }
 
@@ -1103,7 +1110,7 @@ Opal::DynamicArray<Rndr::MonitorInfo> Rndr::LinuxApplication::GetMonitors() cons
             free(output_info);
         }
 
-        monitors.PushBack(std::move(info));
+        RNDR_LOG_IF_FAILED(monitors.PushBack(std::move(info)));
     }
     free(resources);
     free(monitors_reply);
@@ -1122,7 +1129,7 @@ Rndr::MonitorInfo Rndr::LinuxApplication::GetPrimaryMonitor() const
     }
     if (monitors.GetSize() > 0)
     {
-        return std::move(monitors[0]);
+        return std::move(*monitors[0]);
     }
     return MonitorInfo{};
 }
@@ -1139,7 +1146,7 @@ Rndr::MonitorInfo Rndr::LinuxApplication::GetMonitorAtPosition(const Vector2i& p
     u64 best_index = 0;
     for (u64 i = 0; i < monitors.GetSize(); ++i)
     {
-        const MonitorInfo& monitor = monitors[i];
+        const MonitorInfo& monitor = *monitors[i];
         const i64 dx = pos.x < monitor.position.x                    ? monitor.position.x - pos.x
                        : pos.x >= monitor.position.x + monitor.size.x ? pos.x - (monitor.position.x + monitor.size.x - 1)
                                                                       : 0;
@@ -1157,7 +1164,7 @@ Rndr::MonitorInfo Rndr::LinuxApplication::GetMonitorAtPosition(const Vector2i& p
             break;
         }
     }
-    return std::move(monitors[best_index]);
+    return std::move(*monitors[best_index]);
 }
 
 Rndr::MonitorInfo Rndr::LinuxApplication::GetMonitorForWindow(const GenericWindow& window) const

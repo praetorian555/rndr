@@ -19,6 +19,8 @@
 
 #include <poll.h>
 #include <xcb/xcb.h>
+
+#include "opal/assert.h"
 #endif
 
 using namespace Rndr;
@@ -313,8 +315,9 @@ public:
         {
             out_type = reply->type;
             const auto* data = static_cast<const u8*>(xcb_get_property_value(reply));
-            bytes.Append(Opal::ArrayView<const u8>(data, static_cast<u64>(xcb_get_property_value_length(reply))));
+            const Opal::ErrorCode appended = bytes.Append(Opal::ArrayView<const u8>(data, static_cast<u64>(xcb_get_property_value_length(reply))));
             free(reply);
+            OPAL_VERIFY(appended == Opal::ErrorCode::Success, "Out of memory");
         }
         return bytes;
     }
@@ -482,7 +485,7 @@ TEST_CASE("Another X client pastes what the application copied", "[window]")
     X11ClipboardPeer peer;
     INFO("xcb connection error " << peer.GetConnectionError());
     REQUIRE(peer.IsConnected());
-    const Opal::StringUtf8 text(k_clipboard_text);
+    const Opal::StringViewUtf8 text(k_clipboard_text);
     REQUIRE(app->SetClipboardText(text) == ErrorCode::Success);
 
     SECTION("As UTF-8 text")
@@ -491,7 +494,7 @@ TEST_CASE("Another X client pastes what the application copied", "[window]")
         xcb_atom_t type = XCB_ATOM_NONE;
         const Opal::DynamicArray<u8> bytes = peer.TakeProperty(type);
         REQUIRE(type == peer.utf8_string);
-        REQUIRE(Opal::StringUtf8(reinterpret_cast<const char8*>(bytes.GetData()), bytes.GetSize()) == text);
+        REQUIRE(Opal::StringViewUtf8(reinterpret_cast<const char8*>(bytes.GetData()), bytes.GetSize()) == text);
     }
     SECTION("The targets it offers include UTF-8 text")
     {
@@ -543,7 +546,7 @@ TEST_CASE("The application pastes what another X client copied", "[window]")
         Opal::StringUtf8 text;
         for (i32 i = 0; i < 1000; ++i)
         {
-            text.Append(Opal::StringUtf8(k_clipboard_text));
+            REQUIRE(text.Append(Opal::StringViewUtf8(k_clipboard_text)) == Opal::ErrorCode::Success);
         }
         auto [served, read] = paste_served_by_peer(text, 4096);
         REQUIRE(served);

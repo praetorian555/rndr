@@ -142,7 +142,7 @@ Rndr::ErrorCode Rndr::LinuxWindow::Initialize(const GenericWindowDesc& desc)
     xcb_change_property(connection, XCB_PROP_MODE_REPLACE, m_window, atoms.wm_protocols, XCB_ATOM_ATOM, 32, 1, &atoms.wm_delete_window);
 
     // The title goes to both the legacy and the EWMH property; each carries UTF-8 as-is.
-    const Opal::StringUtf8 name = desc.name;
+    const Opal::StringViewUtf8 name(desc.name);
     xcb_change_property(connection, XCB_PROP_MODE_REPLACE, m_window, XCB_ATOM_WM_NAME, XCB_ATOM_STRING, 8,
                         static_cast<u32>(name.GetSize()), name.GetData());
     xcb_change_property(connection, XCB_PROP_MODE_REPLACE, m_window, atoms.net_wm_name, atoms.utf8_string, 8,
