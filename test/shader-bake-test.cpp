@@ -88,7 +88,9 @@ Opal::StringUtf8 ScratchPath(const char* file_name)
         REQUIRE(root.Assign(RNDR_CORE_ASSETS_DIR "/../build") == Opal::ErrorCode::Success);
     }
     const Opal::StringUtf8 directory = Opal::Paths::Combine(*root, "shader-bake-test").GetValue();
-    // Already there is the ordinary case and not a failure, so the code is dropped rather than checked.
+    // The root first, since a checkout built elsewhere has no build directory. Already there is the ordinary case and
+    // not a failure, so the codes are dropped rather than checked.
+    (void)Opal::CreateDirectory(root);
     (void)Opal::CreateDirectory(directory);
     return Opal::Paths::Combine(*directory, file_name).GetValue();
 }

@@ -8,6 +8,7 @@
 
 #include "opal/container/expected.h"
 #include "opal/container/string.h"
+#include "opal/file-system.h"
 #include "opal/logging.h"
 
 #include "rndr/error-codes.hpp"
@@ -175,6 +176,9 @@ inline Opal::StringUtf8 GetTestDataPath(const char* name)
     {
         REQUIRE(root.Assign(RNDR_CORE_ASSETS_DIR "/../build") == Opal::ErrorCode::Success);
     }
+    // A checkout built elsewhere, such as CI's, has no build directory, and a directory is only made inside one that
+    // exists. Already there is the ordinary case and not a failure, so the code is dropped rather than checked.
+    (void)Opal::CreateDirectory(root);
     REQUIRE(root.Append("/") == Opal::ErrorCode::Success);
     REQUIRE(root.Append(name) == Opal::ErrorCode::Success);
     return root;

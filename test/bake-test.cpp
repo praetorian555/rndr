@@ -98,9 +98,15 @@ TEST_CASE("A baked shader's slots match its binding table", "[shader-bake]")
     CHECK(HasBinding(Baked::k_detail.group, Baked::k_detail.texture_binding, Kind::Texture, "detail"));
     CHECK(HasBinding(Baked::k_detail_sampler.group, Baked::k_detail_sampler.binding, Kind::Sampler, "detail_sampler"));
 
-    CHECK(FindBinding(0, 1)->min_size == sizeof(Baked::FrameConstants));
-    CHECK(FindBinding(0, 2)->min_size == sizeof(Baked::Light));
-    CHECK(FindBinding(0, 6)->texture_shape == Rndr::BakedTextureShape::TextureCube);
+    const Rndr::BakedBinding* frame_constants = FindBinding(0, 1);
+    const Rndr::BakedBinding* light_list = FindBinding(0, 2);
+    const Rndr::BakedBinding* sky = FindBinding(0, 6);
+    REQUIRE(frame_constants != nullptr);
+    REQUIRE(light_list != nullptr);
+    REQUIRE(sky != nullptr);
+    CHECK(frame_constants->min_size == sizeof(Baked::FrameConstants));
+    CHECK(light_list->min_size == sizeof(Baked::Light));
+    CHECK(sky->texture_shape == Rndr::BakedTextureShape::TextureCube);
 }
 
 TEST_CASE("A baked shader holds its code, entry points, constants and vertex inputs", "[shader-bake]")
