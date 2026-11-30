@@ -270,6 +270,16 @@ jobs:
           keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey \
             -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
 
+      # builder 0.7.0 unpacks every archive with the tar on PATH, and GNU tar cannot read the validation layers' zip.
+      # bsdtar reads zips and tarballs alike, as Windows' tar does.
+      - name: Put bsdtar first as tar
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libarchive-tools
+          mkdir -p "$RUNNER_TEMP/bsdtar"
+          ln -s "$(command -v bsdtar)" "$RUNNER_TEMP/bsdtar/tar"
+          echo "$RUNNER_TEMP/bsdtar" >> "$GITHUB_PATH"
+
       - name: Build
         working-directory: rndr
         run: builder build --timings --platform=android --arch=arm64 --toolchain=clang -Dforge=true -Dforge-validation=true -Dktx=false
