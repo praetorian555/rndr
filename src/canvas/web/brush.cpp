@@ -2,6 +2,8 @@
 
 #include <cstring>
 
+#include "opal/container/in-place-string.h"
+
 #include "canvas/web/device.hpp"
 #include "rndr/canvas/shader.hpp"
 #include "rndr/canvas/texture.hpp"
@@ -44,7 +46,10 @@ bool TextureFitsShape(const Rndr::Canvas::TextureDesc& desc, Rndr::BakedTextureS
 
 Rndr::Canvas::Brush::Brush(const BrushDesc& desc) : m_desc(desc) {}
 
-Rndr::Canvas::Brush::Brush(const BrushDesc& desc, Opal::StringUtf8 debug_name) : m_debug_name(std::move(debug_name)), m_desc(desc) {}
+Rndr::Canvas::Brush::Brush(const BrushDesc& desc, Opal::StringViewUtf8 debug_name)
+    : m_debug_name(debug_name.ToString().GetValue()), m_desc(desc)
+{
+}
 
 Rndr::Canvas::Brush::~Brush() = default;
 
@@ -77,7 +82,8 @@ Rndr::Canvas::Brush& Rndr::Canvas::Brush::operator=(Brush&& other) noexcept
 Opal::Expected<Rndr::Canvas::Brush, Rndr::ErrorCode> Rndr::Canvas::Brush::Clone() const
 {
     using ResultType = Opal::Expected<Brush, ErrorCode>;
-    Brush clone(m_desc, m_debug_name.Clone());
+    Brush clone(m_desc);
+    OPAL_TRY_LET(clone.m_debug_name, m_debug_name.Clone());
     if (m_shader == nullptr)
     {
         return ResultType(std::move(clone));
@@ -85,8 +91,8 @@ Opal::Expected<Rndr::Canvas::Brush, Rndr::ErrorCode> Rndr::Canvas::Brush::Clone(
     RNDR_CANVAS_CHECK_EXPECTED(clone.SetShader(*m_shader), ResultType);
     for (u64 i = 0; i < m_web_bindings.GetSize(); ++i)
     {
-        const WebBinding& source = m_web_bindings[i];
-        WebBinding& target = clone.m_web_bindings[i];
+        const WebBinding& source = *m_web_bindings[i];
+        WebBinding& target = *clone.m_web_bindings[i];
         target.buffer = source.buffer;
         target.texture = source.texture;
         if (!source.staging.IsEmpty())
@@ -116,17 +122,19 @@ Rndr::ErrorCode Rndr::Canvas::Brush::SetShader(const Shader& shader)
         WebBinding web_binding;
         if (binding.kind == BakedBindingKind::UniformBuffer)
         {
-            auto buffer = Buffer::Create(BufferUsage::Uniform, binding.min_size, 0, {}, m_debug_name + " - " + binding.name);
+            Opal::InPlaceStringUtf8<128> buffer_name;
+            (void)Opal::AppendFormat(buffer_name, "{} - {}", m_debug_name, binding.name);
+            auto buffer = Buffer::Create(BufferUsage::Uniform, binding.min_size, 0, {}, buffer_name.GetView());
             RNDR_CANVAS_CHECK(buffer.GetErrorOr(ErrorCode::Success));
             web_binding.uniform = std::move(buffer.GetValue());
-            web_binding.staging.Resize(binding.min_size);
+            OPAL_TRY(web_binding.staging.Resize(binding.min_size));
             std::memset(web_binding.staging.GetData(), 0, binding.min_size);
         }
-        m_web_bindings.PushBack(std::move(web_binding));
+        OPAL_TRY(m_web_bindings.PushBack(std::move(web_binding)));
     }
     for (u32 group = 0; group < shader.GetBindGroupCount(); ++group)
     {
-        m_web_groups.PushBack(WebGroup{});
+        OPAL_TRY(m_web_groups.PushBack(WebGroup{}));
     }
     return ErrorCode::Success;
 }
@@ -248,7 +256,7 @@ Rndr::ErrorCode Rndr::Canvas::Brush::SetUniformBytes(u32 group, u32 binding, con
         RNDR_LOG_ERROR("Canvas: '{}' is {} of {} bytes, not a uniform buffer of {}", baked.name, KindName(baked.kind), baked.min_size, size);
         return ErrorCode::InvalidArgument;
     }
-    WebBinding& web_binding = m_web_bindings[static_cast<u64>(index)];
+    WebBinding& web_binding = *m_web_bindings[static_cast<u64>(index)];
     std::memcpy(web_binding.staging.GetData(), data, size);
     web_binding.dirty = true;
     return ErrorCode::Success;
@@ -272,7 +280,7 @@ Rndr::ErrorCode Rndr::Canvas::Brush::SetStorageBuffer(u32 group, u32 binding, co
         RNDR_LOG_ERROR("Canvas: '{}' takes a valid storage buffer of at least {} bytes", baked.name, element_size);
         return ErrorCode::InvalidArgument;
     }
-    m_web_bindings[static_cast<u64>(index)].buffer = &buffer;
+    m_web_bindings[static_cast<u64>(index)]->buffer = &buffer;
     return ErrorCode::Success;
 }
 
@@ -300,7 +308,7 @@ Rndr::ErrorCode Rndr::Canvas::Brush::SetTextureBinding(u32 group, u32 binding, c
         RNDR_LOG_ERROR("Canvas: The texture's type does not fit '{}', which the shader declares as another shape", baked.name);
         return ErrorCode::InvalidArgument;
     }
-    m_web_bindings[static_cast<u64>(index)].texture = &texture;
+    m_web_bindings[static_cast<u64>(index)]->texture = &texture;
     return ErrorCode::Success;
 }
 
@@ -338,7 +346,7 @@ Rndr::ErrorCode Rndr::Canvas::Brush::PrepareBindGroups()
             {
                 continue;
             }
-            WebBinding& web_binding = m_web_bindings[i];
+            WebBinding& web_binding = *m_web_bindings[i];
             WGPUBindGroupEntry entry = WGPU_BIND_GROUP_ENTRY_INIT;
             entry.binding = binding.binding;
             switch (binding.kind)
@@ -350,36 +358,36 @@ Rndr::ErrorCode Rndr::Canvas::Brush::PrepareBindGroups()
                         web_binding.dirty = false;
                     }
                     entry.buffer = web_binding.uniform.GetNativeHandle();
-                    made_from.PushBack(entry.buffer);
+                    OPAL_TRY(made_from.PushBack(entry.buffer));
                     break;
                 case BakedBindingKind::ReadOnlyStorageBuffer:
                 case BakedBindingKind::StorageBuffer:
                     entry.buffer = web_binding.buffer != nullptr ? web_binding.buffer->GetNativeHandle() : nullptr;
-                    made_from.PushBack(entry.buffer);
+                    OPAL_TRY(made_from.PushBack(entry.buffer));
                     break;
                 case BakedBindingKind::Texture:
                     entry.textureView = web_binding.texture != nullptr ? web_binding.texture->GetNativeView() : nullptr;
-                    made_from.PushBack(entry.textureView);
+                    OPAL_TRY(made_from.PushBack(entry.textureView));
                     break;
                 case BakedBindingKind::Sampler:
                     entry.sampler = web_binding.texture != nullptr ? web_binding.texture->GetNativeSampler() : nullptr;
-                    made_from.PushBack(entry.sampler);
+                    OPAL_TRY(made_from.PushBack(entry.sampler));
                     break;
             }
-            if (made_from.Back() == nullptr)
+            if (*made_from.Back() == nullptr)
             {
                 RNDR_LOG_ERROR("Canvas: Brush '{}' leaves '{}' unset, so its draw is skipped", *m_debug_name, binding.name);
                 return ErrorCode::InvalidArgument;
             }
-            entries.PushBack(entry);
+            OPAL_TRY(entries.PushBack(entry));
         }
 
         // A bind group holds the objects it was made from, so it is made again whenever one of them is another.
-        WebGroup& web_group = m_web_groups[group];
+        WebGroup& web_group = *m_web_groups[group];
         bool same = web_group.bind_group.IsValid() && web_group.made_from.GetSize() == made_from.GetSize();
         for (u64 i = 0; same && i < made_from.GetSize(); ++i)
         {
-            same = web_group.made_from[i] == made_from[i];
+            same = *web_group.made_from[i] == *made_from[i];
         }
         if (same)
         {
@@ -398,5 +406,5 @@ Rndr::ErrorCode Rndr::Canvas::Brush::PrepareBindGroups()
 
 WGPUBindGroup Rndr::Canvas::Brush::GetNativeBindGroup(u32 group) const
 {
-    return group < m_web_groups.GetSize() ? m_web_groups[group].bind_group.Get() : nullptr;
+    return group < m_web_groups.GetSize() ? m_web_groups[group]->bind_group.Get() : nullptr;
 }

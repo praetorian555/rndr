@@ -31,8 +31,9 @@ WGPUBufferUsage ToWebUsage(Rndr::Canvas::BufferUsage usage)
 
 Opal::Expected<Rndr::Canvas::Buffer, Rndr::ErrorCode> Rndr::Canvas::Buffer::Create(BufferUsage usage, u64 size, u64 offset,
                                                                                    const Opal::ArrayView<const u8>& init_data,
-                                                                                   Opal::StringUtf8 name)
+                                                                                   Opal::StringViewUtf8 name_view)
 {
+    OPAL_TRY_LET(Opal::StringUtf8 name, name_view.ToString());
     RNDR_CPU_EVENT_SCOPED("Canvas::Buffer::Create");
     using ResultType = Opal::Expected<Buffer, ErrorCode>;
 
@@ -120,7 +121,8 @@ Opal::Expected<Rndr::Canvas::Buffer, Rndr::ErrorCode> Rndr::Canvas::Buffer::Clon
         RNDR_LOG_ERROR("Canvas: Cannot clone an invalid buffer");
         return ResultType(ErrorCode::InvalidArgument);
     }
-    ResultType clone_result = Create(m_usage, m_size, m_offset, {}, m_name.Clone(allocator));
+    RNDR_UNUSED(allocator);
+    ResultType clone_result = Create(m_usage, m_size, m_offset, {}, m_name);
     if (!clone_result.HasValue())
     {
         return clone_result;

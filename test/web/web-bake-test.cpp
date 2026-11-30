@@ -11,6 +11,7 @@
 
 #include <webgpu/webgpu.h>
 
+#include "opal/assert.h"
 #include "opal/container/dynamic-array.h"
 
 #include "bake-test.baked.hpp"
@@ -34,8 +35,8 @@ struct Expected
 
     void Add(const char* name, u32 bits)
     {
-        values.PushBack(bits);
-        names.PushBack(name);
+        OPAL_VERIFY(values.PushBack(bits) == Opal::ErrorCode::Success, "Out of memory");
+        OPAL_VERIFY(names.PushBack(name) == Opal::ErrorCode::Success, "Out of memory");
     }
 
     void Add(const char* name, float value)
@@ -224,7 +225,7 @@ private:
         desc.size = WGPUExtent3D{1, 1, layer_count};
         desc.format = WGPUTextureFormat_RGBA8Unorm;
         WGPUTexture texture = wgpuDeviceCreateTexture(m_device, &desc);
-        m_textures.PushBack(texture);
+        OPAL_VERIFY(m_textures.PushBack(texture) == Opal::ErrorCode::Success, "Out of memory");
 
         unsigned char data[6 * 4];
         for (u32 layer = 0; layer < layer_count; ++layer)
@@ -243,7 +244,7 @@ private:
         view_desc.dimension = dimension;
         view_desc.arrayLayerCount = layer_count;
         WGPUTextureView view = wgpuTextureCreateView(texture, &view_desc);
-        m_views.PushBack(view);
+        OPAL_VERIFY(m_views.PushBack(view) == Opal::ErrorCode::Success, "Out of memory");
         return view;
     }
 
@@ -271,7 +272,7 @@ private:
         Opal::DynamicArray<WGPUBindGroupLayoutEntry> entries;
         for (Rndr::u64 i = 0; i < Baked::k_shader.binding_count; ++i)
         {
-            const Rndr::BakedBinding& binding = *Baked::k_shader.bindings[i];
+            const Rndr::BakedBinding& binding = Baked::k_shader.bindings[i];
             WGPUBindGroupLayoutEntry entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
             entry.binding = binding.binding;
             // The stages the table gives, not every stage: WebGPU refuses a writable storage buffer, out_values here,
@@ -300,7 +301,7 @@ private:
                     entry.sampler.type = WGPUSamplerBindingType_Filtering;
                     break;
             }
-            entries.PushBack(entry);
+            OPAL_VERIFY(entries.PushBack(entry) == Opal::ErrorCode::Success, "Out of memory");
         }
         WGPUBindGroupLayoutDescriptor desc = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
         desc.entryCount = entries.GetSize();
@@ -341,10 +342,10 @@ private:
         WGPUBuffer light_list = CreateBuffer("light_list", sizeof(m_light_list), WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
         WGPUBuffer out_values = CreateBuffer("out_values", out_size, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
         m_readback = CreateBuffer("readback", out_size, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
-        m_buffers.PushBack(globals);
-        m_buffers.PushBack(frame);
-        m_buffers.PushBack(light_list);
-        m_buffers.PushBack(out_values);
+        OPAL_VERIFY(m_buffers.PushBack(globals) == Opal::ErrorCode::Success, "Out of memory");
+        OPAL_VERIFY(m_buffers.PushBack(frame) == Opal::ErrorCode::Success, "Out of memory");
+        OPAL_VERIFY(m_buffers.PushBack(light_list) == Opal::ErrorCode::Success, "Out of memory");
+        OPAL_VERIFY(m_buffers.PushBack(out_values) == Opal::ErrorCode::Success, "Out of memory");
         wgpuQueueWriteBuffer(m_queue, globals, 0, &m_globals, sizeof(m_globals));
         wgpuQueueWriteBuffer(m_queue, frame, 0, &m_frame, sizeof(m_frame));
         wgpuQueueWriteBuffer(m_queue, light_list, 0, m_light_list, sizeof(m_light_list));
@@ -431,16 +432,16 @@ private:
         const auto* actual = static_cast<const u32*>(wgpuBufferGetConstMappedRange(m_readback, 0, count * sizeof(u32)));
         for (Rndr::u64 i = 0; i < count; ++i)
         {
-            const bool ok = actual != nullptr && actual[i] == m_expected.values[i];
+            const bool ok = actual != nullptr && actual[i] == *m_expected.values[i];
             float wrote = 0.0f;
             float read = 0.0f;
-            std::memcpy(&wrote, &m_expected.values[i], sizeof(wrote));
+            std::memcpy(&wrote, &*m_expected.values[i], sizeof(wrote));
             if (actual != nullptr)
             {
                 std::memcpy(&read, &actual[i], sizeof(read));
             }
             std::printf("%s value %llu, %s [wrote 0x%08x (%g), read 0x%08x (%g)]\n", ok ? "PASS" : "FAIL", static_cast<unsigned long long>(i),
-                        m_expected.names[i], m_expected.values[i], static_cast<double>(wrote), actual != nullptr ? actual[i] : 0u,
+                        *m_expected.names[i], *m_expected.values[i], static_cast<double>(wrote), actual != nullptr ? actual[i] : 0u,
                         static_cast<double>(read));
             if (ok)
             {

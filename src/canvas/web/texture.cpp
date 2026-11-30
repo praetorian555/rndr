@@ -300,7 +300,7 @@ i32 SelectableLayers(const TextureDesc& desc, const char* what)
 
 Opal::Expected<Rndr::Canvas::Texture, Rndr::ErrorCode> Rndr::Canvas::Texture::Create(const TextureDesc& desc,
                                                                                      const Opal::ArrayView<const u8>& init_data,
-                                                                                     const Opal::StringUtf8& name)
+                                                                                     Opal::StringViewUtf8 name)
 {
     RNDR_CPU_EVENT_SCOPED("Canvas::Texture::Create");
     using ResultType = Opal::Expected<Texture, ErrorCode>;
@@ -328,7 +328,7 @@ Opal::Expected<Rndr::Canvas::Texture, Rndr::ErrorCode> Rndr::Canvas::Texture::Cr
 
     Texture texture;
     texture.m_desc = desc;
-    texture.m_name = name.Clone();
+    OPAL_TRY_LET(texture.m_name, name.ToString());
     // WebGPU allocates a multi-sample texture with one level only.
     texture.m_max_mip_levels = desc.use_mips && !multisample ? CalcMipLevels(desc.width, desc.height) : 1;
 

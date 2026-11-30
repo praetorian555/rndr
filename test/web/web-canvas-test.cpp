@@ -11,6 +11,7 @@
 
 #include <webgpu/webgpu.h>
 
+#include "opal/assert.h"
 #include "opal/container/dynamic-array.h"
 #include "opal/container/scope-ptr.h"
 
@@ -142,15 +143,15 @@ void Compare(u64 index, Canvas::ReadResult& result)
     }
     for (u64 i = 0; i < actual.GetSize(); ++i)
     {
-        if (!expected.care.IsEmpty() && expected.care[i] == 0)
+        if (!expected.care.IsEmpty() && *expected.care[i] == 0)
         {
             continue;
         }
-        const int difference = static_cast<int>(actual[i]) - static_cast<int>(expected.bytes[i]);
+        const int difference = static_cast<int>(*actual[i]) - static_cast<int>(*expected.bytes[i]);
         if (difference > expected.tolerance || -difference > expected.tolerance)
         {
-            Check(false, "%s: byte %llu is %u, expected %u", expected.what, static_cast<unsigned long long>(i), actual[i],
-                  expected.bytes[i]);
+            Check(false, "%s: byte %llu is %u, expected %u", expected.what, static_cast<unsigned long long>(i), *actual[i],
+                  *expected.bytes[i]);
             return;
         }
     }
@@ -165,7 +166,7 @@ template <typename Start>
 void ExpectRead(const char* what, Bytes expected, const Start& start, u8 tolerance = 0)
 {
     const u64 index = g_expectations.GetSize();
-    g_expectations.PushBack(Expectation{what, std::move(expected), tolerance});
+    OPAL_VERIFY(g_expectations.PushBack(Expectation{what, std::move(expected), tolerance}) == Opal::ErrorCode::Success, "Out of memory");
     ++g_pending;
     const ErrorCode code = start(Canvas::ReadCallback(
         [index](Canvas::ReadResult result)
@@ -185,10 +186,10 @@ void ExpectRead(const char* what, Bytes expected, const Start& start, u8 toleran
 Bytes Pattern(u64 size, u32 seed)
 {
     Bytes bytes;
-    bytes.Resize(size);
+    OPAL_VERIFY(bytes.Resize(size) == Opal::ErrorCode::Success, "Out of memory");
     for (u64 i = 0; i < size; ++i)
     {
-        bytes[i] = static_cast<u8>((i * 13 + seed * 29 + 7) & 0xFF);
+        *bytes[i] = static_cast<u8>((i * 13 + seed * 29 + 7) & 0xFF);
     }
     return bytes;
 }
@@ -218,7 +219,7 @@ Bytes PixelPattern(Canvas::Format format, u64 size, u32 seed)
     }
     for (u64 i = component - 1; i < size; i += component)
     {
-        bytes[i] = static_cast<u8>(0x10 + bytes[i] % 0x30);
+        *bytes[i] = static_cast<u8>(0x10 + *bytes[i] % 0x30);
     }
     return bytes;
 }
@@ -226,7 +227,7 @@ Bytes PixelPattern(Canvas::Format format, u64 size, u32 seed)
 Bytes Slice(const Bytes& bytes, u64 offset, u64 size)
 {
     Bytes slice;
-    slice.Resize(size);
+    OPAL_VERIFY(slice.Resize(size) == Opal::ErrorCode::Success, "Out of memory");
     std::memcpy(slice.GetData(), bytes.GetData() + offset, size);
     return slice;
 }
@@ -234,7 +235,7 @@ Bytes Slice(const Bytes& bytes, u64 offset, u64 size)
 Bytes Repeat(const u8* value, u64 value_size, u64 count)
 {
     Bytes bytes;
-    bytes.Resize(value_size * count);
+    OPAL_VERIFY(bytes.Resize(value_size * count) == Opal::ErrorCode::Success, "Out of memory");
     for (u64 i = 0; i < count; ++i)
     {
         std::memcpy(bytes.GetData() + i * value_size, value, value_size);
@@ -414,17 +415,17 @@ void BufferCases()
     storage = std::move(Canvas::Buffer::Create(Canvas::BufferUsage::Storage, 40, 0, View(initial), "storage").GetValue());
     clone = std::move(storage.Clone().GetValue());
     CheckCode(storage.Update(View(updated)), ErrorCode::Success, "updating the buffer after cloning it");
-    ExpectRead("a storage buffer after Update", Bytes(updated.Clone()), [](Canvas::ReadCallback callback)
+    ExpectRead("a storage buffer after Update", updated.Clone().GetValue(), [](Canvas::ReadCallback callback)
                { return storage.ReadAsync(std::move(callback)); });
-    ExpectRead("its clone, made before the update", Bytes(initial.Clone()), [](Canvas::ReadCallback callback)
+    ExpectRead("its clone, made before the update", initial.Clone().GetValue(), [](Canvas::ReadCallback callback)
                { return clone.ReadAsync(std::move(callback)); });
 
     // WebGPU allocates and copies whole words; a buffer of 6 bytes still reads back as 6.
     const Bytes six = Pattern(6, 3);
     odd = std::move(Canvas::Buffer::Create(Canvas::BufferUsage::Uniform, 6, 0, View(six), "odd").GetValue());
     odd_clone = std::move(odd.Clone().GetValue());
-    ExpectRead("a 6-byte uniform buffer", Bytes(six.Clone()), [](Canvas::ReadCallback callback) { return odd.ReadAsync(std::move(callback)); });
-    ExpectRead("the 6-byte buffer's clone", Bytes(six.Clone()), [](Canvas::ReadCallback callback)
+    ExpectRead("a 6-byte uniform buffer", six.Clone().GetValue(), [](Canvas::ReadCallback callback) { return odd.ReadAsync(std::move(callback)); });
+    ExpectRead("the 6-byte buffer's clone", six.Clone().GetValue(), [](Canvas::ReadCallback callback)
                { return odd_clone.ReadAsync(std::move(callback)); });
 
     // Update writes at the buffer's offset, and WebGPU zeroes what was never written.
@@ -432,7 +433,7 @@ void BufferCases()
     offset = std::move(Canvas::Buffer::Create(Canvas::BufferUsage::Vertex, 16, 8, {}, "offset").GetValue());
     CheckCode(offset.Update(View(eight)), ErrorCode::Success, "updating a buffer with an offset of 8");
     Bytes expected_offset;
-    expected_offset.Resize(16);
+    OPAL_VERIFY(expected_offset.Resize(16) == Opal::ErrorCode::Success, "Out of memory");
     std::memset(expected_offset.GetData(), 0, 8);
     std::memcpy(expected_offset.GetData() + 8, eight.GetData(), 8);
     ExpectRead("a vertex buffer updated at offset 8", std::move(expected_offset), [](Canvas::ReadCallback callback)
@@ -483,7 +484,7 @@ void TextureCases()
         }
         by_format[i] = std::move(created.GetValue());
         Canvas::Texture* texture = &by_format[i];
-        ExpectRead(format.name, Bytes(pixels.Clone()), [texture](Canvas::ReadCallback callback)
+        ExpectRead(format.name, pixels.Clone().GetValue(), [texture](Canvas::ReadCallback callback)
                    { return texture->ReadAsync(0, std::move(callback)); });
     }
 
@@ -528,11 +529,11 @@ void TextureCases()
     Blit(layer1, 4, region, 1, 1, 2, 2, 4);
     ExpectRead("array layer 0, mip 0, from the initial data", Slice(all_layers, 0, 64), [](Canvas::ReadCallback callback)
                { return layers.ReadLayerAsync(0, 0, std::move(callback)); });
-    ExpectRead("array layer 1, mip 0, with a region written over", Bytes(layer1.Clone()), [](Canvas::ReadCallback callback)
+    ExpectRead("array layer 1, mip 0, with a region written over", layer1.Clone().GetValue(), [](Canvas::ReadCallback callback)
                { return layers.ReadLayerAsync(1, 0, std::move(callback)); });
     ExpectRead("array layer 2, mip 0, from the initial data", Slice(all_layers, 128, 64), [](Canvas::ReadCallback callback)
                { return layers.ReadLayerAsync(2, 0, std::move(callback)); });
-    ExpectRead("array layer 2, mip 1, from UpdateLayer", Bytes(level1.Clone()), [](Canvas::ReadCallback callback)
+    ExpectRead("array layer 2, mip 1, from UpdateLayer", level1.Clone().GetValue(), [](Canvas::ReadCallback callback)
                { return layers.ReadLayerAsync(2, 1, std::move(callback)); });
     layers_clone = std::move(layers.Clone().GetValue());
     ExpectRead("the array's clone, layer 1", std::move(layer1), [](Canvas::ReadCallback callback)
@@ -674,7 +675,7 @@ void RenderTargetCases()
         const u8 cleared[] = {10, 20, 30, 40};
         ExpectRead("layer 1, mip 1, cleared through the render target", Repeat(cleared, 4, 16), [](Canvas::ReadCallback callback)
                    { return array.ReadLayerAsync(1, 1, std::move(callback)); });
-        ExpectRead("layer 0, mip 1, left alone", Bytes(level1_layer0.Clone()), [](Canvas::ReadCallback callback)
+        ExpectRead("layer 0, mip 1, left alone", level1_layer0.Clone().GetValue(), [](Canvas::ReadCallback callback)
                    { return array.ReadLayerAsync(0, 1, std::move(callback)); });
         ExpectRead("layer 1, mip 0, left alone", Slice(level0, 256, 256), [](Canvas::ReadCallback callback)
                    { return array.ReadLayerAsync(1, 0, std::move(callback)); });
@@ -729,15 +730,15 @@ void MeshCases()
     static Canvas::Mesh growing;
     const Bytes vertices = Pattern(3 * 20, 60);
     const u32 indices[] = {0, 1, 2};
-    const Bytes index_bytes(reinterpret_cast<const u8*>(indices), sizeof(indices));
+    const Bytes index_bytes = Bytes::Create(reinterpret_cast<const u8*>(indices), sizeof(indices)).GetValue();
     mesh = std::move(Canvas::Mesh::Create(layout, View(vertices), View(index_bytes), "mesh").GetValue());
     Check(mesh.IsValid() && mesh.GetVertexCount() == 3 && mesh.GetIndexCount() == 3, "a mesh of 3 vertices and 3 indices");
-    ExpectRead("the mesh's vertex buffer", Bytes(vertices.Clone()), [](Canvas::ReadCallback callback)
+    ExpectRead("the mesh's vertex buffer", vertices.Clone().GetValue(), [](Canvas::ReadCallback callback)
                { return mesh.GetVertexBuffer().ReadAsync(std::move(callback)); });
-    ExpectRead("the mesh's index buffer", Bytes(index_bytes.Clone()), [](Canvas::ReadCallback callback)
+    ExpectRead("the mesh's index buffer", index_bytes.Clone().GetValue(), [](Canvas::ReadCallback callback)
                { return mesh.GetIndexBuffer().ReadAsync(std::move(callback)); });
     clone = std::move(mesh.Clone().GetValue());
-    ExpectRead("its clone's vertex buffer", Bytes(vertices.Clone()), [](Canvas::ReadCallback callback)
+    ExpectRead("its clone's vertex buffer", vertices.Clone().GetValue(), [](Canvas::ReadCallback callback)
                { return clone.GetVertexBuffer().ReadAsync(std::move(callback)); });
 
     // A mesh filled by Append and sent by Upload.
@@ -749,7 +750,7 @@ void MeshCases()
     growing.Upload();
     Check(growing.GetVertexCount() == 3 && growing.GetIndexCount() == 6, "Append counts 3 vertices and 6 indices");
     Bytes expected;
-    expected.Resize(6 * 20);
+    OPAL_VERIFY(expected.Resize(6 * 20) == Opal::ErrorCode::Success, "Out of memory");
     std::memset(expected.GetData(), 0, expected.GetSize());
     std::memcpy(expected.GetData(), first.GetData(), first.GetSize());
     std::memcpy(expected.GetData() + first.GetSize(), second.GetData(), second.GetSize());
@@ -819,7 +820,7 @@ struct Image
 
     Image(i32 w, i32 h, Rgba8 fill) : width(w), height(h)
     {
-        bytes.Resize(static_cast<u64>(w) * h * 4);
+        OPAL_VERIFY(bytes.Resize(static_cast<u64>(w) * h * 4) == Opal::ErrorCode::Success, "Out of memory");
         for (i32 i = 0; i < w * h; ++i)
         {
             Set(i % w, i / w, fill);
@@ -840,7 +841,7 @@ struct Image
     {
         if (care.IsEmpty())
         {
-            care.Resize(bytes.GetSize());
+            OPAL_VERIFY(care.Resize(bytes.GetSize()) == Opal::ErrorCode::Success, "Out of memory");
             std::memset(care.GetData(), 1, care.GetSize());
         }
         std::memset(care.GetData() + (static_cast<u64>(row) * width + x) * 4, 0, 4);
@@ -956,9 +957,9 @@ void ExpectTarget(const char* what, const Canvas::RenderTarget& target, const Im
 {
     const Canvas::RenderTarget* pointer = &target;
     const u64 index = g_expectations.GetSize();
-    ExpectRead(what, Bytes(expected.bytes.Clone()), [pointer](Canvas::ReadCallback callback)
+    ExpectRead(what, expected.bytes.Clone().GetValue(), [pointer](Canvas::ReadCallback callback)
                { return pointer->GetColorAttachment(0).ReadAsync(0, std::move(callback)); }, tolerance);
-    g_expectations[index]->care = expected.care.Clone();
+    g_expectations[index]->care = expected.care.Clone().GetValue();
 }
 
 /** Read the canvas's current texture back, which the page copies itself since the canvas is no Canvas::Texture. */
@@ -983,7 +984,7 @@ void ExpectCanvas(const char* what, const Canvas::Context& context, const Image&
     buffer_desc.size = static_cast<u64>(padded_row) * height;
     buffer_desc.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
     auto* pending = new Pending{wgpuDeviceCreateBuffer(device, &buffer_desc), g_expectations.GetSize(), width, height, padded_row};
-    g_expectations.PushBack(Expectation{what, Bytes(expected.bytes.Clone()), tolerance, expected.care.Clone()});
+    OPAL_VERIFY(g_expectations.PushBack(Expectation{what, expected.bytes.Clone().GetValue(), tolerance, expected.care.Clone().GetValue()}) == Opal::ErrorCode::Success, "Out of memory");
     ++g_pending;
 
     WGPUTexelCopyTextureInfo source = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
@@ -1012,7 +1013,7 @@ void ExpectCanvas(const char* what, const Canvas::Context& context, const Image&
         {
             const auto* mapped = static_cast<const u8*>(wgpuBufferGetConstMappedRange(read->buffer, 0, static_cast<u64>(read->padded_row) * read->height));
             Bytes bytes;
-            bytes.Resize(static_cast<u64>(read->width) * read->height * 4);
+            OPAL_VERIFY(bytes.Resize(static_cast<u64>(read->width) * read->height * 4) == Opal::ErrorCode::Success, "Out of memory");
             for (u32 row = 0; row < read->height; ++row)
             {
                 std::memcpy(bytes.GetData() + row * read->width * 4, mapped + row * read->padded_row, read->width * 4);
@@ -1215,7 +1216,7 @@ void DrawCases()
         expected.PaintRect(0, -1, 1, 1, k_yellow);
         ExpectTarget("depth: blue where 0.375 lost to 0.25, yellow where it beat 0.4", *target, expected);
         Bytes depth;
-        depth.Resize(k_size * k_size * 4);
+        OPAL_VERIFY(depth.Resize(k_size * k_size * 4) == Opal::ErrorCode::Success, "Out of memory");
         for (i32 row = 0; row < k_size; ++row)
         {
             for (i32 x = 0; x < k_size; ++x)
@@ -1402,7 +1403,7 @@ Bytes BoxDown(const Bytes& level, i32 width, i32 height, bool srgb)
     const i32 next_width = width / 2;
     const i32 next_height = height / 2;
     Bytes next;
-    next.Resize(static_cast<u64>(next_width) * next_height * 4);
+    OPAL_VERIFY(next.Resize(static_cast<u64>(next_width) * next_height * 4) == Opal::ErrorCode::Success, "Out of memory");
     for (i32 row = 0; row < next_height; ++row)
     {
         for (i32 x = 0; x < next_width; ++x)
@@ -1414,12 +1415,12 @@ Bytes BoxDown(const Bytes& level, i32 width, i32 height, bool srgb)
                 {
                     for (i32 dx = 0; dx < 2; ++dx)
                     {
-                        const u8 value = level[(static_cast<u64>(row * 2 + dy) * width + (x * 2 + dx)) * 4 + c];
+                        const u8 value = *level[(static_cast<u64>(row * 2 + dy) * width + (x * 2 + dx)) * 4 + c];
                         sum += c == 3 ? value / 255.0f : decode(value);
                     }
                 }
                 const float average = sum / 4.0f;
-                next[(static_cast<u64>(row) * next_width + x) * 4 + c] = srgb && c != 3 ? EncodeSrgb8(average) : ToUnorm8(average);
+                *next[(static_cast<u64>(row) * next_width + x) * 4 + c] = srgb && c != 3 ? EncodeSrgb8(average) : ToUnorm8(average);
             }
         }
     }
@@ -1443,7 +1444,7 @@ void BlitCases()
         list.Blit(*texture8, *target);
         list.Execute();
         Image expected(k_size, k_size, k_black);
-        expected.bytes = pixels8.Clone();
+        expected.bytes = pixels8.Clone().GetValue();
         ExpectTarget("a blit of one size is a copy, byte for byte", *target, expected);
     }
     // Up by two with Nearest, and down by two with Linear, which averages each 2x2.
@@ -1651,7 +1652,7 @@ void MipCases()
         {
             level = BoxDown(level, width, width, srgb);
             width /= 2;
-            ExpectRead((srgb ? k_srgb_names : k_rgba8_names)[mip], Bytes(level.Clone()),
+            ExpectRead((srgb ? k_srgb_names : k_rgba8_names)[mip], level.Clone().GetValue(),
                        [texture, mip](Canvas::ReadCallback callback) { return texture->ReadAsync(mip, std::move(callback)); }, 1);
         }
     }
@@ -1659,7 +1660,7 @@ void MipCases()
     Bytes layers;
     Canvas::Texture* array = NewPatternTexture(4, 4, Canvas::Format::RGBA8, 82, layers, true, 2);
     const Bytes layer1_mip1 = BoxDown(Slice(layers, 64, 64), 4, 4, false);
-    ExpectRead("array layer 1, mip 1, from layer 1", Bytes(layer1_mip1.Clone()),
+    ExpectRead("array layer 1, mip 1, from layer 1", layer1_mip1.Clone().GetValue(),
                [array](Canvas::ReadCallback callback) { return array->ReadLayerAsync(1, 1, std::move(callback)); }, 1);
     ExpectRead("array layer 1, mip 2", BoxDown(layer1_mip1, 2, 2, false),
                [array](Canvas::ReadCallback callback) { return array->ReadLayerAsync(1, 2, std::move(callback)); }, 1);
@@ -1710,7 +1711,7 @@ void EquirectangularCases()
     for (const FaceCase& face_case : k_cases)
     {
         auto bitmap = Rndr::Bitmap::Create(face_case.width, face_case.height, 1, Rndr::PixelFormat::R8G8B8A8_UNORM);
-        const Opal::StringUtf8 path("/tmp/equirectangular.png");
+        const Opal::StringUtf8 path = Opal::StringUtf8::Create("/tmp/equirectangular.png").GetValue();
         if (!bitmap.HasValue() || !Rndr::File::SaveImage(bitmap.GetValue(), path))
         {
             Check(false, "%s: the image is written", face_case.what);
@@ -1990,7 +1991,7 @@ void TextCases()
     PushScope(device);
 
     Canvas::BitmapTextRendererDesc missing;
-    missing.font_file_path = Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/missing.ttf");
+    missing.font_file_path = Opal::StringUtf8::Create(RNDR_CORE_ASSETS_DIR "/missing.ttf").GetValue();
     CheckFails(Canvas::BitmapTextRenderer::Create(Opal::Ref<Canvas::Context>(g_context), missing), ErrorCode::FileNotFound,
                "a font that was not preloaded");
 
@@ -1999,7 +2000,7 @@ void TextCases()
     constexpr i32 k_count = 95;
     constexpr float k_font_size = 24.0f;
     Canvas::BitmapTextRendererDesc desc;
-    desc.font_file_path = Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/OpenSans.ttf");
+    desc.font_file_path = Opal::StringUtf8::Create(RNDR_CORE_ASSETS_DIR "/OpenSans.ttf").GetValue();
     desc.font_size = k_font_size;
     desc.oversample_h = 1;
     desc.oversample_v = 1;
@@ -2014,7 +2015,7 @@ void TextCases()
     auto* text = new Canvas::BitmapTextRenderer(std::move(result.GetValue()));
 
     Bytes atlas;
-    atlas.Resize(static_cast<u64>(k_atlas_size) * k_atlas_size);
+    OPAL_VERIFY(atlas.Resize(static_cast<u64>(k_atlas_size) * k_atlas_size) == Opal::ErrorCode::Success, "Out of memory");
     stbtt_packedchar packed[k_count];
     stbtt_pack_context pack{};
     stbtt_PackBegin(&pack, atlas.GetData(), k_atlas_size, k_atlas_size, k_atlas_size, 1, nullptr);
@@ -2035,7 +2036,7 @@ void TextCases()
     text->BeginFrame();
     for (const Glyph& glyph : k_glyphs)
     {
-        Check(text->DrawText(Opal::StringUtf8(glyph.text), Rndr::Vector2f(glyph.x, glyph.y), Rndr::Colors::k_white), "DrawText takes '%s'",
+        Check(text->DrawText(glyph.text, Rndr::Vector2f(glyph.x, glyph.y), Rndr::Colors::k_white), "DrawText takes '%s'",
               glyph.text);
         const i32 index = glyph.text[0] - k_first;
         const stbtt_packedchar& p = packed[index];
@@ -2060,7 +2061,7 @@ void TextCases()
                     continue;
                 }
                 // White over black at this coverage, blended in linear light and stored as sRGB; alpha blends the same way.
-                const float coverage = atlas[static_cast<u64>(p.y0 + j) * k_atlas_size + p.x0 + i] / 255.0f;
+                const float coverage = *atlas[static_cast<u64>(p.y0 + j) * k_atlas_size + p.x0 + i] / 255.0f;
                 const u8 encoded = EncodeSrgb8(coverage);
                 expected.Set(x, row, Rgba8{encoded, encoded, encoded, ToUnorm8(coverage * coverage + 1.0f - coverage)});
             }
@@ -2103,7 +2104,7 @@ void CubemapCases()
     const auto texel = [](i32 face, i32 s, i32 t)
     { return Rgba8{static_cast<u8>(face * 40 + 20), static_cast<u8>(s * 200 + 20), static_cast<u8>(t * 200 + 20), 255}; };
     Bytes faces;
-    faces.Resize(6 * k_face * k_face * 4);
+    OPAL_VERIFY(faces.Resize(6 * k_face * k_face * 4) == Opal::ErrorCode::Success, "Out of memory");
     for (i32 face = 0; face < 6; ++face)
     {
         for (i32 t = 0; t < k_face; ++t)
@@ -2220,7 +2221,7 @@ void CubemapCases()
         std::snprintf(what, sizeof(what), "looking along %s shows that face, each texel where the face table puts it, into %s", view.name,
                       format == Canvas::Format::SRGBA8 ? "SRGBA8" : "RGBA8");
         // The name outlives the read: it is copied into a string kept for the page's lifetime.
-        ExpectTarget((new Opal::StringUtf8(what))->GetData(), *target, expected, 1);
+        ExpectTarget((new Opal::StringUtf8(Opal::StringUtf8::Create(what).GetValue()))->GetData(), *target, expected, 1);
     }
     PopScope(device, "the cube map cases");
 }
@@ -2423,7 +2424,7 @@ void PbrCases()
     constexpr u32 k_normals = 2;
     const F3 albedo{0.8f, 0.4f, 0.2f};
     Canvas::PbrMaterialDesc plain;
-    plain.material_name = Opal::StringUtf8("plain");
+    plain.material_name = Opal::StringUtf8::Create("plain").GetValue();
     plain.albedo_color = Rndr::Vector4f(albedo.x, albedo.y, albedo.z, 1.0f);
     // Two directional lights and a point light, so that each array of the frame's constants is read past its first.
     const PbrLight k_lights[] = {
@@ -2459,13 +2460,13 @@ void PbrCases()
 
     const Rgba8 albedo_texel{10, 200, 90, 255};
     Canvas::PbrMaterialDesc with_albedo;
-    with_albedo.material_name = Opal::StringUtf8("albedo texture");
+    with_albedo.material_name = Opal::StringUtf8::Create("albedo texture").GetValue();
     with_albedo.albedo_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(albedo_texel, "albedo texel"));
     ExpectPbr("unlit, the albedo texture's texel rather than the color", *pbr, with_albedo, k_unlit, nullptr, 0,
               [&](F3) { return Shown(F3{albedo_texel.r / 255.0f, albedo_texel.g / 255.0f, albedo_texel.b / 255.0f}, 1.0f); }, 1);
 
     Canvas::PbrMaterialDesc with_opacity;
-    with_opacity.material_name = Opal::StringUtf8("opacity texture");
+    with_opacity.material_name = Opal::StringUtf8::Create("opacity texture").GetValue();
     with_opacity.albedo_color = plain.albedo_color;
     with_opacity.opacity_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(Rgba8{0, 0, 0, 128}, "opacity texel"));
     ExpectPbr("unlit, the opacity texture's alpha", *pbr, with_opacity, k_unlit, nullptr, 0,
@@ -2474,7 +2475,7 @@ void PbrCases()
     // An emissive texture is an sRGB color texture: the sampler decodes it once, and the shader only encodes the result.
     const Rgba8 emissive_texel{40, 160, 220, 255};
     Canvas::PbrMaterialDesc with_emissive;
-    with_emissive.material_name = Opal::StringUtf8("emissive texture");
+    with_emissive.material_name = Opal::StringUtf8::Create("emissive texture").GetValue();
     with_emissive.emissive_texture =
         Opal::Ref<const Canvas::Texture>(*NewTexel(emissive_texel, "emissive texel", Canvas::Format::SRGBA8));
     const auto decoded = [](u8 value)
@@ -2493,7 +2494,7 @@ void PbrCases()
 
 
     Canvas::PbrMaterialDesc with_metallic_roughness;
-    with_metallic_roughness.material_name = Opal::StringUtf8("metallic-roughness texture");
+    with_metallic_roughness.material_name = Opal::StringUtf8::Create("metallic-roughness texture").GetValue();
     with_metallic_roughness.albedo_color = plain.albedo_color;
     with_metallic_roughness.metallic_roughness_texture =
         Opal::Ref<const Canvas::Texture>(*NewTexel(Rgba8{0, 77, 230, 255}, "metallic-roughness texel"));
@@ -2504,7 +2505,7 @@ void PbrCases()
               lit(metal, 1.0f), 2);
 
     Canvas::PbrMaterialDesc with_occlusion;
-    with_occlusion.material_name = Opal::StringUtf8("ambient occlusion texture");
+    with_occlusion.material_name = Opal::StringUtf8::Create("ambient occlusion texture").GetValue();
     with_occlusion.albedo_color = plain.albedo_color;
     with_occlusion.ambient_occlusion_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(Rgba8{128, 0, 0, 255}, "occlusion texel"));
     // Occlusion darkens the ambient light only: direct light comes from one direction, which occlusion says nothing about.
@@ -2522,7 +2523,7 @@ void PbrCases()
     // A normal map tilting the face 45 degrees up takes more of the sky.
     const Rgba8 up_texel{128, 218, 218, 255};
     Canvas::PbrMaterialDesc with_up_normal;
-    with_up_normal.material_name = Opal::StringUtf8("normal tilted up");
+    with_up_normal.material_name = Opal::StringUtf8::Create("normal tilted up").GetValue();
     with_up_normal.albedo_color = plain.albedo_color;
     with_up_normal.normal_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(up_texel, "up normal texel"));
     PbrPixel facing_up = base;
@@ -2536,7 +2537,7 @@ void PbrCases()
     constexpr Rgba8 k_face_colors[6] = {{230, 50, 25, 255}, {25, 230, 50, 255}, {50, 25, 230, 255},
                                          {200, 200, 30, 255}, {128, 153, 204, 255}, {25, 25, 25, 255}};
     Bytes faces;
-    faces.Resize(6 * 4 * 4 * 4);
+    OPAL_VERIFY(faces.Resize(6 * 4 * 4 * 4) == Opal::ErrorCode::Success, "Out of memory");
     for (i32 face = 0; face < 6; ++face)
     {
         for (i32 texel = 0; texel < 16; ++texel)
@@ -2564,7 +2565,7 @@ void PbrCases()
 
     CheckCode(pbr->SetEnvironmentMap(Opal::Ref<const Canvas::Texture>(*environment), 0.5f), ErrorCode::Success, "the environment at half");
     Canvas::PbrMaterialDesc smooth_metal;
-    smooth_metal.material_name = Opal::StringUtf8("smooth metal");
+    smooth_metal.material_name = Opal::StringUtf8::Create("smooth metal").GetValue();
     smooth_metal.albedo_color = Rndr::Vector4f(0.9f, 0.9f, 0.9f, 1.0f);
     smooth_metal.roughness = Rndr::Vector4f(0.1f, 0.1f, 0, 0);
     smooth_metal.metallic_factor = 1.0f;
@@ -2585,7 +2586,7 @@ void PbrCases()
     // from a light along +X.
     const Rgba8 normal_texel{218, 128, 218, 255};
     Canvas::PbrMaterialDesc with_normal;
-    with_normal.material_name = Opal::StringUtf8("normal texture");
+    with_normal.material_name = Opal::StringUtf8::Create("normal texture").GetValue();
     with_normal.albedo_color = plain.albedo_color;
     with_normal.normal_texture = Opal::Ref<const Canvas::Texture>(*NewTexel(normal_texel, "normal texel"));
     PbrPixel tilted = base;
@@ -2654,7 +2655,7 @@ void PbrCases()
         {
             auto* flat_map = new Canvas::Texture(std::move(as_data.GetValue()));
             Canvas::PbrMaterialDesc with_flat;
-            with_flat.material_name = Opal::StringUtf8("flat normal map");
+            with_flat.material_name = Opal::StringUtf8::Create("flat normal map").GetValue();
             with_flat.normal_texture = Opal::Ref<const Canvas::Texture>(*flat_map);
             const F3 flat = Normalize(F3{128 / 255.0f * 2 - 1, 128 / 255.0f * 2 - 1, 1});
             ExpectPbr("as normals, a flat normal map from a file faces straight out", *pbr, with_flat, k_normals, nullptr, 0,
@@ -2720,7 +2721,7 @@ void ComputeCases()
     list.Execute();
 
     Bytes expected;
-    expected.Resize(sizeof(input));
+    OPAL_VERIFY(expected.Resize(sizeof(input)) == Opal::ErrorCode::Success, "Out of memory");
     for (u32 i = 0; i < k_count; ++i)
     {
         const u32 value = input[i] * 5 + i;

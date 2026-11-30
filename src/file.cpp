@@ -256,9 +256,8 @@ Opal::Expected<Rndr::Bitmap, Rndr::ErrorCode> Rndr::File::LoadImage(Opal::String
     }
 
     // Determine file extension.
-    const Opal::StringViewUtf8 extension = Opal::Paths::GetExtension(file_path);
-
 #if RNDR_FORGE && defined(RNDR_KTX)
+    const Opal::StringViewUtf8 extension = Opal::Paths::GetExtension(file_path);
     if (extension == ".ktx" || extension == ".ktx2")
     {
         const Opal::DynamicArray<u8> ktx_bytes = ReadEntireFile(file_path);

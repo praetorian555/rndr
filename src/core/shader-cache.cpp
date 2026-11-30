@@ -152,7 +152,7 @@ Rndr::ShaderCacheKey Rndr::ShaderCache::MakeKey(Opal::StringViewUtf8 source, Opa
 {
     ShaderCacheKey key = ShaderCacheKey::Make(source, entry_point, format);
 #if !RNDR_SHADER_COMPILER
-    key.build_tag = m_directory_build_tag.Clone();
+    key.build_tag = m_directory_build_tag.Clone().GetValue();
 #endif
     return key;
 }

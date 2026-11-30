@@ -102,7 +102,7 @@ WGPURenderPipeline BlitPipeline(WGPUTextureFormat format)
     cached.format = format;
     cached.pipeline.Reset(wgpuDeviceCreateRenderPipeline(g_device, &desc));
     WGPURenderPipeline pipeline = cached.pipeline.Get();
-    g_blit_pipelines.PushBack(std::move(cached));
+    RNDR_LOG_IF_FAILED(g_blit_pipelines.PushBack(std::move(cached)));
     return pipeline;
 }
 
@@ -124,7 +124,7 @@ void OnMapped(WGPUMapAsyncStatus status, WGPUStringView message, void* userdata,
     Readback* readback = static_cast<Readback*>(userdata);
     if (status != WGPUMapAsyncStatus_Success)
     {
-        RNDR_LOG_ERROR("Canvas: Reading back from the GPU failed: {}", *Rndr::Canvas::Web::ToString(message));
+        RNDR_LOG_ERROR("Canvas: Reading back from the GPU failed: {}", Rndr::Canvas::Web::ToString(message));
         readback->callback(Rndr::Canvas::ReadResult(Rndr::ErrorCode::GraphicsAPIError));
         delete readback;
         return;
@@ -132,7 +132,7 @@ void OnMapped(WGPUMapAsyncStatus status, WGPUStringView message, void* userdata,
     const auto* mapped =
         static_cast<const Rndr::u8*>(wgpuBufferGetConstMappedRange(readback->staging.Get(), 0, readback->mapped_size));
     Opal::DynamicArray<Rndr::u8> bytes;
-    bytes.Resize(readback->row_size * readback->row_count);
+    RNDR_LOG_IF_FAILED(bytes.Resize(readback->row_size * readback->row_count));
     for (Rndr::u64 row = 0; row < readback->row_count; ++row)
     {
         std::memcpy(bytes.GetData() + row * readback->row_size, mapped + row * readback->padded_row_size, readback->row_size);
@@ -197,7 +197,7 @@ void Rndr::Canvas::Web::AddPipeline(const PipelineKey& key, WebRenderPipeline pi
     CachedPipeline cached;
     std::memcpy(&cached.key, &key, sizeof(PipelineKey));
     cached.pipeline = std::move(pipeline);
-    g_pipelines.PushBack(std::move(cached));
+    RNDR_LOG_IF_FAILED(g_pipelines.PushBack(std::move(cached)));
 }
 
 void Rndr::Canvas::Web::ForgetPipelines(WGPUShaderModule module)
@@ -207,7 +207,7 @@ void Rndr::Canvas::Web::ForgetPipelines(WGPUShaderModule module)
     {
         if (cached.key.module != module)
         {
-            kept.PushBack(std::move(cached));
+            RNDR_LOG_IF_FAILED(kept.PushBack(std::move(cached)));
         }
     }
     g_pipelines = std::move(kept);
@@ -216,7 +216,7 @@ void Rndr::Canvas::Web::ForgetPipelines(WGPUShaderModule module)
     {
         if (cached.module != module)
         {
-            kept_compute.PushBack(std::move(cached));
+            RNDR_LOG_IF_FAILED(kept_compute.PushBack(std::move(cached)));
         }
     }
     g_compute_pipelines = std::move(kept_compute);
@@ -239,7 +239,7 @@ WGPUComputePipeline Rndr::Canvas::Web::GetComputePipeline(const Shader& shader)
     cached.module = shader.GetNativeModule();
     cached.pipeline.Reset(wgpuDeviceCreateComputePipeline(g_device, &desc));
     WGPUComputePipeline pipeline = cached.pipeline.Get();
-    g_compute_pipelines.PushBack(std::move(cached));
+    RNDR_LOG_IF_FAILED(g_compute_pipelines.PushBack(std::move(cached)));
     return pipeline;
 }
 

@@ -47,13 +47,13 @@ void SetDevice(WGPUDevice device, WGPUQueue queue);
 }
 
 /** A message WebGPU handed over, for the log. */
-[[nodiscard]] inline Opal::StringUtf8 ToString(WGPUStringView text)
+[[nodiscard]] inline Opal::StringViewUtf8 ToString(WGPUStringView text)
 {
     if (text.data == nullptr)
     {
         return {};
     }
-    return text.length == WGPU_STRLEN ? Opal::StringUtf8(text.data) : Opal::StringUtf8(text.data, text.length);
+    return text.length == WGPU_STRLEN ? Opal::StringViewUtf8(text.data) : Opal::StringViewUtf8(text.data, text.length);
 }
 
 [[nodiscard]] constexpr u64 AlignUp(u64 value, u64 alignment)

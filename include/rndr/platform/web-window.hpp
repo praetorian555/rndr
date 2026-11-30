@@ -90,7 +90,7 @@ public:
 
 public:
     /** Used by Create; call Create instead. */
-    WebWindow(CreateKey, const GenericWindowDesc& desc) : GenericWindow(desc), m_selector(desc.web_canvas_selector) {}
+    WebWindow(CreateKey, const GenericWindowDesc& desc) : GenericWindow(desc) {}
 
 private:
     /** ProcessSystemEvents calls Refresh, since a page's layout can change the element at any time without an event. */

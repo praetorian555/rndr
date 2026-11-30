@@ -7,6 +7,7 @@
 #include <emscripten/em_js.h>
 #include <webgpu/webgpu.h>
 
+#include "opal/assert.h"
 #include "opal/container/scope-ptr.h"
 
 #include "rndr/application.hpp"
@@ -223,7 +224,7 @@ private:
 
         WGPUSurfaceCapabilities capabilities = WGPU_SURFACE_CAPABILITIES_INIT;
         wgpuSurfaceGetCapabilities(sample->m_surface, sample->m_adapter, &capabilities);
-        sample->m_format = capabilities.formatCount > 0 ? *capabilities.formats[0] : WGPUTextureFormat_BGRA8Unorm;
+        sample->m_format = capabilities.formatCount > 0 ? capabilities.formats[0] : WGPUTextureFormat_BGRA8Unorm;
         wgpuSurfaceCapabilitiesFreeMembers(capabilities);
 
         sample->m_status = "clearing through WebGPU";
@@ -289,24 +290,24 @@ private:
         Opal::DynamicArray<Rndr::Key> keys;
         for (Rndr::u16 code = 'A'; code <= 'Z'; ++code)
         {
-            keys.PushBack(static_cast<Rndr::Key>(code));
+            OPAL_VERIFY(keys.PushBack(static_cast<Rndr::Key>(code)) == Opal::ErrorCode::Success, "Out of memory");
         }
         for (Rndr::u16 code = '0'; code <= '9'; ++code)
         {
-            keys.PushBack(static_cast<Rndr::Key>(code));
+            OPAL_VERIFY(keys.PushBack(static_cast<Rndr::Key>(code)) == Opal::ErrorCode::Success, "Out of memory");
         }
         for (Rndr::Key key : {Rndr::Key::Space, Rndr::Key::Return, Rndr::Key::Escape, Rndr::Key::Tab, Rndr::Key::Backspace,
                               Rndr::Key::LeftArrow, Rndr::Key::UpArrow, Rndr::Key::RightArrow, Rndr::Key::DownArrow, Rndr::Key::LeftShift,
                               Rndr::Key::RightShift, Rndr::Key::LeftCtrl, Rndr::Key::RightCtrl, Rndr::Key::LeftAlt, Rndr::Key::RightAlt})
         {
-            keys.PushBack(key);
+            OPAL_VERIFY(keys.PushBack(key) == Opal::ErrorCode::Success, "Out of memory");
         }
         for (Rndr::Key key : keys)
         {
             char buffer[2];
             char name[32];
             std::snprintf(name, sizeof(name), "key %s", KeyName(key, buffer));
-            context.AddAction(Opal::StringUtf8(name))
+            context.AddAction(name)
                 .GetValue()
                 .Bind(key, Rndr::Trigger::Pressed)
                 .Bind(key, Rndr::Trigger::Released)

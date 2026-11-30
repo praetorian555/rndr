@@ -188,15 +188,15 @@ Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::From
         {
             if (baked.bindings[i].group == group)
             {
-                entries.PushBack(ToLayoutEntry(baked.bindings[i]));
+                OPAL_TRY(entries.PushBack(ToLayoutEntry(baked.bindings[i])));
             }
         }
         WGPUBindGroupLayoutDescriptor layout_desc = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
         layout_desc.label = module_desc.label;
         layout_desc.entryCount = entries.GetSize();
         layout_desc.entries = entries.GetData();
-        shader.m_bind_group_layouts.PushBack(WebBindGroupLayout(wgpuDeviceCreateBindGroupLayout(Web::GetDevice(), &layout_desc)));
-        raw_layouts.PushBack(shader.m_bind_group_layouts.Back().Get());
+        OPAL_TRY(shader.m_bind_group_layouts.PushBack(WebBindGroupLayout(wgpuDeviceCreateBindGroupLayout(Web::GetDevice(), &layout_desc))));
+        OPAL_TRY(raw_layouts.PushBack(shader.m_bind_group_layouts.Back()->Get()));
     }
     WGPUPipelineLayoutDescriptor pipeline_layout_desc = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
     pipeline_layout_desc.label = module_desc.label;
@@ -249,7 +249,7 @@ Opal::Expected<Rndr::Canvas::Shader, Rndr::ErrorCode> Rndr::Canvas::Shader::Clon
         RNDR_LOG_ERROR("Canvas: Cannot clone an invalid shader");
         return Opal::Expected<Shader, ErrorCode>(ErrorCode::InvalidArgument);
     }
-    return FromBaked(*m_baked, m_debug_name.Clone());
+    return FromBaked(*m_baked, m_debug_name);
 }
 
 void Rndr::Canvas::Shader::Destroy()
@@ -295,7 +295,7 @@ Rndr::u32 Rndr::Canvas::Shader::GetBindGroupCount() const
 
 WGPUBindGroupLayout Rndr::Canvas::Shader::GetNativeBindGroupLayout(u32 group) const
 {
-    return group < m_bind_group_layouts.GetSize() ? m_bind_group_layouts[group].Get() : nullptr;
+    return group < m_bind_group_layouts.GetSize() ? m_bind_group_layouts[group]->Get() : nullptr;
 }
 
 const Rndr::Canvas::VertexLayout& Rndr::Canvas::Shader::GetVertexLayout() const

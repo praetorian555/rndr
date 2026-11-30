@@ -252,9 +252,8 @@ Opal::Expected<Rndr::Canvas::Texture, Rndr::ErrorCode> Rndr::Canvas::Texture::Fr
         OPAL_TRY_LET(debug_name, file_path.Clone());
     }
 
-    const Opal::StringViewUtf8 extension = Opal::Paths::GetExtension(file_path);
-
 #if defined(RNDR_KTX)
+    const Opal::StringViewUtf8 extension = Opal::Paths::GetExtension(file_path);
     if (extension == ".ktx")
     {
         ktxTexture1* ktx_texture = nullptr;

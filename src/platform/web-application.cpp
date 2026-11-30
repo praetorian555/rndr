@@ -356,10 +356,10 @@ void Rndr::WebApplication::ProcessSystemEvents(u32 timeout_ms)
         m_events.Clear();
         return;
     }
-    const GenericWindow& window = *m_generic_windows[0];
+    const GenericWindow& window = **m_generic_windows[0];
     for (u64 i = 0; i < m_events.GetSize(); ++i)
     {
-        Dispatch(m_events[i], window);
+        Dispatch(*m_events[i], window);
     }
     m_events.Clear();
     UpdatePointerLock(window);
@@ -459,7 +459,7 @@ Rndr::Vector2i Rndr::WebApplication::ToClientPosition(const EmscriptenMouseEvent
     // A locked pointer stays where it was locked, and ResetToCenter reports the center, as the desktop warps the cursor there.
     if (m_is_pointer_locked && !m_generic_windows.IsEmpty())
     {
-        return m_generic_windows[0]->GetSize() / 2;
+        return (*m_generic_windows[0])->GetSize() / 2;
     }
     const f64 device_pixel_ratio = emscripten_get_device_pixel_ratio();
     return Vector2i(static_cast<i32>(event.targetX * device_pixel_ratio), static_cast<i32>(event.targetY * device_pixel_ratio));
@@ -474,7 +474,10 @@ bool Rndr::WebApplication::OnDomKey(const EmscriptenKeyboardEvent& event, bool i
         queued.kind = is_down ? EventKind::ButtonDown : EventKind::ButtonUp;
         queued.primitive = primitive;
         queued.is_repeated = event.repeat;
-        m_events.PushBack(queued);
+        if (m_events.PushBack(queued) != Opal::ErrorCode::Success)
+        {
+            return false;
+        }
         m_is_key_down[static_cast<u32>(primitive) & 0xFF] = is_down;
     }
     // Control and Alt together are how Windows reports AltGr, which types.
@@ -488,7 +491,10 @@ bool Rndr::WebApplication::OnDomKey(const EmscriptenKeyboardEvent& event, bool i
             queued.kind = EventKind::Character;
             queued.character = character;
             queued.is_repeated = event.repeat;
-            m_events.PushBack(queued);
+            if (m_events.PushBack(queued) != Opal::ErrorCode::Success)
+            {
+                return false;
+            }
         }
     }
     // What is left to the browser: its shortcuts, and keys like F5 and F12 that reload or inspect the page.
@@ -518,7 +524,10 @@ bool Rndr::WebApplication::OnDomMouseButton(const EmscriptenMouseEvent& event, b
         m_cursor_position = ToClientPosition(event);
     }
     queued.position = m_cursor_position;
-    m_events.PushBack(queued);
+    if (m_events.PushBack(queued) != Opal::ErrorCode::Success)
+    {
+        return false;
+    }
     return true;
 }
 
@@ -528,7 +537,10 @@ bool Rndr::WebApplication::OnDomDoubleClick(const EmscriptenMouseEvent& event)
     queued.kind = EventKind::DoubleClick;
     queued.primitive = TranslateMouseButton(event.button);
     queued.position = ToClientPosition(event);
-    m_events.PushBack(queued);
+    if (m_events.PushBack(queued) != Opal::ErrorCode::Success)
+    {
+        return false;
+    }
     return true;
 }
 
@@ -541,7 +553,10 @@ bool Rndr::WebApplication::OnDomMouseMove(const EmscriptenMouseEvent& event)
     queued.position = m_cursor_position;
     queued.delta_x = static_cast<f32>(event.movementX * device_pixel_ratio);
     queued.delta_y = static_cast<f32>(event.movementY * device_pixel_ratio);
-    m_events.PushBack(queued);
+    if (m_events.PushBack(queued) != Opal::ErrorCode::Success)
+    {
+        return false;
+    }
     return true;
 }
 
@@ -561,7 +576,10 @@ bool Rndr::WebApplication::OnDomWheel(const EmscriptenWheelEvent& event)
     queued.position = ToClientPosition(event.mouse);
     // The DOM counts down the page as positive, and SystemMessageHandler counts away from the user.
     queued.delta_x = -notches;
-    m_events.PushBack(queued);
+    if (m_events.PushBack(queued) != Opal::ErrorCode::Success)
+    {
+        return false;
+    }
     return true;
 }
 
@@ -585,7 +603,7 @@ void Rndr::WebApplication::OnDomFocus(bool has_focus)
             Event queued;
             queued.kind = EventKind::ButtonUp;
             queued.primitive = static_cast<InputPrimitive>(i);
-            m_events.PushBack(queued);
+            RNDR_LOG_IF_FAILED(m_events.PushBack(queued));
         }
     }
 }
@@ -597,7 +615,7 @@ void Rndr::WebApplication::OnDomPointerLockChange(bool is_locked)
     m_is_pointer_lock_requested = false;
     if (is_locked && !m_generic_windows.IsEmpty())
     {
-        m_cursor_position = m_generic_windows[0]->GetSize() / 2;
+        m_cursor_position = (*m_generic_windows[0])->GetSize() / 2;
     }
 }
 
@@ -651,7 +669,7 @@ Opal::Expected<Opal::StringUtf8, Rndr::ErrorCode> Rndr::WebApplication::GetClipb
 Opal::DynamicArray<Rndr::MonitorInfo> Rndr::WebApplication::GetMonitors() const
 {
     Opal::DynamicArray<MonitorInfo> monitors;
-    monitors.PushBack(GetPrimaryMonitor());
+    RNDR_LOG_IF_FAILED(monitors.PushBack(GetPrimaryMonitor()));
     return monitors;
 }
 

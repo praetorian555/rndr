@@ -295,7 +295,8 @@ public:
             return;
         }
         const Canvas::Texture& depth = context.GetDepthStencilTexture();
-        m_owned_views.PushBack(wgpuTextureCreateView(depth.GetNativeHandle(), nullptr));
+        const WGPUTextureView depth_view = wgpuTextureCreateView(depth.GetNativeHandle(), nullptr);
+        RNDR_LOG_IF_FAILED(m_owned_views.PushBack(depth_view));
 
         m_target.valid = true;
         m_target.width = static_cast<i32>(wgpuTextureGetWidth(m_surface_texture));
@@ -303,7 +304,7 @@ public:
         m_target.color_count = 1;
         m_target.color_views[0] = color_view;
         m_target.color_formats[0] = color_format;
-        m_target.depth_view = m_owned_views.Back();
+        m_target.depth_view = depth_view;
         m_target.depth_format = ToWebFormat(depth.GetDesc().format);
         if (depth.GetDesc().width != m_target.width || depth.GetDesc().height != m_target.height)
         {
@@ -341,8 +342,9 @@ public:
         out_format = context.GetColorFormat() == Canvas::Format::SRGBA8 ? WGPUTextureFormat_RGBA8UnormSrgb : WGPUTextureFormat_RGBA8Unorm;
         WGPUTextureViewDescriptor desc = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
         desc.format = out_format;
-        m_owned_views.PushBack(wgpuTextureCreateView(m_surface_texture, &desc));
-        return m_owned_views.Back();
+        const WGPUTextureView view = wgpuTextureCreateView(m_surface_texture, &desc);
+        RNDR_LOG_IF_FAILED(m_owned_views.PushBack(view));
+        return view;
     }
 
     /** A viewport as OpenGL takes it, from the lower-left corner, which WebGPU takes from the upper left. */
@@ -504,8 +506,9 @@ public:
             WGPUTextureViewDescriptor view_desc = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
             view_desc.dimension = WGPUTextureViewDimension_2D;
             view_desc.mipLevelCount = 1;
-            m_owned_views.PushBack(wgpuTextureCreateView(texture.GetNativeHandle(), &view_desc));
-            source = {texture.GetNativeHandle(), m_owned_views.Back(), ToWebFormat(desc.format), desc.width, desc.height, 0, 0,
+            const WGPUTextureView view = wgpuTextureCreateView(texture.GetNativeHandle(), &view_desc);
+            RNDR_LOG_IF_FAILED(m_owned_views.PushBack(view));
+            source = {texture.GetNativeHandle(), view, ToWebFormat(desc.format), desc.width, desc.height, 0, 0,
                       desc.sample_count > 1};
         }
         else
@@ -825,7 +828,7 @@ void Rndr::Canvas::DrawList::Blit(const Texture& source, i32 src_x, i32 src_y, i
     Impl::BlitCommand cmd = MakeBlit(src_x, src_y, src_width, src_height, dst_x, dst_y, dst_width, dst_height, filter);
     cmd.source = &source;
     cmd.destination_target = &destination;
-    m_commands.PushBack(std::move(cmd));
+    RNDR_LOG_IF_FAILED(m_commands.PushBack(std::move(cmd)));
 }
 
 void Rndr::Canvas::DrawList::Blit(const RenderTarget& source, const RenderTarget& destination, TextureFilter filter)
@@ -841,7 +844,7 @@ void Rndr::Canvas::DrawList::Blit(const RenderTarget& source, i32 src_x, i32 src
     Impl::BlitCommand cmd = MakeBlit(src_x, src_y, src_width, src_height, dst_x, dst_y, dst_width, dst_height, filter);
     cmd.source_target = &source;
     cmd.destination_target = &destination;
-    m_commands.PushBack(std::move(cmd));
+    RNDR_LOG_IF_FAILED(m_commands.PushBack(std::move(cmd)));
 }
 
 void Rndr::Canvas::DrawList::Blit(const Texture& source, const Context& destination, TextureFilter filter)
@@ -856,7 +859,7 @@ void Rndr::Canvas::DrawList::Blit(const Texture& source, i32 src_x, i32 src_y, i
     Impl::BlitCommand cmd = MakeBlit(src_x, src_y, src_width, src_height, dst_x, dst_y, dst_width, dst_height, filter);
     cmd.source = &source;
     cmd.destination_context = &destination;
-    m_commands.PushBack(std::move(cmd));
+    RNDR_LOG_IF_FAILED(m_commands.PushBack(std::move(cmd)));
 }
 
 void Rndr::Canvas::DrawList::Blit(const RenderTarget& source, const Context& destination, TextureFilter filter)
@@ -871,7 +874,7 @@ void Rndr::Canvas::DrawList::Blit(const RenderTarget& source, i32 src_x, i32 src
     Impl::BlitCommand cmd = MakeBlit(src_x, src_y, src_width, src_height, dst_x, dst_y, dst_width, dst_height, filter);
     cmd.source_target = &source;
     cmd.destination_context = &destination;
-    m_commands.PushBack(std::move(cmd));
+    RNDR_LOG_IF_FAILED(m_commands.PushBack(std::move(cmd)));
 }
 
 void Rndr::Canvas::DrawList::WriteTimestamp(TimestampQuery&)
@@ -891,7 +894,7 @@ void Rndr::Canvas::DrawList::Execute()
         Executor executor;
         for (u64 i = 0; i < m_commands.GetSize(); ++i)
         {
-            m_commands[i].Visit(Opal::Overloaded{
+            m_commands[i]->Visit(Opal::Overloaded{
                 [&executor](const Impl::SetViewportCommand& c) { executor.SetViewport(c.x, c.y, c.width, c.height); },
                 [&executor](const Impl::SetRenderTargetCommand& c) { executor.SetTarget(c.target.Get()); },
                 [&executor](const Impl::SetContextCommand& c) { executor.SetTarget(c.context.Get()); },

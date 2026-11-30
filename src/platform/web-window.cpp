@@ -80,7 +80,13 @@ Opal::Expected<Opal::ScopePtr<Rndr::GenericWindow>, Rndr::ErrorCode> Rndr::WebWi
         return ResultType(ErrorCode::InvalidArgument);
     }
     Opal::ScopePtr<GenericWindow> window = Opal::MakeScoped<GenericWindow, WebWindow>(Opal::GetDefaultAllocator(), CreateKey{}, desc);
-    static_cast<WebWindow*>(window.Get())->Initialize();
+    if (!window.IsValid())
+    {
+        return ResultType(ErrorCode::OutOfMemory);
+    }
+    auto* web_window = static_cast<WebWindow*>(window.Get());
+    OPAL_TRY(web_window->m_selector.Assign(desc.web_canvas_selector != nullptr ? desc.web_canvas_selector : ""));
+    web_window->Initialize();
     g_is_window_live = true;
     return ResultType(std::move(window));
 }

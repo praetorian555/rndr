@@ -82,7 +82,7 @@ public:
     {
         using ContextRef = Opal::Ref<Rndr::Canvas::Context>;
         Rndr::Canvas::BitmapTextRendererDesc text_desc;
-        text_desc.font_file_path = Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/OpenSans.ttf");
+        text_desc.font_file_path = Opal::StringUtf8::Create(RNDR_CORE_ASSETS_DIR "/OpenSans.ttf").GetValue();
         text_desc.font_size = 18.0f * static_cast<Rndr::f32>(emscripten_get_device_pixel_ratio());
         auto sky = Rndr::Canvas::CubemapRenderer::Create(ContextRef(m_context));
         auto grid = Rndr::Canvas::GridRenderer::Create(ContextRef(m_context));
@@ -90,7 +90,7 @@ public:
         auto text = Rndr::Canvas::BitmapTextRenderer::Create(ContextRef(m_context), text_desc);
         auto pbr = Rndr::Canvas::PbrRenderer::Create(ContextRef(m_context));
         const Rndr::Canvas::TextureDesc checker_desc{.wrap_u = Rndr::Canvas::TextureWrap::Repeat, .wrap_v = Rndr::Canvas::TextureWrap::Repeat};
-        auto checker = Rndr::Canvas::Texture::FromFile(Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/default-texture.png"), checker_desc, true);
+        auto checker = Rndr::Canvas::Texture::FromFile(Opal::StringUtf8::Create(RNDR_CORE_ASSETS_DIR "/default-texture.png").GetValue(), checker_desc, true);
         if (!sky.HasValue() || !grid.HasValue() || !shapes.HasValue() || !text.HasValue() || !pbr.HasValue() || !checker.HasValue())
         {
             return false;
@@ -106,7 +106,7 @@ public:
         // everything, and lights the PBR objects from all around.
         Rndr::Canvas::TextureDesc sky_desc;
         sky_desc.use_mips = true;
-        auto sky_texture = Rndr::Canvas::Texture::FromEquirectangular(Opal::StringUtf8(RNDR_CORE_ASSETS_DIR "/Panorama_Sky_04-512x512.png"), 0, sky_desc);
+        auto sky_texture = Rndr::Canvas::Texture::FromEquirectangular(Opal::StringUtf8::Create(RNDR_CORE_ASSETS_DIR "/Panorama_Sky_04-512x512.png").GetValue(), 0, sky_desc);
         if (!sky_texture.HasValue())
         {
             return false;
@@ -228,7 +228,7 @@ private:
         std::snprintf(stats, sizeof(stats), "%.0f fps   camera %.1f, %.1f, %.1f   speed %.0f", static_cast<double>(m_fps.GetFramesPerSecond()),
                       static_cast<double>(position.x), static_cast<double>(position.y), static_cast<double>(position.z),
                       static_cast<double>(m_move_speed));
-        m_text.DrawText(Opal::StringUtf8(stats), Rndr::Vector2f(12 * scale, top - 50 * scale), k_ring_color);
+        m_text.DrawText(stats, Rndr::Vector2f(12 * scale, top - 50 * scale), k_ring_color);
 
         // Seen from above: world x to the right, world z down, as the grid's red and blue axes run.
         const Rndr::Point2f center(64 * scale, 64 * scale);
