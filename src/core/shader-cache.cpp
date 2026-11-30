@@ -68,7 +68,7 @@ bool ReadString(Opal::ArrayView<const Rndr::u8> blob, Rndr::u64& cursor, Opal::S
     {
         return false;
     }
-    if (out_value.Assign(reinterpret_cast<const char*>(blob.GetData() + cursor), size) != Opal::ErrorCode::Success)
+    if (out_value.Assign(Opal::StringViewUtf8(reinterpret_cast<const char*>(blob.GetData() + cursor), size)) != Opal::ErrorCode::Success)
     {
         return false;
     }
@@ -132,8 +132,8 @@ Rndr::ShaderCache::ShaderCache(Opal::StringViewUtf8 directory)
             Opal::Expected<Opal::DynamicArray<u8>, Opal::ErrorCode> tag = Opal::ReadFileAsBytes(tag_path);
             if (tag.HasValue())
             {
-                RNDR_LOG_IF_FAILED(
-                    m_directory_build_tag.Assign(reinterpret_cast<const char*>(tag.GetValue().GetData()), tag.GetValue().GetSize()));
+                RNDR_LOG_IF_FAILED(m_directory_build_tag.Assign(
+                    Opal::StringViewUtf8(reinterpret_cast<const char*>(tag.GetValue().GetData()), tag.GetValue().GetSize())));
             }
         }
         return;

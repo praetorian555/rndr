@@ -9,6 +9,7 @@
 
 #include "opal/container/array-view.h"
 #include "opal/paths.h"
+#include "opal/scope-guard.h"
 
 #include "rndr/math.hpp"
 #endif
@@ -26,7 +27,16 @@ Rndr::ErrorCode Rndr::Forge::LoadMesh(const Opal::StringUtf8& file_path, Mesh& o
                                        aiProcess_RemoveRedundantMaterials | aiProcess_FindDegenerates | aiProcess_FindInvalidData |
                                        aiProcess_GenUVCoords | aiProcess_CalcTangentSpace;
     const aiScene* scene = aiImportFile(*file_path, k_ai_process_flags);
-    if (scene == nullptr || !scene->HasMeshes())
+    if (scene == nullptr)
+    {
+        RNDR_LOG_ERROR("Forge: the mesh file could not be loaded or holds no mesh: {}", file_path.GetData());
+        return ErrorCode::FileNotFound;
+    }
+    OPAL_DEFER
+    {
+        aiReleaseImport(scene);
+    };
+    if (!scene->HasMeshes())
     {
         RNDR_LOG_ERROR("Forge: the mesh file could not be loaded or holds no mesh: {}", file_path.GetData());
         return ErrorCode::FileNotFound;
@@ -35,19 +45,16 @@ Rndr::ErrorCode Rndr::Forge::LoadMesh(const Opal::StringUtf8& file_path, Mesh& o
     const aiMesh* ai_mesh = scene->mMeshes[0];
     if (ai_mesh->mVertices == nullptr)
     {
-        aiReleaseImport(scene);
         RNDR_LOG_ERROR("Forge: the mesh has no position data");
         return ErrorCode::UnsupportedFormat;
     }
     if (ai_mesh->mNormals == nullptr)
     {
-        aiReleaseImport(scene);
         RNDR_LOG_ERROR("Forge: the mesh has no normal data");
         return ErrorCode::UnsupportedFormat;
     }
     if (ai_mesh->mTextureCoords[0] == nullptr)
     {
-        aiReleaseImport(scene);
         RNDR_LOG_ERROR("Forge: the mesh has no UV data");
         return ErrorCode::UnsupportedFormat;
     }
@@ -87,7 +94,6 @@ Rndr::ErrorCode Rndr::Forge::LoadMesh(const Opal::StringUtf8& file_path, Mesh& o
         }
     }
 
-    aiReleaseImport(scene);
     return ErrorCode::Success;
 #endif
 }
