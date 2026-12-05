@@ -9,7 +9,7 @@ on:
 # Every job builds with builder from builder.json and rndr.rules.cpp, which pin every dependency, opal included. Each job
 # checks rndr out into rndr/ and builds from there.
 env:
-  BUILDER_VERSION: 0.7.0
+  BUILDER_VERSION: 0.7.1
 
 jobs:
   build-and-test:
@@ -269,16 +269,6 @@ jobs:
           mkdir -p ~/.android
           keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey \
             -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
-
-      # builder 0.7.0 unpacks every archive with the tar on PATH, and GNU tar cannot read the validation layers' zip.
-      # bsdtar reads zips and tarballs alike, as Windows' tar does.
-      - name: Put bsdtar first as tar
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libarchive-tools
-          mkdir -p "$RUNNER_TEMP/bsdtar"
-          ln -s "$(command -v bsdtar)" "$RUNNER_TEMP/bsdtar/tar"
-          echo "$RUNNER_TEMP/bsdtar" >> "$GITHUB_PATH"
 
       # The modern_vulkan APK carries Suzanne, which fetch-sample-data.py puts under assets/sample-models along with
       # every other glTF sample. Only Suzanne's four files are taken here, at a pinned commit.
