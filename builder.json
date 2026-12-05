@@ -16,8 +16,8 @@
     },
     "dependencies": {
         "opal": {
-            "url": "https://github.com/praetorian555/opal/archive/refs/tags/opal-0.12.0.tar.gz",
-            "sha256": "bd85433f7cfea9b1eca3e7ce5140da2fa91ca118ab47cb8ae5a8f82550692b3f"
+            "url": "https://github.com/praetorian555/opal/archive/refs/tags/opal-0.13.0.tar.gz",
+            "sha256": "161b53a0a05b8e8652f85073ec195ffed71f43970456802f675df7c0e6117ba8"
         },
         "imgui": {
             "url": "https://github.com/ocornut/imgui/archive/f5befd2d29e66809cd1110a152e375a7f1981f06.tar.gz",
