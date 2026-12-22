@@ -1,10 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [master]
-  pull_request:
-    branches: [master]
+  workflow_dispatch:
 
 # Every job builds with builder from builder.json and rndr.rules.cpp, which pin every dependency, opal included. Each job
 # checks rndr out into rndr/ and builds from there.

@@ -3,15 +3,17 @@
 Two rendering APIs live side by side: **Canvas** (OpenGL 4.5, high level, on by default) and **Forge**
 (Vulkan, low level, off by default: `-Dforge=true`). Current work is on Forge.
 
-`Opal::` is first-party — [praetorian555/opal](https://github.com/praetorian555/opal), pinned by tag and
-sha256 in `builder.json`. It is not a third-party dependency, and it is not edited from this repo.
+`Opal::` is first-party — [praetorian555/opal](https://github.com/praetorian555/opal), followed on
+its `main` branch in `builder.json`. The commit every build takes is recorded in `builder.lock.json`, which is
+committed too; `builder update opal` moves it to the newest one. It is not a third-party dependency, and it is
+not edited from this repo.
 
 Read its source locally rather than on GitHub, which serves whatever `main` is today and not the commit
-this build is pinned to. builder unpacks it into its package cache under the pin's sha256, so the directory
-changes with the pin:
+this build is pinned to. builder keeps it in its package cache under the recorded commit, so the directory
+changes with the lock file (`BUILDER_CACHE_DIR` moves the cache when set):
 
-    %LOCALAPPDATA%\builder\packages\<sha256>\opal-opal-<version>    # Windows
-    ~/.cache/builder/packages/<sha256>/opal-opal-<version>          # Linux, WSL
+    %LOCALAPPDATA%\builder\packages\git-<commit>    # Windows
+    ~/.cache/builder/packages/git-<commit>          # Linux, WSL
 
 Worth doing before relying on any `Opal::` behaviour that is not obvious from the call site — whether a
 container's size constructor value-initializes, whether a move steals the buffer, what `GetData()` returns.

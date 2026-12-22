@@ -1,0 +1,10 @@
+{
+    "version": 1,
+    "packages": {
+        "opal": {
+            "git": "https://github.com/praetorian555/opal",
+            "branch": "main",
+            "commit": "e2dfbc9309ba4c095958dd7173524401062abddd"
+        }
+    }
+}
