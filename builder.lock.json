@@ -4,7 +4,7 @@
         "opal": {
             "git": "https://github.com/praetorian555/opal",
             "branch": "main",
-            "commit": "e2dfbc9309ba4c095958dd7173524401062abddd"
+            "commit": "10d808aa064198923dc40c26481c559ce863985c"
         }
     }
 }
