@@ -22,11 +22,11 @@
 #include "rndr/forge/descriptor-set.hpp"
 #include "rndr/forge/device.hpp"
 #include "rndr/forge/frame-context.hpp"
+#include "rndr/forge/gpu-profiler.hpp"
 #include "rndr/forge/graphics-context.hpp"
 #include "rndr/forge/mesh.hpp"
 #include "rndr/forge/physical-device.hpp"
 #include "rndr/forge/pipeline.hpp"
-#include "rndr/forge/query.hpp"
 #include "rndr/forge/shader.hpp"
 #include "rndr/forge/swap-chain.hpp"
 #include "rndr/forge/synchronization.hpp"
@@ -205,21 +205,8 @@ void Run(android_app* android_application)
     Rndr::Forge::FrameContext frame_context = Require(
         Rndr::Forge::FrameContext::Create(device, swap_chain, graphics_queue, present_queue, {.frames_in_flight = k_frames_in_flight}));
 
-    // One pool per frame in flight, two timestamps each: one at the top of the frame and one at the bottom.
-    // Per frame rather than shared, because the frame that reads a result must not be the frame writing it.
-    Opal::InPlaceArray<Rndr::Forge::TimestampQueryPool, k_frames_in_flight> gpu_timers;
-    for (i32 i = 0; i < k_frames_in_flight; i++)
-    {
-        *gpu_timers[i] = Require(Rndr::Forge::TimestampQueryPool::Create(device, {.query_count = 2}));
-    }
-    RequireOk(Rndr::Forge::ImmediateSubmit(device, graphics_queue,
-                                           [&](Rndr::Forge::CommandBuffer& command_buffer)
-                                           {
-                                               for (i32 i = 0; i < k_frames_in_flight; i++)
-                                               {
-                                                   RequireOk(command_buffer.CmdResetQueryPool(*gpu_timers[i]));
-                                               }
-                                           }));
+    Rndr::Forge::GpuProfiler gpu_profiler =
+        Require(Rndr::Forge::GpuProfiler::Create(device, {.frames_in_flight = k_frames_in_flight, .name = "Graphics queue"}));
 
     const Opal::StringUtf8 albedo_texture_path = Opal::Paths::Combine(model_directory, "Suzanne_BaseColor.png").GetValue();
     const Opal::StringUtf8 metallic_roughness_texture_path =
@@ -310,7 +297,6 @@ void Run(android_app* android_application)
     for (i32 i = 0; i < k_frames_in_flight; ++i)
     {
         Rndr::Forge::SetDebugName(device, *m_per_frame_buffers[i], "per frame shader data");
-        Rndr::Forge::SetDebugName(device, *gpu_timers[i], "frame timing");
     }
 
     // Android takes the activity's window away in the background and hands back a new one, and a surface is
@@ -444,6 +430,7 @@ void Run(android_app* android_application)
 
     Rndr::f32 delta_seconds = 0.016f;
     f64 gpu_milliseconds = 0.0;
+    Rndr::u64 frame_number = 0;
     f64 last_title_update_seconds = 0.0;
     while (!window->IsClosed())
     {
@@ -483,16 +470,6 @@ void Run(android_app* android_application)
         }
         const u32 frame_index = frame_context.GetFrameIndex();
 
-        // BeginFrame has already waited on the fence of this slot, so the timestamps this pool holds are the
-        // ones written k_frames_in_flight frames ago and are there to read without stalling. Read them
-        // before the reset below throws them away. The first frames have nothing in the pool yet and say so.
-        const Rndr::Forge::TimestampQueryPool& gpu_timer = *gpu_timers[frame_index];
-        f64 measured_gpu_ms = 0.0;
-        if (gpu_timer.TryGetElapsedMilliseconds(0, 1, measured_gpu_ms).GetValueOr(false))
-        {
-            gpu_milliseconds = measured_gpu_ms;
-        }
-
         // Everything is rendered at the size of the swap chain, which can lag a frame behind the size of the window.
         const Rndr::Vector2i render_size = frame_context.GetRenderSize();
         const f32 render_width = static_cast<f32>(render_size.x);
@@ -512,55 +489,57 @@ void Run(android_app* android_application)
 
         auto& command_buffer = Require(frame_context.GetCommandBuffer());
 
-        // A pool holds undefined values until it is reset, so the reset comes first every frame, and the two
-        // timestamps around the frame's work measure the span between them: from the moment the device
-        // reaches the top of this command buffer to the moment everything in it has finished.
-        RequireOk(command_buffer.CmdResetQueryPool(gpu_timer));
-        RequireOk(command_buffer.CmdWriteTimestamp(gpu_timer, 0, Rndr::Forge::PipelineStageBits::PipelineStart));
-
-        // Make sure our color and depth attachment are ready and in proper layout. Neither says what it is
-        // coming from: the swap chain texture is undefined again after every acquire, and the depth texture
-        // remembers the attachment layout the previous frame left it in.
-        const Rndr::Forge::TextureBarrier barriers[2] = {
-            Require(Rndr::Forge::TextureBarrier::ToColorAttachment(Require(frame_context.GetColorTexture()))),
-            Require(Rndr::Forge::TextureBarrier::ToDepthStencilAttachment(swap_chain.GetDepthTexture()))};
-        RequireOk(command_buffer.CmdTextureBarriers({barriers, 2}));
-
-        // Configure attachments, what happens when they are loaded and how they are stored after rendering
-        // Do the actual draw calls
-        const Rndr::Forge::RenderingDesc rendering_desc{
-            .render_area_extent = render_size,
-            .color_attachments = Opal::DynamicArray<Rndr::Forge::RenderingAttachmentDesc>::Create(
-                                     {Rndr::Forge::RenderingAttachmentDesc{.texture = Require(frame_context.GetColorTexture()),
-                                                                           .load_operation = Rndr::Forge::AttachmentLoadOperation::Clear,
-                                                                           .store_operation = Rndr::Forge::AttachmentStoreOperation::Store,
-                                                                           .clear_value = Rndr::Vector4f{0.0f, 0.0f, 0.2f, 1.0f}}})
-                                     .GetValue(),
-            .depth_attachment =
-                Rndr::Forge::RenderingAttachmentDesc{.texture = swap_chain.GetDepthTexture(),
-                                                     .load_operation = Rndr::Forge::AttachmentLoadOperation::Clear,
-                                                     .store_operation = Rndr::Forge::AttachmentStoreOperation::DontCare,
-                                                     .clear_value = Rndr::Forge::DepthStencilClearValue{.depth = 1.0f, .stencil = 0}}};
+        RequireOk(gpu_profiler.BeginFrame(command_buffer, frame_index, frame_number++));
+        const Rndr::Forge::GpuFrameTimings& gpu_timings = gpu_profiler.GetLastFrame();
+        if (gpu_timings.is_available)
         {
-            // A capture shows everything between the two braces as one collapsible "forward pass" instead of
-            // as a run of loose draws. The guard closes the region even if something below throws.
-            const Rndr::Forge::ScopedDebugLabel forward_pass(command_buffer, "forward pass", {0.2f, 0.6f, 1.0f, 1.0f});
-            RequireOk(command_buffer.CmdBeginRendering(rendering_desc));
-            RequireOk(command_buffer.CmdSetViewport(Rndr::Vector2f::Zero(), {render_width, render_height}));
-            RequireOk(command_buffer.CmdSetScissor(Rndr::Vector2i::Zero(), render_size));
-            RequireOk(command_buffer.CmdBindVertexBuffer(mesh_buffer, 0));
-            RequireOk(command_buffer.CmdBindIndexBuffer(mesh_buffer, mesh.vertex_count * mesh.vertex_size, Rndr::IndexSize::uint32));
-            RequireOk(command_buffer.CmdBindPipeline(pipeline));
-            RequireOk(command_buffer.CmdBindDescriptorSet(pipeline, descriptor_set));
-            VkDeviceAddress device_address = m_per_frame_buffers[frame_index]->GetNativeDeviceAddress();
-            RequireOk(command_buffer.CmdPushConstants(pipeline, Rndr::ShaderTypeBits::Vertex, Opal::AsBytes(device_address)));
-            RequireOk(command_buffer.CmdDrawIndexed(mesh.index_count, 3));
-            RequireOk(command_buffer.CmdEndRendering());
+            gpu_milliseconds = gpu_timings.scopes[0]->duration_milliseconds;
         }
 
-        // The closing half of the span. PipelineEnd waits for everything recorded above to finish, so the
-        // difference from the first timestamp covers the whole frame rather than a slice of it.
-        RequireOk(command_buffer.CmdWriteTimestamp(gpu_timer, 1, Rndr::Forge::PipelineStageBits::PipelineEnd));
+        {
+            RNDR_GPU_PROFILE_SCOPE(command_buffer, "frame");
+
+            // Make sure our color and depth attachment are ready and in proper layout. Neither says what it is
+            // coming from: the swap chain texture is undefined again after every acquire, and the depth texture
+            // remembers the attachment layout the previous frame left it in.
+            const Rndr::Forge::TextureBarrier barriers[2] = {
+                Require(Rndr::Forge::TextureBarrier::ToColorAttachment(Require(frame_context.GetColorTexture()))),
+                Require(Rndr::Forge::TextureBarrier::ToDepthStencilAttachment(swap_chain.GetDepthTexture()))};
+            RequireOk(command_buffer.CmdTextureBarriers({barriers, 2}));
+
+            // Configure attachments, what happens when they are loaded and how they are stored after rendering
+            // Do the actual draw calls
+            const Rndr::Forge::RenderingDesc rendering_desc{
+                .render_area_extent = render_size,
+                .color_attachments = Opal::DynamicArray<Rndr::Forge::RenderingAttachmentDesc>::Create(
+                                         {Rndr::Forge::RenderingAttachmentDesc{.texture = Require(frame_context.GetColorTexture()),
+                                                                               .load_operation = Rndr::Forge::AttachmentLoadOperation::Clear,
+                                                                               .store_operation = Rndr::Forge::AttachmentStoreOperation::Store,
+                                                                               .clear_value = Rndr::Vector4f{0.0f, 0.0f, 0.2f, 1.0f}}})
+                                         .GetValue(),
+                .depth_attachment =
+                    Rndr::Forge::RenderingAttachmentDesc{.texture = swap_chain.GetDepthTexture(),
+                                                         .load_operation = Rndr::Forge::AttachmentLoadOperation::Clear,
+                                                         .store_operation = Rndr::Forge::AttachmentStoreOperation::DontCare,
+                                                         .clear_value = Rndr::Forge::DepthStencilClearValue{.depth = 1.0f, .stencil = 0}}};
+            {
+                // A capture shows everything between the two braces as one collapsible "forward pass" instead of
+                // as a run of loose draws. The guard closes the region even if something below throws.
+                RNDR_GPU_PROFILE_SCOPE(command_buffer, "forward pass");
+                RequireOk(command_buffer.CmdBeginRendering(rendering_desc));
+                RequireOk(command_buffer.CmdSetViewport(Rndr::Vector2f::Zero(), {render_width, render_height}));
+                RequireOk(command_buffer.CmdSetScissor(Rndr::Vector2i::Zero(), render_size));
+                RequireOk(command_buffer.CmdBindVertexBuffer(mesh_buffer, 0));
+                RequireOk(command_buffer.CmdBindIndexBuffer(mesh_buffer, mesh.vertex_count * mesh.vertex_size, Rndr::IndexSize::uint32));
+                RequireOk(command_buffer.CmdBindPipeline(pipeline));
+                RequireOk(command_buffer.CmdBindDescriptorSet(pipeline, descriptor_set));
+                VkDeviceAddress device_address = m_per_frame_buffers[frame_index]->GetNativeDeviceAddress();
+                RequireOk(command_buffer.CmdPushConstants(pipeline, Rndr::ShaderTypeBits::Vertex, Opal::AsBytes(device_address)));
+                RequireOk(command_buffer.CmdDrawIndexed(mesh.index_count, 3));
+                RequireOk(command_buffer.CmdEndRendering());
+            }
+        }
+        RequireOk(gpu_profiler.EndFrame(command_buffer));
 
         // Transitions the texture to Present, ends the command buffer, submits it and presents.
         (void)Require(frame_context.EndFrame());
