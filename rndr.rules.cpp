@@ -572,8 +572,13 @@ static void LinkSharedRndr(Builder::Rules::TargetRules& t, const Builder::Rules:
 
 BUILDER_TARGET(rndr, t, c)
 {
-    t.kind = c.GetBool("shared") ? TargetKind::SharedLibrary : TargetKind::StaticLibrary;
+    t.kind = TargetKind::StaticLibrary;
     t.modules = {"Rndr"};
+    if (c.GetBool("shared"))
+    {
+        t.kind = TargetKind::SharedLibrary;
+        t.shared_libraries = {"opal::Opal"};
+    }
 }
 
 // Built wherever a shader compiler runs, which is where its steps run: for the host itself, or in the host

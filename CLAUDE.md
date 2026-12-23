@@ -56,11 +56,12 @@ see the Vulkan 1.1 section of [docs/forge.md](docs/forge.md). It lives in its ow
 A change to device creation, the commands Forge calls or the shader compiler is only checked once the `[forge]`
 suite passes in both.
 
-`-Dshared=true` builds rndr as `rndr.dll` or `librndr.so`, on Windows and Linux, with everything it links inside it, Opal
-and ImGui included; `rndr_test` and the samples then link it. Keep it in its own directory, `build/builder-shared`. It does
-nothing in a package that depends on rndr: builder links only shared libraries of the same package, so there the `Rndr`
-module goes in a `SharedLibrary` target of the package's own. What the library exports is marked in the headers, and a
-missing mark fails only the link of a shared build:
+`-Dshared=true` builds rndr as `rndr.dll` or `librndr.so`, on Windows and Linux, and Opal as a library of its own beside it,
+`Opal.dll` or `libOpal.so`. Everything else rndr links is inside rndr's, ImGui included. `rndr_test` and the samples then
+link both; `rndr_bake` stays static. Keep it in its own directory, `build/builder-shared`. It needs a builder newer than
+0.11.0, which cannot link a dependency's shared library. A package that depends on rndr sets `"shared": true` in its options
+for rndr and lists `rndr::rndr` in the `shared_libraries` of each target, which brings Opal's library too. What rndr's
+library exports is marked in the headers, and a missing mark fails only the link of a shared build:
 
 - a class with a member defined in `src/` is `class RNDR_API Name`, and a free function defined there gets `RNDR_API`
   before its type, on a `friend` declaration too. `log.hpp` uses `RNDR_LOG_API`, and `shader-compiler.hpp` and
