@@ -8,11 +8,14 @@
 #include "opal/container/ref.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/forge/forward.hpp"
 #include "rndr/forge/types.hpp"
 #include "rndr/graphics-types.hpp"
 #include "rndr/math.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Forge
 {
@@ -24,7 +27,7 @@ struct PushConstantRange
     u32 size = 0;
 };
 
-struct VertexInputDesc : Opal::ClonableBase<VertexInputDesc>
+struct RNDR_API VertexInputDesc : Opal::ClonableBase<VertexInputDesc>
 {
     struct Attribute
     {
@@ -76,7 +79,8 @@ struct VertexInputDesc : Opal::ClonableBase<VertexInputDesc>
  * Saves repeating an offset and a size that the shader already fixed. A graphics pipeline given ranges of
  * its own checks them against the same reflection either way.
  */
-[[nodiscard]] Opal::DynamicArray<PushConstantRange> PushConstantRangesFromShaders(Opal::ArrayView<const Opal::Ref<const Shader>> shaders);
+[[nodiscard]] RNDR_API Opal::DynamicArray<PushConstantRange> PushConstantRangesFromShaders(
+    Opal::ArrayView<const Opal::Ref<const Shader>> shaders);
 
 struct RasterizerDesc
 {
@@ -290,7 +294,7 @@ struct ComputePipelineDesc
     Opal::DynamicArray<SpecializationConstant> specialization;
 };
 
-class Pipeline
+class RNDR_API Pipeline
 {
 public:
     Pipeline() = default;
@@ -343,3 +347,5 @@ private:
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

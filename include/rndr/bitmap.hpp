@@ -3,8 +3,11 @@
 #include "opal/container/expected.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/graphics-types.hpp"
 #include "rndr/pixel-format.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -13,7 +16,7 @@ namespace Rndr
  * Helper class to store image data in the CPU memory including the mips if provided. It can also be used to read values of individual
  * pixels as well as to change them.
  */
-class Bitmap
+class RNDR_API Bitmap
 {
 public:
     /**
@@ -131,3 +134,5 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

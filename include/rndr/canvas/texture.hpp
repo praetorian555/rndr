@@ -8,10 +8,13 @@
 #include "rndr/canvas/format.hpp"
 #include "rndr/definitions.hpp"
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 
 #if RNDR_WEB
 #include "rndr/canvas/web.hpp"
 #endif
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -132,7 +135,7 @@ struct TextureDesc
 /**
  * GPU texture resource. Move-only, RAII.
  */
-class Texture
+class RNDR_API Texture
 {
 public:
     Texture() = default;
@@ -342,3 +345,5 @@ private:
 
 }  // namespace Canvas
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

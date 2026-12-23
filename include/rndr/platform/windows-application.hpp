@@ -3,6 +3,7 @@
 #include "opal/container/dynamic-array.h"
 
 #include "rndr/definitions.hpp"
+#include "rndr/export.h"
 #include "rndr/generic-window.hpp"
 #include "rndr/input-primitives.hpp"
 #include "rndr/platform-application.hpp"
@@ -15,6 +16,8 @@
 
 struct ISpVoice;
 
+OPAL_START_EXPORTED_TYPES
+
 namespace Rndr
 {
 
@@ -26,7 +29,7 @@ struct WindowsDeferredMessage
     LPARAM param_l;
 };
 
-class WindowsApplication : public PlatformApplication
+class RNDR_API WindowsApplication : public PlatformApplication
 {
 public:
     WindowsApplication(struct SystemMessageHandler* message_handler);
@@ -94,6 +97,8 @@ private:
 namespace RndrPrivate
 {
 #if RNDR_WINDOWS
-LRESULT CALLBACK WindowProc(HWND window_handle, UINT msg_code, WPARAM param_w, LPARAM param_l);
+RNDR_API LRESULT CALLBACK WindowProc(HWND window_handle, UINT msg_code, WPARAM param_w, LPARAM param_l);
 #endif
 }  // namespace RndrPrivate
+
+OPAL_END_EXPORTED_TYPES

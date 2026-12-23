@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rndr/definitions.hpp"
+#include "rndr/export.h"
 
 #if RNDR_ANDROID
 
@@ -11,6 +12,8 @@
 #include "rndr/input-primitives.hpp"
 #include "rndr/platform-application.hpp"
 #include "rndr/platform/android-forward-def.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -27,7 +30,7 @@ class AndroidWindow;
  * through SystemMessageHandler::OnWindowNativeHandleChanged while the old handle is still valid, which is
  * the only time a surface built over it can be destroyed safely.
  */
-class AndroidApplication : public PlatformApplication
+class RNDR_API AndroidApplication : public PlatformApplication
 {
 public:
     AndroidApplication(struct SystemMessageHandler* message_handler, android_app* app);
@@ -294,5 +297,7 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES
 
 #endif  // RNDR_ANDROID

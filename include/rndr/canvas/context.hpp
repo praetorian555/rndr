@@ -6,6 +6,7 @@
 #include "rndr/canvas/format.hpp"
 #include "rndr/definitions.hpp"
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/types.hpp"
 
 #if RNDR_WEB
@@ -14,6 +15,8 @@
 #else
 #include "rndr/platform/windows-forward-def.hpp"
 #endif
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -62,7 +65,7 @@ struct ContextDesc
  *   context.Resize(new_width, new_height);
  * @endcode
  */
-class Context
+class RNDR_API Context
 {
 public:
     /**
@@ -231,3 +234,5 @@ private:
 };
 
 }  // namespace Rndr::Canvas
+
+OPAL_END_EXPORTED_TYPES

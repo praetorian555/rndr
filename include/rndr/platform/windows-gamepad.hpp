@@ -1,7 +1,10 @@
 #pragma once
 
+#include "rndr/export.h"
 #include "rndr/input-primitives.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -15,7 +18,7 @@ struct SystemMessageHandler;
  * sample. Raw values are normalized but no dead zone is applied here: dead zones belong to the
  * individual input bindings.
  */
-class WindowsGamepad
+class RNDR_API WindowsGamepad
 {
 public:
     WindowsGamepad() = default;
@@ -61,3 +64,5 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

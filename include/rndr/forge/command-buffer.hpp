@@ -11,10 +11,13 @@
 #include "opal/variant.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/forge/forward.hpp"
 #include "rndr/forge/synchronization.hpp"
 #include "rndr/forge/types.hpp"
 #include "rndr/forge/video.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Forge
 {
@@ -264,7 +267,7 @@ struct TextureCopyRegion
     Vector3i extent = {0, 0, 0};
 };
 
-class CommandBuffer
+class RNDR_API CommandBuffer
 {
 public:
     CommandBuffer() = default;
@@ -895,3 +898,5 @@ private:
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

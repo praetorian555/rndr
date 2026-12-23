@@ -6,11 +6,14 @@
 
 #include "rndr/definitions.hpp"
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/types.hpp"
 
 #if RNDR_WEB
 #include "rndr/canvas/web.hpp"
 #endif
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -31,7 +34,7 @@ enum class BufferUsage : u8
  * GPU data buffer. Updates happen on the buffer object directly, not on the DrawList, to avoid
  * ambiguity about when updates happen.
  */
-class Buffer
+class RNDR_API Buffer
 {
 public:
     Buffer() = default;
@@ -108,3 +111,5 @@ private:
 
 }  // namespace Canvas
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

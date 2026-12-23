@@ -5,11 +5,14 @@
 #include "opal/container/scope-ptr.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/generic-window.hpp"
 #include "rndr/location.hpp"
 #include "rndr/math.hpp"
 #include "rndr/monitor-info.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -27,7 +30,7 @@ struct ModifierKeysState
     bool is_caps_locked = false;
 };
 
-class PlatformApplication
+class RNDR_API PlatformApplication
 {
 public:
     PlatformApplication(struct SystemMessageHandler* message_handler) : m_message_handler(message_handler) {}
@@ -269,3 +272,5 @@ protected:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

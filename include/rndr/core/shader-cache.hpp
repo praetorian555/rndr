@@ -5,8 +5,11 @@
 #include "opal/container/dynamic-array.h"
 #include "opal/container/string.h"
 
-#include "rndr/types.hpp"
 #include "rndr/core/shader-compiler.hpp"
+#include "rndr/export.h"
+#include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -20,7 +23,7 @@ namespace Rndr
  * - the caller is handed a shader that is not the source they are reading - so the collision is spent on a
  * recompile instead.
  */
-struct ShaderCacheKey : Opal::ClonableBase<ShaderCacheKey>
+struct RNDR_API ShaderCacheKey : Opal::ClonableBase<ShaderCacheKey>
 {
     Opal::StringUtf8 source;
     Opal::StringUtf8 entry_point;
@@ -65,7 +68,7 @@ struct ShaderCacheKey : Opal::ClonableBase<ShaderCacheKey>
  * Only the compiled code is stored, not the reflection `CompileResult` carries beside it - Forge reads its
  * own reflection out of the SPIR-V, and nothing else asks the cache for anything.
  */
-class ShaderCache
+class RNDR_API ShaderCache
 {
 public:
     /** In-memory only. Nothing is written anywhere and nothing survives the object. */
@@ -135,3 +138,5 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

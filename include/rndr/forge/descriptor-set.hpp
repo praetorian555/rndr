@@ -12,10 +12,13 @@
 #include "opal/variant.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/forge/forward.hpp"
 #include "rndr/forge/types.hpp"
 #include "rndr/graphics-types.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Forge
 {
@@ -44,7 +47,7 @@ enum class DescriptorBindingFlagBits : u8
 };
 OPAL_ENUM_CLASS_FLAGS(DescriptorBindingFlagBits);
 
-struct DescriptorPoolDesc : Opal::ClonableBase<DescriptorPoolDesc>
+struct RNDR_API DescriptorPoolDesc : Opal::ClonableBase<DescriptorPoolDesc>
 {
     Opal::DynamicArray<Opal::Pair<DescriptorType, u32>> descriptor_types;
     u32 max_sets = 1;
@@ -72,7 +75,7 @@ struct DescriptorPoolDesc : Opal::ClonableBase<DescriptorPoolDesc>
     ErrorCode Add(DescriptorType descriptor_type, u32 max_size);
 };
 
-struct DescriptorSetLayoutDesc : Opal::ClonableBase<DescriptorSetLayoutDesc>
+struct RNDR_API DescriptorSetLayoutDesc : Opal::ClonableBase<DescriptorSetLayoutDesc>
 {
     struct Binding : Opal::ClonableBase<Binding>
     {
@@ -121,7 +124,7 @@ struct DescriptorSetLayoutDesc : Opal::ClonableBase<DescriptorSetLayoutDesc>
                          DescriptorBindingFlagBits flags = DescriptorBindingFlagBits::None);
 };
 
-struct DescriptorSetUpdateBinding
+struct RNDR_API DescriptorSetUpdateBinding
 {
     struct BufferInfo : Opal::ClonableBase<BufferInfo>
     {
@@ -151,7 +154,7 @@ struct DescriptorSetUpdateBinding
     DescriptorSetUpdateBinding Clone(Opal::AllocatorBase* allocator = nullptr) const;
 };
 
-class DescriptorPool
+class RNDR_API DescriptorPool
 {
 public:
     DescriptorPool() = default;
@@ -190,7 +193,7 @@ private:
     DescriptorPoolDesc m_desc;
 };
 
-class DescriptorSetLayout
+class RNDR_API DescriptorSetLayout
 {
 public:
     DescriptorSetLayout() = default;
@@ -221,7 +224,7 @@ private:
     DescriptorSetLayoutDesc m_desc;
 };
 
-class DescriptorSet
+class RNDR_API DescriptorSet
 {
 public:
     DescriptorSet() = default;
@@ -354,3 +357,5 @@ private:
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

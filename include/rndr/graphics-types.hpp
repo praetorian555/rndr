@@ -7,6 +7,7 @@
 #include "opal/enum-flags.h"
 
 #include "rndr/colors.hpp"
+#include "rndr/export.h"
 #include "rndr/math.hpp"
 #include "rndr/pixel-format.hpp"
 #include "rndr/platform/windows-forward-def.hpp"
@@ -900,34 +901,34 @@ struct BlitFrameBufferDesc
  * @param format Pixel format.
  * @return Size of a pixel in bytes.
  */
-i32 FromPixelFormatToPixelSize(PixelFormat format);
+RNDR_API i32 FromPixelFormatToPixelSize(PixelFormat format);
 
 /**
  * Returns the number of components in a given pixel format.
  * @param format Pixel format.
  * @return Number of components in a given pixel format.
  */
-i32 FromPixelFormatToComponentCount(PixelFormat format);
+RNDR_API i32 FromPixelFormatToComponentCount(PixelFormat format);
 
 /**
  * Check if for given pixel format components are stored in one byte.
  * @param format Pixel format.
  * @return True if for given pixel format components are stored in one byte.
  */
-bool IsComponentLowPrecision(PixelFormat format);
+RNDR_API bool IsComponentLowPrecision(PixelFormat format);
 
 /**
  * Check if for given pixel format components are stored in 4 bytes.
  * @param format Pixel format.
  * @return True if for given pixel format components are stored in 4 bytes.
  */
-bool IsComponentHighPrecision(PixelFormat format);
+RNDR_API bool IsComponentHighPrecision(PixelFormat format);
 
 /**
  * Returns the name of the enum field in BufferType enum as a string.
  * @param type Buffer type.
  * @return Name of the enum field in BufferType enum as a string or empty string if the value is not supported.
  */
-Opal::StringUtf8 FromBufferTypeToString(BufferType type);
+RNDR_API Opal::StringUtf8 FromBufferTypeToString(BufferType type);
 
 }  // namespace Rndr

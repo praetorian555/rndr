@@ -6,8 +6,11 @@
 #include "opal/variant.h"
 
 #include "rndr/canvas/texture.hpp"
+#include "rndr/export.h"
 #include "rndr/math.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Canvas
 {
@@ -186,7 +189,7 @@ using CommandVariant = Opal::Variant<SetViewportCommand, SetRenderTargetCommand,
  *   list.Execute();
  * @endcode
  */
-class DrawList
+class RNDR_API DrawList
 {
 public:
     DrawList() = default;
@@ -414,3 +417,5 @@ private:
 };
 
 }  // namespace Rndr::Canvas
+
+OPAL_END_EXPORTED_TYPES

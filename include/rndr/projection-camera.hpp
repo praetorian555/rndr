@@ -2,7 +2,10 @@
 
 #include "opal/math/transform.h"
 
+#include "rndr/export.h"
 #include "rndr/math.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -53,7 +56,7 @@ struct ProjectionCameraDesc
  * Represents user's point of view in the 3D world. It provides transforms from world space to
  * normalized device coordinate (NDC) space.
  */
-class ProjectionCamera
+class RNDR_API ProjectionCamera
 {
 
 public:
@@ -110,3 +113,5 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

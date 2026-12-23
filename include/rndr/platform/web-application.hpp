@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rndr/definitions.hpp"
+#include "rndr/export.h"
 
 #if RNDR_WEB
 
@@ -15,6 +16,8 @@ struct EmscriptenKeyboardEvent;
 struct EmscriptenMouseEvent;
 struct EmscriptenWheelEvent;
 
+OPAL_START_EXPORTED_TYPES
+
 namespace Rndr
 {
 
@@ -23,7 +26,7 @@ namespace Rndr
  * in a queue and reach the handlers from ProcessSystemEvents, at the point in a frame they do on the desktop. See the Application
  * on the web section of docs/canvas-web-roadmap.md.
  */
-class WebApplication : public PlatformApplication
+class RNDR_API WebApplication : public PlatformApplication
 {
 public:
     explicit WebApplication(struct SystemMessageHandler* message_handler);
@@ -130,8 +133,10 @@ private:
  * loop runs at a time, and asking for a second one drops its handler and logs an error.
  * @param handler What to run. Destroyed when its Frame returns false.
  */
-void RunFramesInBrowser(Opal::ScopePtr<FrameHandler> handler);
+RNDR_API void RunFramesInBrowser(Opal::ScopePtr<FrameHandler> handler);
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES
 
 #endif  // RNDR_WEB

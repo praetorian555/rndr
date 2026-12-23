@@ -1,6 +1,9 @@
 #pragma once
 
+#include "rndr/export.h"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -8,7 +11,7 @@ namespace Rndr
 /**
  * A simple class for counting frames per second.
  */
-class FramesPerSecondCounter
+class RNDR_API FramesPerSecondCounter
 {
 public:
     /**
@@ -33,3 +36,5 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

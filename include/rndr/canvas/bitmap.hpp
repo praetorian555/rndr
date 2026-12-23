@@ -6,7 +6,10 @@
 
 #include "rndr/canvas/context.hpp"
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/math.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -17,7 +20,7 @@ namespace Canvas
  * CPU-side image storage. Supports per-pixel read/write access.
  * The depth dimension can be used to represent layers in a 2D array texture.
  */
-class Bitmap
+class RNDR_API Bitmap
 {
 public:
     Bitmap() = default;
@@ -109,3 +112,5 @@ private:
 
 }  // namespace Canvas
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

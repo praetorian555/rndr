@@ -3,9 +3,12 @@
 #include "opal/container/ref.h"
 #include "opal/container/string.h"
 
+#include "rndr/export.h"
+#include "rndr/forge/forward.hpp"
 #include "rndr/math.hpp"
 #include "rndr/types.hpp"
-#include "rndr/forge/forward.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Forge
 {
@@ -23,29 +26,29 @@ namespace Rndr::Forge
  * handle, and one shape that names all of them beats a field on most of them.
  */
 
-void SetDebugName(const Device& device, const Buffer& buffer, Opal::StringViewUtf8 name);
-void SetDebugName(const Device& device, const Texture& texture, Opal::StringViewUtf8 name);
-void SetDebugName(const Device& device, const TextureView& view, Opal::StringViewUtf8 name);
-void SetDebugName(const Device& device, const Sampler& sampler, Opal::StringViewUtf8 name);
-void SetDebugName(const Device& device, const Shader& shader, Opal::StringViewUtf8 name);
-void SetDebugName(const Device& device, const Pipeline& pipeline, Opal::StringViewUtf8 name);
-void SetDebugName(const Device& device, const DescriptorSetLayout& layout, Opal::StringViewUtf8 name);
-void SetDebugName(const Device& device, const DescriptorPool& pool, Opal::StringViewUtf8 name);
-void SetDebugName(const Device& device, const DescriptorSet& descriptor_set, Opal::StringViewUtf8 name);
-void SetDebugName(const Device& device, const CommandBuffer& command_buffer, Opal::StringViewUtf8 name);
-void SetDebugName(const Device& device, const Fence& fence, Opal::StringViewUtf8 name);
-void SetDebugName(const Device& device, const Semaphore& semaphore, Opal::StringViewUtf8 name);
-void SetDebugName(const Device& device, const DeviceQueue& queue, Opal::StringViewUtf8 name);
-void SetDebugName(const Device& device, const TimestampQueryPool& query_pool, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const Buffer& buffer, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const Texture& texture, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const TextureView& view, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const Sampler& sampler, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const Shader& shader, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const Pipeline& pipeline, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const DescriptorSetLayout& layout, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const DescriptorPool& pool, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const DescriptorSet& descriptor_set, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const CommandBuffer& command_buffer, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const Fence& fence, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const Semaphore& semaphore, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const DeviceQueue& queue, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const TimestampQueryPool& query_pool, Opal::StringViewUtf8 name);
 
 /** Names the texture and its view together, since a message about either one wants the same name. */
-void SetDebugName(const Device& device, const SwapChain& swap_chain, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const SwapChain& swap_chain, Opal::StringViewUtf8 name);
 
 /**
  * Names every fence, semaphore and command buffer a frame context owns, each with the index of the frame or
  * the image it belongs to appended, since which of them a message is about is the useful part.
  */
-void SetDebugName(const Device& device, const FrameContext& frame_context, Opal::StringViewUtf8 name);
+RNDR_API void SetDebugName(const Device& device, const FrameContext& frame_context, Opal::StringViewUtf8 name);
 
 /**
  * A debug label region that closes itself. Opens the region on construction and closes it on destruction, so
@@ -63,7 +66,7 @@ void SetDebugName(const Device& device, const FrameContext& frame_context, Opal:
  *   }
  * @endcode
  */
-class ScopedDebugLabel
+class RNDR_API ScopedDebugLabel
 {
 public:
     // As on CmdBeginDebugLabel, the const char* overload is what a label written into the source wants: it
@@ -86,3 +89,5 @@ private:
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

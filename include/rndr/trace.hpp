@@ -1,5 +1,6 @@
 #pragma once
 
+#include "rndr/export.h"
 #include "rndr/forge/forward.hpp"
 
 /**
@@ -33,10 +34,12 @@
  * directly when a pass wants one.
  */
 
+OPAL_START_EXPORTED_TYPES
+
 namespace Rndr::Trace
 {
 
-struct ScopedCpuEvent
+struct RNDR_API ScopedCpuEvent
 {
     explicit ScopedCpuEvent(const char* name);
     ~ScopedCpuEvent();
@@ -51,15 +54,15 @@ private:
     const char* m_name;
 };
 
-void BeginCpuEvent(const char* name);
-void EndCpuEvent(const char* name);
+RNDR_API void BeginCpuEvent(const char* name);
+RNDR_API void EndCpuEvent(const char* name);
 
 /**
  * A GPU event region that closes itself, in a Canvas flavour and a Forge one. The command buffer of the Forge
  * flavour is held by pointer and has to outlive the scope, which it does wherever a scope is what it looks
  * like: the region is opened and closed inside one stretch of recording into that buffer.
  */
-struct ScopedGpuEvent
+struct RNDR_API ScopedGpuEvent
 {
     /** Canvas: the group is pushed onto the OpenGL context current on this thread. */
     explicit ScopedGpuEvent(const char* name);
@@ -81,20 +84,22 @@ private:
     Forge::CommandBuffer* m_command_buffer = nullptr;
 };
 
-void BeginGpuEvent(const char* name);
-void EndGpuEvent(const char* name);
+RNDR_API void BeginGpuEvent(const char* name);
+RNDR_API void EndGpuEvent(const char* name);
 
 /** Open a named region in this command buffer, covering the commands recorded until the matching end. */
-void BeginGpuEvent(Forge::CommandBuffer& command_buffer, const char* name);
+RNDR_API void BeginGpuEvent(Forge::CommandBuffer& command_buffer, const char* name);
 
 /**
  * Close the region the last BeginGpuEvent opened on this command buffer. Regions nest, and every one has to be
  * closed. The name is what the matching begin was given: Vulkan does not read it, and it is here so that the
  * two halves of a region read alike and the end of a long one can be found by searching for its name.
  */
-void EndGpuEvent(Forge::CommandBuffer& command_buffer, const char* name = nullptr);
+RNDR_API void EndGpuEvent(Forge::CommandBuffer& command_buffer, const char* name = nullptr);
 
 }  // namespace Rndr::Trace
+
+OPAL_END_EXPORTED_TYPES
 
 // The scoped macros name a variable nobody writes, so the name has to be unique within the scope. __COUNTER__
 // rather than __LINE__: two regions can share a line, and MSVC's traditional preprocessor gives __LINE__ the

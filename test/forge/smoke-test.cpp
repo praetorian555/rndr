@@ -1849,6 +1849,7 @@ TEST_CASE("Forge buffer that requires device local memory", "[forge]")
         const Forge::Buffer probe =
             ForgeTest::Unwrap(Forge::Buffer::Create(fixture.device, {.size = 256, .usage = k_usage, .host_access = c.host_access}));
         VkMemoryRequirements requirements{};
+        ForgeTest::LoadVulkanFunctions(fixture.context);
         vkGetBufferMemoryRequirements(fixture.device.GetNativeDevice(), probe.GetNativeBuffer(), &requirements);
         bool device_has_it = false;
         for (u32 i = 0; i < memory.memoryTypeCount; ++i)
@@ -2611,6 +2612,7 @@ TEST_CASE("Forge a device takes every feature it supports", "[forge]")
         REQUIRE(command_buffer.CmdSetLineWidth(2.0f) == ErrorCode::InvalidArgument);
         // Past Forge's guard, straight to Vulkan: the layer objecting here is what makes its silence in the section
         // above mean the bit reached the device.
+        ForgeTest::LoadVulkanFunctions(context);
         vkCmdSetLineWidth(command_buffer.GetNativeCommandBuffer(), 2.0f);
         REQUIRE(command_buffer.End() == ErrorCode::Success);
         REQUIRE(ForgeTest::CountValidationErrors(context) > 0);
@@ -17809,6 +17811,7 @@ TEST_CASE("Forge a transient attachment", "[forge]")
         const Forge::Texture transient = ForgeTest::Unwrap(
             Forge::Texture::Create(fixture.device, {.format = k_depth_format, .width = k_side, .height = k_side, .usage = k_transient_depth}));
         VkMemoryRequirements requirements{};
+        ForgeTest::LoadVulkanFunctions(fixture.context);
         vkGetImageMemoryRequirements(fixture.device.GetNativeDevice(), transient.GetNativeImage(), &requirements);
         const VkPhysicalDeviceMemoryProperties& memory = fixture.device.GetPhysicalDevice().GetMemoryProperties();
         bool device_has_lazy_memory = false;

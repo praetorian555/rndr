@@ -8,16 +8,19 @@
 #include "opal/container/string.h"
 
 #include "rndr/bitmap.hpp"
+#include "rndr/export.h"
 
 #if RNDR_AUDIO
 #include "rndr/audio/audio-clip.hpp"
 #include "rndr/audio/audio-types.hpp"
 #endif
 
+OPAL_START_EXPORTED_TYPES
+
 namespace Rndr
 {
 
-class FileHandler
+class RNDR_API FileHandler
 {
 public:
     FileHandler(const char* file_path, const char* mode);
@@ -49,7 +52,7 @@ namespace File
  *
  * @return Returns a valid ByteArray object containing the file contents.
  */
-[[nodiscard]] Opal::DynamicArray<u8> ReadEntireFile(Opal::StringViewUtf8 file_path);
+[[nodiscard]] RNDR_API Opal::DynamicArray<u8> ReadEntireFile(Opal::StringViewUtf8 file_path);
 
 /**
  * Reads the contents of the entire file in the text form.
@@ -58,7 +61,7 @@ namespace File
  *
  * @return Returns a valid String object containing the text representing the file contents.
  */
-[[nodiscard]] Opal::StringUtf8 ReadEntireTextFile(Opal::StringViewUtf8 file_path);
+[[nodiscard]] RNDR_API Opal::StringUtf8 ReadEntireTextFile(Opal::StringViewUtf8 file_path);
 
 /**
  * Reads the contents of the text file that contains a shader. The function will also resolve the includes
@@ -69,14 +72,14 @@ namespace File
  *
  * @return Returns a valid String object containing the text representing the shader contents. Returns empty string in case of an error.
  */
-[[nodiscard]] Opal::StringUtf8 ReadShader(Opal::StringViewUtf8 ref_path, Opal::StringViewUtf8 shader_path);
+[[nodiscard]] RNDR_API Opal::StringUtf8 ReadShader(Opal::StringViewUtf8 ref_path, Opal::StringViewUtf8 shader_path);
 
 /**
  * Prints the shader contents to the console.
  *
  * @param shader_contents String containing the shader contents.
  */
-void PrintShader(Opal::StringViewUtf8 shader_contents);
+RNDR_API void PrintShader(Opal::StringViewUtf8 shader_contents);
 
 /**
  * Save bitmap to the disc. The data is stored from top to bottom, left to right, row by row.
@@ -87,7 +90,7 @@ void PrintShader(Opal::StringViewUtf8 shader_contents);
  *
  * @return Returns true in case of a success, false otherwise.
  */
-bool SaveImage(const Bitmap& bitmap, Opal::StringViewUtf8 file_path);
+RNDR_API bool SaveImage(const Bitmap& bitmap, Opal::StringViewUtf8 file_path);
 
 /**
  * Load an image from a file. Supports PNG, JPEG (via stbi) and KTX/KTX2 (via libktx).
@@ -102,7 +105,8 @@ bool SaveImage(const Bitmap& bitmap, Opal::StringViewUtf8 file_path);
  * @return The bitmap, or ErrorCode::FileNotFound when the path names nothing, or ErrorCode::CorruptData for
  * a file no loader here could decode. The reason is logged at error level.
  */
-[[nodiscard]] Opal::Expected<Bitmap, ErrorCode> LoadImage(Opal::StringViewUtf8 file_path, bool flip_vertically, bool generate_mips);
+[[nodiscard]] RNDR_API Opal::Expected<Bitmap, ErrorCode> LoadImage(Opal::StringViewUtf8 file_path, bool flip_vertically,
+                                                                   bool generate_mips);
 
 /** The widest and the tallest image DecodeImage decodes, in pixels. */
 inline constexpr i32 k_max_image_dimension = 16384;
@@ -121,7 +125,8 @@ inline constexpr i32 k_max_image_dimension = 16384;
  * reads (2 GiB) or an image larger than k_max_image_dimension, or ErrorCode::CorruptData for bytes no decoder here could
  * decode. The reason is logged at error level.
  */
-[[nodiscard]] Opal::Expected<Bitmap, ErrorCode> DecodeImage(Opal::ArrayView<const u8> file_bytes, bool flip_vertically, bool generate_mips);
+[[nodiscard]] RNDR_API Opal::Expected<Bitmap, ErrorCode> DecodeImage(Opal::ArrayView<const u8> file_bytes, bool flip_vertically,
+                                                                     bool generate_mips);
 
 #if RNDR_AUDIO
 /**
@@ -132,7 +137,7 @@ inline constexpr i32 k_max_image_dimension = 16384;
  *         extension or a layout no decoder here handles, or ErrorCode::CorruptData for a file that is not what it
  *         claims to be. The reason is logged at error level.
  */
-[[nodiscard]] Opal::Expected<AudioClip, ErrorCode> LoadAudioClip(const Opal::StringUtf8& file_path);
+[[nodiscard]] RNDR_API Opal::Expected<AudioClip, ErrorCode> LoadAudioClip(const Opal::StringUtf8& file_path);
 
 /**
  * Decode an audio file that is already in memory. What LoadAudioClip calls once it has read the file; exposed so a
@@ -144,9 +149,11 @@ inline constexpr i32 k_max_image_dimension = 16384;
  *         ErrorCode::UnsupportedFormat for a layout the decoder does not handle (more than two channels, an
  *         unusual bit depth, a compressed WAV).
  */
-[[nodiscard]] Opal::Expected<AudioClip, ErrorCode> DecodeAudioClip(Opal::ArrayView<const u8> file_bytes, AudioFileFormat format);
+[[nodiscard]] RNDR_API Opal::Expected<AudioClip, ErrorCode> DecodeAudioClip(Opal::ArrayView<const u8> file_bytes, AudioFileFormat format);
 #endif
 
 }  // namespace File
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

@@ -8,6 +8,7 @@
 #include "opal/container/ref.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/forge/forward.hpp"
 #include "rndr/math.hpp"
 #include "rndr/pixel-format.hpp"
@@ -15,6 +16,8 @@
 
 // Forward declare handle to avoid vma includes in headers.
 using VmaAllocation = struct VmaAllocation_T*;
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Forge
 {
@@ -93,8 +96,8 @@ struct VideoCapabilities
  *         or 10), or ErrorCode::FeatureNotSupported when the device lacks the extensions or does not decode the profile -
  *         the log says which.
  */
-[[nodiscard]] Opal::Expected<VideoCapabilities, ErrorCode> GetVideoDecodeCapabilities(const PhysicalDevice& physical_device,
-                                                                                      const VideoProfile& profile);
+[[nodiscard]] RNDR_API Opal::Expected<VideoCapabilities, ErrorCode> GetVideoDecodeCapabilities(const PhysicalDevice& physical_device,
+                                                                                               const VideoProfile& profile);
 
 /** What the device made of one decode, as a status query reports it. */
 enum class VideoDecodeStatus : u8
@@ -125,7 +128,7 @@ struct VideoStatusQueryPoolDesc
  * video coding scope - in the same command buffer before CmdBeginVideoCoding, or an earlier one. Only a decode queue
  * whose family reports result status support (PhysicalDevice::SupportsQueryResultStatus) writes them.
  */
-class VideoStatusQueryPool
+class RNDR_API VideoStatusQueryPool
 {
 public:
     VideoStatusQueryPool() = default;
@@ -197,7 +200,7 @@ struct VideoSessionDesc
  * device asks for and Forge binds. Every decode command runs inside a CmdBeginVideoCoding over a session, with the
  * session parameters of the stream.
  */
-class VideoSession
+class RNDR_API VideoSession
 {
 public:
     VideoSession() = default;
@@ -351,7 +354,7 @@ struct H265ParameterSets
  * may bring new ones as it goes, which Add hands over; one id is given once - for H.265 an SPS is named by its VPS id and
  * its own, and a PPS by those and its own.
  */
-class VideoSessionParameters
+class RNDR_API VideoSessionParameters
 {
 public:
     VideoSessionParameters() = default;
@@ -435,3 +438,5 @@ private:
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

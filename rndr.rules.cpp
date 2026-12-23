@@ -67,6 +67,48 @@ static void PreloadAssets(Builder::Rules::ModuleRules& m, std::initializer_list<
     }
 }
 
+// rndr_test: the suites the build has, with Catch2's macros replaced for a build without exceptions.
+static void AddTestSuites(Builder::Rules::ModuleRules& m, const Builder::Rules::TargetInfo& t)
+{
+    const bool canvas = t.GetBool("canvas");
+    const bool forge = t.GetBool("forge");
+    const bool audio = t.GetBool("audio");
+    const bool shader_compiler = RndrHasShaderCompiler(t);
+    m.test_deps = {"Catch2", "RndrTestSupport"};
+    m.test_sources.Add("test", {"base-test.cpp", "bitmap-test.cpp", "image-decode-test.cpp", "camera-test.cpp",
+                                "frames-per-second-counter-test.cpp", "input-test.cpp", "window-test.cpp", "catch-no-exceptions.cpp"});
+    if (canvas)
+    {
+        m.test_sources.Add("test/canvas", {"context-test.cpp", "buffer-test.cpp", "texture-test.cpp", "render-target-test.cpp",
+                                           "shader-test.cpp", "mesh-test.cpp", "brush-test.cpp", "bitmap-test.cpp",
+                                           "timestamp-query-test.cpp", "renderer-test.cpp"});
+    }
+    if ((canvas || forge) && shader_compiler)
+    {
+        m.test_sources.Add("test/shader-compiler-test.cpp");
+        m.test_sources.Add("test/shader-bake-test.cpp");
+    }
+    if (forge)
+    {
+        m.test_sources.Add("test/forge", {"smoke-test.cpp", "window-test.cpp"});
+        if (shader_compiler)
+        {
+            // The case that checks slangc and ShaderCompiler produce the same module, with the options CompileSpirv passes.
+            m.DefineToolPath("RNDR_TEST_SLANGC", "slang::Slangc");
+            std::string options;
+            for (const std::string& option : SlangcSpirvOptions(t))
+            {
+                options += (options.empty() ? "" : " ") + option;
+            }
+            m.private_defines.push_back(Builder::Rules::DefineString("RNDR_TEST_SLANGC_OPTIONS", options));
+        }
+    }
+    if (audio)
+    {
+        m.test_sources.Add("test/audio", {"audio-clip-test.cpp", "audio-mixer-test.cpp", "audio-stream-test.cpp", "audio-system-test.cpp"});
+    }
+}
+
 // Every module starts strict, warnings as errors, with the few checks rndr turns back off: on GCC and Clang
 // they fire on idioms used throughout, partially filled descriptors and i32 counts against Opal's u64 sizes.
 // Vendored code opts out with Warnings::Off.
@@ -100,7 +142,13 @@ BUILDER_MODULE(Rndr, m, t)
         m.Error("canvas needs Windows, where its context is WGL, or the web, where it is WebGPU");
     }
 
+    if (t.GetBool("shared") && (web || t.platform.Is(Platform::Android)))
+    {
+        m.Error("shared needs Windows or Linux: the web has no shared libraries, and on Android an application's own library holds rndr");
+    }
+
     m.cxx_standard = 20;
+    m.export_macro = "RNDR_API";
     m.public_includes = {"include", "builder/include"};
     m.private_includes = {"src"};
     m.headers.AddDir("include", Recurse::Yes);
@@ -263,39 +311,9 @@ BUILDER_MODULE(Rndr, m, t)
     m.public_defines.push_back(DefineString("RNDR_VERSION_FULL", version));
     m.public_defines.push_back(DefineString("RNDR_CORE_ASSETS_DIR", web ? std::string(k_web_assets_dir) : BUILDER_HERE("assets")));
 
-    // rndr_test: the suites the build has, with Catch2's macros replaced for a build without exceptions.
-    m.test_deps = {"Catch2", "RndrTestSupport"};
-    m.test_sources.Add("test", {"base-test.cpp", "bitmap-test.cpp", "image-decode-test.cpp", "camera-test.cpp",
-                                "frames-per-second-counter-test.cpp", "input-test.cpp", "window-test.cpp", "catch-no-exceptions.cpp"});
-    if (canvas)
+    if (!t.GetBool("shared"))
     {
-        m.test_sources.Add("test/canvas", {"context-test.cpp", "buffer-test.cpp", "texture-test.cpp", "render-target-test.cpp",
-                                           "shader-test.cpp", "mesh-test.cpp", "brush-test.cpp", "bitmap-test.cpp",
-                                           "timestamp-query-test.cpp", "renderer-test.cpp"});
-    }
-    if ((canvas || forge) && shader_compiler)
-    {
-        m.test_sources.Add("test/shader-compiler-test.cpp");
-        m.test_sources.Add("test/shader-bake-test.cpp");
-    }
-    if (forge)
-    {
-        m.test_sources.Add("test/forge", {"smoke-test.cpp", "window-test.cpp"});
-        if (shader_compiler)
-        {
-            // The case that checks slangc and ShaderCompiler produce the same module, with the options CompileSpirv passes.
-            m.DefineToolPath("RNDR_TEST_SLANGC", "slang::Slangc");
-            std::string options;
-            for (const std::string& option : SlangcSpirvOptions(t))
-            {
-                options += (options.empty() ? "" : " ") + option;
-            }
-            m.private_defines.push_back(DefineString("RNDR_TEST_SLANGC_OPTIONS", options));
-        }
-    }
-    if (audio)
-    {
-        m.test_sources.Add("test/audio", {"audio-clip-test.cpp", "audio-mixer-test.cpp", "audio-stream-test.cpp", "audio-system-test.cpp"});
+        AddTestSuites(m, t);
     }
 }
 
@@ -307,12 +325,13 @@ BUILDER_MODULE(RndrLog, m, t)
     m.cxx_standard = 20;
     m.public_includes = {"include", "builder/include"};
     m.public_deps = {"opal::Opal"};
-    m.public_defines = {"RNDR_STATIC_DEFINE"};
+    m.export_macro = "RNDR_LOG_API";
     m.sources.Add("src/log.cpp");
 }
 
 BUILDER_MODULE(RndrShaderCompiler, m, t)
 {
+    m.export_macro = "RNDR_SHADER_COMPILER_API";
     m.public_deps = {"RndrLog"};
     m.private_deps = {"slang::Slang"};
     m.sources.Add("src/core", {"shader-compiler.cpp", "shader-bake.cpp"});
@@ -340,8 +359,21 @@ BUILDER_MODULE(BakeTest, m, t)
     m.test_sources.Add("test/bake-test.cpp");
 }
 
+BUILDER_MODULE(RndrSharedSuite, m, t)
+{
+    m.private_deps = {"Rndr"};
+    m.private_defines = {"RNDR_TEST_SHARED"};
+    AddTestSuites(m, t);
+    if (t.GetBool("forge"))
+    {
+        m.test_sources.Add("test/forge/volk-implementation.cpp");
+    }
+}
+
 BUILDER_MODULE(Glad, m, t)
 {
+    m.export_macro = "RNDR_GLAD_API";
+    m.public_defines = {"GLAPI=RNDR_GLAD_API extern"};
     m.public_system_includes = {"extern/glad/include"};
     m.sources.Add("extern/glad/src/glad.c");
     m.sources.Add("extern/glad/src/glad_wgl.c");
@@ -350,6 +382,8 @@ BUILDER_MODULE(Glad, m, t)
 
 BUILDER_MODULE(StbImage, m, t)
 {
+    m.export_macro = "RNDR_STB_IMAGE_API";
+    m.public_defines = {"STBIDEF=RNDR_STB_IMAGE_API extern"};
     m.public_system_includes = {"extern/stb_image/include"};
     m.sources.Add("extern/stb_image/src/stb_image.cpp");
     m.warnings = Warnings::Off;
@@ -528,9 +562,17 @@ BUILDER_MODULE(WebCanvasSample, m, t)
     PreloadAssets(m, {"OpenSans.ttf", "Panorama_Sky_04-512x512.png", "default-texture.png"});
 }
 
+static void LinkSharedRndr(Builder::Rules::TargetRules& t, const Builder::Rules::ConfigurationInfo& c)
+{
+    if (c.GetBool("shared"))
+    {
+        t.shared_libraries = {"rndr"};
+    }
+}
+
 BUILDER_TARGET(rndr, t, c)
 {
-    t.kind = TargetKind::StaticLibrary;
+    t.kind = c.GetBool("shared") ? TargetKind::SharedLibrary : TargetKind::StaticLibrary;
     t.modules = {"Rndr"};
 }
 
@@ -545,7 +587,8 @@ BUILDER_TARGET(rndr_bake, t, c)
 BUILDER_TARGET(rndr_test, t, c)
 {
     t.kind = TargetKind::Test;
-    t.modules = {"Rndr"};
+    t.modules = {c.GetBool("shared") ? "RndrSharedSuite" : "Rndr"};
+    LinkSharedRndr(t, c);
     if (RndrHasShaderCompiler(c))
     {
         t.modules.push_back("BakeTest");
@@ -558,12 +601,14 @@ BUILDER_TARGET(rndr_test, t, c)
 BUILDER_TARGET(window_sample, t, c)
 {
     t.modules = {"WindowSample"};
+    LinkSharedRndr(t, c);
     t.enabled = c.GetBool("samples") && c.GetBool("canvas") && !c.platform.Is(Platform::Web);
 }
 
 BUILDER_TARGET(text_rendering_sample, t, c)
 {
     t.modules = {"TextRenderingSample"};
+    LinkSharedRndr(t, c);
     t.enabled = c.GetBool("samples") && c.GetBool("canvas") && !c.platform.Is(Platform::Web);
 }
 
@@ -575,6 +620,7 @@ BUILDER_TARGET(modern_vulkan, t, c)
         t.kind = TargetKind::SharedLibrary;
         t.android = {"dev.rndr.modernvulkan", "samples/modern-vulkan/AndroidManifest.xml", 1, "1.0"};
     }
+    LinkSharedRndr(t, c);
     t.enabled = c.GetBool("samples") && c.GetBool("forge");
 }
 
@@ -589,12 +635,14 @@ BUILDER_TARGET(android_video, t, c)
 BUILDER_TARGET(video_frame, t, c)
 {
     t.modules = {"VideoFrameSample"};
+    LinkSharedRndr(t, c);
     t.enabled = c.GetBool("samples") && c.GetBool("forge") && !c.platform.Is(Platform::Android);
 }
 
 BUILDER_TARGET(audio_sample, t, c)
 {
     t.modules = {"AudioSample"};
+    LinkSharedRndr(t, c);
     t.enabled = c.GetBool("samples") && c.GetBool("audio");
 }
 
@@ -604,6 +652,7 @@ BUILDER_TARGET(audio_sample, t, c)
     BUILDER_TARGET(practice_##stem, t, c)                                                                               \
     {                                                                                                                   \
         t.modules = {"ForgePractice"};                                                                                  \
+        LinkSharedRndr(t, c);                                                                                           \
         t.enabled = c.GetBool("samples") && c.GetBool("forge") && c.GetBool("forge-practice") &&                        \
                     !c.platform.Is(Platform::Android) && !c.platform.Is(Platform::Web);                                 \
     }

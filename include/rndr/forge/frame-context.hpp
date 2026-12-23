@@ -8,6 +8,7 @@
 #include "opal/container/string.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/forge/command-buffer.hpp"
 #include "rndr/forge/forward.hpp"
 #include "rndr/forge/swap-chain.hpp"
@@ -15,6 +16,8 @@
 #include "rndr/forge/types.hpp"
 #include "rndr/math.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Forge
 {
@@ -53,7 +56,7 @@ struct FrameContextDesc
  * SwapChainStatus::OutOfDate and have already rebuilt what went stale, so the caller skips the frame and
  * carries on. Nothing was submitted for a skipped frame, so the counter does not advance.
  */
-class FrameContext
+class RNDR_API FrameContext
 {
 public:
     FrameContext() = default;
@@ -134,7 +137,7 @@ public:
 
 private:
     /** Names everything a frame context owns, which is the only reason anything outside needs to see them. */
-    friend void SetDebugName(const Device& device, const FrameContext& frame_context, Opal::StringViewUtf8 name);
+    friend RNDR_API void SetDebugName(const Device& device, const FrameContext& frame_context, Opal::StringViewUtf8 name);
 
     /** One semaphore per swap chain texture, rebuilt whenever the swap chain is. */
     ErrorCode MatchRenderSemaphoresToSwapChain();
@@ -173,3 +176,5 @@ private:
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

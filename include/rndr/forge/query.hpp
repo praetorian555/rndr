@@ -6,10 +6,13 @@
 #include "opal/container/expected.h"
 #include "opal/container/ref.h"
 
+#include "rndr/export.h"
 #include "rndr/forge/device.hpp"
 #include "rndr/forge/forward.hpp"
 #include "rndr/forge/types.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Forge
 {
@@ -52,7 +55,7 @@ struct TimestampQueryPoolDesc
  * compute queue are not comparable. The ticks this class hands out are already masked to the bits the family
  * actually writes, and the elapsed helpers already apply the resolution the device reports.
  */
-class TimestampQueryPool
+class RNDR_API TimestampQueryPool
 {
 public:
     TimestampQueryPool() = default;
@@ -159,3 +162,5 @@ private:
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

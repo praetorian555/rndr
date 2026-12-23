@@ -9,8 +9,11 @@
 #include "rndr/canvas/mesh.hpp"
 #include "rndr/canvas/shader.hpp"
 #include "rndr/canvas/texture.hpp"
+#include "rndr/export.h"
 #include "rndr/math.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Canvas
 {
@@ -32,7 +35,7 @@ struct BitmapTextRendererDesc : Opal::ClonableBase<BitmapTextRendererDesc>
                       alpha_multiplier);
 };
 
-class BitmapTextRenderer
+class RNDR_API BitmapTextRenderer
 {
 public:
     BitmapTextRenderer() = default;
@@ -101,3 +104,5 @@ private:
 };
 
 }  // namespace Rndr::Canvas
+
+OPAL_END_EXPORTED_TYPES

@@ -4,6 +4,7 @@
 #include "opal/container/string.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/types.hpp"
 
 namespace Rndr::Forge
@@ -39,6 +40,6 @@ struct Mesh
  *         ErrorCode::FileNotFound when the file holds no mesh, or ErrorCode::UnsupportedFormat when the mesh
  *         is missing an attribute this needs.
  */
-ErrorCode LoadMesh(const Opal::StringUtf8& file_path, Mesh& out_mesh);
+RNDR_API ErrorCode LoadMesh(const Opal::StringUtf8& file_path, Mesh& out_mesh);
 
 }  // namespace Rndr::Forge

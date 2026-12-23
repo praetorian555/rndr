@@ -1,5 +1,6 @@
 #pragma once
 
+#include "rndr/export.h"
 #include "rndr/math.hpp"
 #include "rndr/types.hpp"
 
@@ -21,7 +22,7 @@ namespace Rndr
  * Example:
  *      Matrix4x4f projection = PerspectiveVulkan(60.0f, width / height, 0.1f, 100.0f);
  */
-Matrix4x4f PerspectiveVulkan(f32 vertical_fov, f32 aspect_ratio, f32 near, f32 far);
+RNDR_API Matrix4x4f PerspectiveVulkan(f32 vertical_fov, f32 aspect_ratio, f32 near, f32 far);
 
 /**
  * Create a orthographic projection matrix that assumes that your view space is in a right-handed
@@ -39,7 +40,7 @@ Matrix4x4f PerspectiveVulkan(f32 vertical_fov, f32 aspect_ratio, f32 near, f32 f
  * Example:
  *      Matrix4x4f projection = OrthographicVulkan(-500.0f, 500.0f, -100.0f, 100.0f, 0.1f, 100.0f);
  */
-Matrix4x4f OrthographicVulkan(f32 left, f32 right, f32 bottom, f32 top, f32 near, f32 far);
+RNDR_API Matrix4x4f OrthographicVulkan(f32 left, f32 right, f32 bottom, f32 top, f32 near, f32 far);
 
 /**
  * Create an orthographic projection matrix for a right-handed view space, switching to a
@@ -56,7 +57,7 @@ Matrix4x4f OrthographicVulkan(f32 left, f32 right, f32 bottom, f32 top, f32 near
  * Example:
  *      Matrix4x4f projection = OrthographicOpenGL(-500.0f, 500.0f, -100.0f, 100.0f, 0.1f, 100.0f);
  */
-Matrix4x4f OrthographicOpenGL(f32 left, f32 right, f32 bottom, f32 top, f32 near, f32 far);
+RNDR_API Matrix4x4f OrthographicOpenGL(f32 left, f32 right, f32 bottom, f32 top, f32 near, f32 far);
 
 /**
  * Create a perspective projection matrix for a right-handed view space, switching to a
@@ -72,7 +73,7 @@ Matrix4x4f OrthographicOpenGL(f32 left, f32 right, f32 bottom, f32 top, f32 near
  * Example:
  *      Matrix4x4f projection = PerspectiveOpenGL(60.0f, width / height, 0.1f, 100.0f);
  */
-Matrix4x4f PerspectiveOpenGL(f32 vertical_fov, f32 aspect_ratio, f32 near, f32 far);
+RNDR_API Matrix4x4f PerspectiveOpenGL(f32 vertical_fov, f32 aspect_ratio, f32 near, f32 far);
 
 /**
  * Create a perspective projection matrix for a right-handed view space into WebGPU's clip space, where y points up, as
@@ -88,7 +89,7 @@ Matrix4x4f PerspectiveOpenGL(f32 vertical_fov, f32 aspect_ratio, f32 near, f32 f
  * Example:
  *      Matrix4x4f projection = PerspectiveWebGPU(60.0f, width / height, 0.1f, 100.0f);
  */
-Matrix4x4f PerspectiveWebGPU(f32 vertical_fov, f32 aspect_ratio, f32 near, f32 far);
+RNDR_API Matrix4x4f PerspectiveWebGPU(f32 vertical_fov, f32 aspect_ratio, f32 near, f32 far);
 
 /**
  * Create an orthographic projection matrix for a right-handed view space into WebGPU's clip space, y up and Z between 0
@@ -105,5 +106,5 @@ Matrix4x4f PerspectiveWebGPU(f32 vertical_fov, f32 aspect_ratio, f32 near, f32 f
  * Example:
  *      Matrix4x4f projection = OrthographicWebGPU(-500.0f, 500.0f, -100.0f, 100.0f, 0.1f, 100.0f);
  */
-Matrix4x4f OrthographicWebGPU(f32 left, f32 right, f32 bottom, f32 top, f32 near, f32 far);
+RNDR_API Matrix4x4f OrthographicWebGPU(f32 left, f32 right, f32 bottom, f32 top, f32 near, f32 far);
 }

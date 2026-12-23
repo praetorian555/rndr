@@ -9,6 +9,9 @@
 #include "rndr/audio/audio-mixer.hpp"
 #include "rndr/audio/audio-types.hpp"
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -50,7 +53,7 @@ struct AudioSystemDesc
  * Create reports ErrorCode::NoAudioDevice on a machine with no output, so a game that wants to run without sound
  * checks the code and carries on without an AudioSystem. Nothing in this API throws.
  */
-class AudioSystem
+class RNDR_API AudioSystem
 {
     struct CreateKey
     {
@@ -177,3 +180,5 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

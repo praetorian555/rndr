@@ -4,6 +4,8 @@
 #include "opal/error-codes.h"
 #include "opal/logging.h"
 
+#include "rndr/export.h"
+
 namespace Rndr
 {
 
@@ -12,7 +14,7 @@ namespace Rndr
  * first. A program that sets its own level registers the category before it calls into rndr. Not synchronized, like
  * Opal::Logger itself: the first call must not race another.
  */
-Opal::Logger& GetLogger();
+RNDR_LOG_API Opal::Logger& GetLogger();
 
 namespace Impl
 {

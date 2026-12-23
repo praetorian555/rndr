@@ -5,7 +5,10 @@
 #include "opal/container/expected.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -16,7 +19,7 @@ namespace Rndr
  *
  * Move-only, like the array it holds. A default-constructed clip is empty and IsValid() is false.
  */
-class AudioClip
+class RNDR_API AudioClip
 {
 public:
     AudioClip() = default;
@@ -59,3 +62,5 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

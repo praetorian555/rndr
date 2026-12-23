@@ -9,6 +9,9 @@
 #include "rndr/audio/audio-clip.hpp"
 #include "rndr/audio/audio-types.hpp"
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -92,7 +95,7 @@ struct AudioMixerCommand
  * WriteStream, GetStreamFreeFrames, FlushStream and EndStream are the writer's; the ring's two ends are atomics, so the writer
  * never waits on either of the other threads.
  */
-class AudioMixer
+class RNDR_API AudioMixer
 {
 public:
     /**
@@ -403,3 +406,5 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

@@ -8,6 +8,7 @@
 #include "opal/container/ref.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/forge/forward.hpp"
 #include "rndr/forge/types.hpp"
 #include "rndr/forge/video.hpp"
@@ -15,6 +16,8 @@
 
 // Forward declare handle to avoid vma includes in headers.
 using VmaAllocation = struct VmaAllocation_T*;
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Forge
 {
@@ -40,7 +43,7 @@ struct BufferDesc
     VideoProfile video_profile;
 };
 
-class Buffer
+class RNDR_API Buffer
 {
 public:
     Buffer() = default;
@@ -114,3 +117,5 @@ private:
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

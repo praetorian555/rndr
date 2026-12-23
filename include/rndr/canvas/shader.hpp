@@ -7,10 +7,13 @@
 #include "rndr/canvas/context.hpp"
 #include "rndr/canvas/vertex-layout.hpp"
 #include "rndr/core/shader-compiler.hpp"
+#include "rndr/export.h"
 
 #if RNDR_WEB
 #include "rndr/core/baked-shader.hpp"
 #endif
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -37,7 +40,7 @@ using ShaderParameter = Rndr::ShaderParameter;
  * On the web there is no shader compiler: a shader is a BakedShader that rndr_bake generated at build time, made with
  * FromBaked, and its parameters are reached through the slots the bake generated rather than by name.
  */
-class Shader
+class RNDR_API Shader
 {
 public:
 #if RNDR_WEB
@@ -192,3 +195,5 @@ private:
 
 }  // namespace Canvas
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

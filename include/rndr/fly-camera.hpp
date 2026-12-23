@@ -1,8 +1,11 @@
 #pragma once
 
+#include "rndr/export.h"
 #include "rndr/math.hpp"
 #include "rndr/projection-camera.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -22,7 +25,7 @@ struct FlyCameraDesc
  * Represents camera in the world space. It can be moved using W, A, S and D keys and can look
  * around using the mouse.
  */
-class FlyCamera : public ProjectionCamera
+class RNDR_API FlyCamera : public ProjectionCamera
 {
 public:
     explicit FlyCamera(i32 screen_width, i32 screen_height, const FlyCameraDesc& desc = FlyCameraDesc{});
@@ -49,3 +52,5 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

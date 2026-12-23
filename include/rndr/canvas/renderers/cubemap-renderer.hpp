@@ -7,8 +7,11 @@
 #include "rndr/canvas/mesh.hpp"
 #include "rndr/canvas/shader.hpp"
 #include "rndr/canvas/texture.hpp"
+#include "rndr/export.h"
 #include "rndr/math.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Canvas
 {
@@ -19,7 +22,7 @@ class Context;
  * Renders a cubemap as a skybox by drawing a full-screen triangle and sampling the cubemap
  * using world-space directions derived from the inverse view-projection matrix.
  */
-class CubemapRenderer
+class RNDR_API CubemapRenderer
 {
 public:
     CubemapRenderer() = default;
@@ -79,3 +82,5 @@ private:
 };
 
 }  // namespace Rndr::Canvas
+
+OPAL_END_EXPORTED_TYPES

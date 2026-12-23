@@ -56,6 +56,21 @@ see the Vulkan 1.1 section of [docs/forge.md](docs/forge.md). It lives in its ow
 A change to device creation, the commands Forge calls or the shader compiler is only checked once the `[forge]`
 suite passes in both.
 
+`-Dshared=true` builds rndr as `rndr.dll` or `librndr.so`, on Windows and Linux, with everything it links inside it, Opal
+and ImGui included; `rndr_test` and the samples then link it. Keep it in its own directory, `build/builder-shared`. It does
+nothing in a package that depends on rndr: builder links only shared libraries of the same package, so there the `Rndr`
+module goes in a `SharedLibrary` target of the package's own. What the library exports is marked in the headers, and a
+missing mark fails only the link of a shared build:
+
+- a class with a member defined in `src/` is `class RNDR_API Name`, and a free function defined there gets `RNDR_API`
+  before its type, on a `friend` declaration too. `log.hpp` uses `RNDR_LOG_API`, and `shader-compiler.hpp` and
+  `shader-bake.hpp` use `RNDR_SHADER_COMPILER_API`, since they are modules of their own;
+- the header includes `rndr/export.h`, and one with an exported class wraps its content in `OPAL_START_EXPORTED_TYPES` /
+  `OPAL_END_EXPORTED_TYPES`.
+
+volk's function pointers are not exported. A program that calls `vkX` itself against the shared library compiles volk's
+implementation and loads it, as `ForgeTest::LoadVulkanFunctions` does.
+
 `--sanitize=address` instruments the build with AddressSanitizer. It is off by default; run with it after
 touching lifetimes or raw memory, since a plain run passes over reads past the end of a buffer.
 

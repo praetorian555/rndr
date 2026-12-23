@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rndr/definitions.hpp"
+#include "rndr/export.h"
 
 #if RNDR_LINUX
 
@@ -13,10 +14,12 @@
 #include "rndr/generic-window.hpp"
 #include "rndr/types.hpp"
 
+OPAL_START_EXPORTED_TYPES
+
 namespace Rndr
 {
 
-class LinuxWindow : public GenericWindow
+class RNDR_API LinuxWindow : public GenericWindow
 {
     struct CreateKey
     {
@@ -120,5 +123,7 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES
 
 #endif  // RNDR_LINUX

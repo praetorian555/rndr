@@ -11,8 +11,11 @@
 #include "opal/enum-flags.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/forge/forward.hpp"
 #include "rndr/forge/physical-device.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Forge
 {
@@ -121,7 +124,7 @@ struct GraphicsContextDesc : Opal::ClonableBase<GraphicsContextDesc>
                       max_api_version);
 };
 
-class GraphicsContext
+class RNDR_API GraphicsContext
 {
 public:
     GraphicsContext() = default;
@@ -212,3 +215,5 @@ private:
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

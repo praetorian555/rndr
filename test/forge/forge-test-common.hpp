@@ -95,6 +95,17 @@ inline Rndr::u32 CountValidationErrors(const Rndr::Forge::GraphicsContext& conte
     return context.GetDebugMessageCount(Forge::DebugMessageSeverity::Error, Forge::DebugMessageTypeBits::Validation).GetValue();
 }
 
+inline void LoadVulkanFunctions([[maybe_unused]] const Rndr::Forge::GraphicsContext& context)
+{
+#if defined(RNDR_TEST_SHARED)
+    if (volkGetLoadedInstance() == VK_NULL_HANDLE)
+    {
+        REQUIRE(volkInitialize() == VK_SUCCESS);
+    }
+    volkLoadInstance(context.GetInstance());
+#endif
+}
+
 /**
  * The value a Forge call reported, failing the case with the code when it reported one instead. Everything
  * that is not itself about a failure goes through this, so an unexpected code names itself where it happened

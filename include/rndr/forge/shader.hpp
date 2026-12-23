@@ -10,10 +10,13 @@
 #include "opal/container/string.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/forge/forward.hpp"
 #include "rndr/forge/types.hpp"
 #include "rndr/graphics-types.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -96,7 +99,7 @@ struct ShaderDesc
     Opal::Ref<ShaderCache> cache;
 };
 
-class Shader
+class RNDR_API Shader
 {
 public:
     /**
@@ -206,3 +209,5 @@ private:
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

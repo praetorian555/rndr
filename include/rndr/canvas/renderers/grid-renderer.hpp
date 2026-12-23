@@ -6,7 +6,10 @@
 #include "rndr/canvas/draw-list.hpp"
 #include "rndr/canvas/mesh.hpp"
 #include "rndr/canvas/shader.hpp"
+#include "rndr/export.h"
 #include "rndr/math.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Canvas
 {
@@ -17,7 +20,7 @@ class Context;
  * Renders an infinite ground-plane grid with axis-colored origin lines.
  * The Z-axis line is drawn in blue and the X-axis line in red.
  */
-class GridRenderer
+class RNDR_API GridRenderer
 {
 public:
     GridRenderer() = default;
@@ -56,3 +59,5 @@ private:
 };
 
 }  // namespace Rndr::Canvas
+
+OPAL_END_EXPORTED_TYPES

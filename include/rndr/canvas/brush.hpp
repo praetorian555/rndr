@@ -5,6 +5,7 @@
 
 #include "rndr/canvas/buffer.hpp"
 #include "rndr/definitions.hpp"
+#include "rndr/export.h"
 #include "rndr/types.hpp"
 
 #if RNDR_WEB
@@ -14,6 +15,8 @@
 
 #include <cstring>
 #include <type_traits>
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -202,7 +205,7 @@ struct UniformBufferSlot
  * leaves a storage buffer, texture or sampler binding unset is skipped and logged, since WebGPU would refuse the whole
  * render pass. FillMode::Wireframe has no WebGPU equivalent: a draw with it is skipped and logged.
  */
-class Brush
+class RNDR_API Brush
 {
 public:
     Brush() = default;
@@ -495,3 +498,5 @@ Rndr::ErrorCode Brush::SetUniform(const char* name, i32 index, const T& value)
 
 }  // namespace Canvas
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

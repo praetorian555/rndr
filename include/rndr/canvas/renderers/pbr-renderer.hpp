@@ -13,8 +13,11 @@
 #include "rndr/canvas/shader.hpp"
 #include "rndr/canvas/texture.hpp"
 #include "rndr/colors.hpp"
+#include "rndr/export.h"
 #include "rndr/math.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -111,7 +114,7 @@ struct PbrModel
  *   renderer.Render(draw_list);
  * @endcode
  */
-class PbrRenderer
+class RNDR_API PbrRenderer
 {
 public:
     PbrRenderer() = default;
@@ -334,3 +337,5 @@ struct Hasher<Rndr::Canvas::PbrRenderer::BatchKey>
     u64 operator()(const Rndr::Canvas::PbrRenderer::BatchKey& key) const;
 };
 }  // namespace Opal
+
+OPAL_END_EXPORTED_TYPES

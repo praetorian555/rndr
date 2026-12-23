@@ -4,6 +4,7 @@
 #include "opal/container/expected.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/forge/command-buffer.hpp"
 #include "rndr/forge/device.hpp"
 #include "rndr/forge/synchronization.hpp"
@@ -54,8 +55,8 @@ ErrorCode ImmediateSubmit(const Device& device, DeviceQueue& queue, Recorder&& r
  * @param offset Byte offset into the destination.
  * @return ErrorCode::Success, or the first code the staging buffer, the copy or the submit reported.
  */
-ErrorCode UploadToBuffer(const Device& device, DeviceQueue& queue, const Buffer& destination, Opal::ArrayView<const u8> data,
-                         u64 offset = 0);
+RNDR_API ErrorCode UploadToBuffer(const Device& device, DeviceQueue& queue, const Buffer& destination, Opal::ArrayView<const u8> data,
+                                  u64 offset = 0);
 
 /**
  * Copy a range of a buffer back into host memory through a temporary staging buffer, filling the whole view.
@@ -65,8 +66,7 @@ ErrorCode UploadToBuffer(const Device& device, DeviceQueue& queue, const Buffer&
  * @param offset Byte offset into the source.
  * @return ErrorCode::Success, or the first code the staging buffer, the copy, the submit or the read reported.
  */
-ErrorCode ReadBackBuffer(const Device& device, DeviceQueue& queue, const Buffer& source, Opal::ArrayView<u8> out,
-                         u64 offset = 0);
+RNDR_API ErrorCode ReadBackBuffer(const Device& device, DeviceQueue& queue, const Buffer& source, Opal::ArrayView<u8> out, u64 offset = 0);
 
 /**
  * Copy one mip level of a texture back into host memory, tightly packed. Blocks until the copy is done, and
@@ -79,14 +79,14 @@ ErrorCode ReadBackBuffer(const Device& device, DeviceQueue& queue, const Buffer&
  * @return ErrorCode::Success, ErrorCode::InvalidArgument for a view that is not the size of the mip level, or
  *         the first code the staging buffer, the copy, the submit or the read reported.
  */
-ErrorCode ReadBackTexture(const Device& device, DeviceQueue& queue, Texture& source, Opal::ArrayView<u8> out,
-                          u32 mip_level = 0, ImageLayout final_layout = ImageLayout::ShaderReadOnly);
+RNDR_API ErrorCode ReadBackTexture(const Device& device, DeviceQueue& queue, Texture& source, Opal::ArrayView<u8> out, u32 mip_level = 0,
+                                   ImageLayout final_layout = ImageLayout::ShaderReadOnly);
 
 /**
  * The size in bytes of one tightly packed mip level of a texture, every array layer included.
  * @return The size, ErrorCode::UnsupportedFormat for a compressed format, whose block layout Forge does not
  *         know, or ErrorCode::OutOfBounds when the texture has no such mip level.
  */
-[[nodiscard]] Opal::Expected<u64, ErrorCode> GetMipLevelSize(const TextureDesc& desc, u32 mip_level);
+[[nodiscard]] RNDR_API Opal::Expected<u64, ErrorCode> GetMipLevelSize(const TextureDesc& desc, u32 mip_level);
 
 }  // namespace Rndr::Forge

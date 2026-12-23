@@ -2,8 +2,11 @@
 
 #include "opal/clonable-base.h"
 
+#include "rndr/export.h"
 #include "rndr/generic-window.hpp"
 #include "rndr/system-message-handler.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -21,7 +24,7 @@ struct ImGuiContextDesc : Opal::ClonableBase<ImGuiContextDesc>
     OPAL_CLONE_FIELDS(enable_keyboard_navigation, enable_gamepad_navigation, font_path, font_size_in_pixels, alpha_multiplier);
 };
 
-class ImGuiContext : public SystemMessageHandler
+class RNDR_API ImGuiContext : public SystemMessageHandler
 {
 public:
     ImGuiContext(Opal::Ref<Application> app, Opal::Ref<GenericWindow> window, const ImGuiContextDesc& desc = {});
@@ -52,4 +55,6 @@ private:
     bool m_is_demo_window_opened = false;
 };
 
-};  // namespace Rndr
+}  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

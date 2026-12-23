@@ -7,11 +7,14 @@
 #include "opal/container/ref.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/forge/forward.hpp"
 #include "rndr/forge/texture.hpp"
 #include "rndr/forge/types.hpp"
 #include "rndr/graphics-types.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Forge
 {
@@ -20,7 +23,7 @@ namespace Rndr::Forge
 static constexpr u64 k_infinite_wait = UINT64_MAX;
 
 // Used for synchronization between CPU and GPU.
-class Fence
+class RNDR_API Fence
 {
 public:
     Fence() = default;
@@ -95,7 +98,7 @@ struct SemaphoreWait
 };
 
 // Used for synchronization on the GPU, and for a timeline, between the GPU and the host as well.
-class Semaphore
+class RNDR_API Semaphore
 {
 public:
     Semaphore() = default;
@@ -181,7 +184,7 @@ struct MemoryBarrier
  * A dependency on one range of one buffer. Buffers have no layout, so this only orders access: the write of a
  * compute shader against the read of a vertex shader, a transfer against anything that reads what it wrote.
  */
-struct BufferBarrier : Opal::ClonableBase<BufferBarrier>
+struct RNDR_API BufferBarrier : Opal::ClonableBase<BufferBarrier>
 {
     PipelineStageBits stages_must_finish = PipelineStageBits::None;
     PipelineStageAccessBits stages_must_finish_access = PipelineStageAccessBits::None;
@@ -218,7 +221,7 @@ struct BufferBarrier : Opal::ClonableBase<BufferBarrier>
  * subresources are not all in one layout has no single layout to leave - so it hands back what that read
  * reported, and CommandBuffer::CmdTextureBarrier takes either shape.
  */
-struct TextureBarrier : Opal::ClonableBase<TextureBarrier>
+struct RNDR_API TextureBarrier : Opal::ClonableBase<TextureBarrier>
 {
     PipelineStageBits stages_must_finish = PipelineStageBits::None;
     PipelineStageAccessBits stages_must_finish_access = PipelineStageAccessBits::None;
@@ -334,3 +337,5 @@ struct TextureBarrier : Opal::ClonableBase<TextureBarrier>
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

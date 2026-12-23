@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rndr/definitions.hpp"
+#include "rndr/export.h"
 
 #if RNDR_WEB
 
@@ -12,6 +13,8 @@
 #include "rndr/generic-window.hpp"
 #include "rndr/types.hpp"
 
+OPAL_START_EXPORTED_TYPES
+
 namespace Rndr
 {
 
@@ -21,7 +24,7 @@ struct SystemMessageHandler;
  * A canvas element on the page. The page lays it out, so what moves or decorates a desktop window does nothing here. GetSize is
  * the element's size in device pixels, which the drawing buffer follows, and GetNativeHandle is its CSS selector.
  */
-class WebWindow : public GenericWindow
+class RNDR_API WebWindow : public GenericWindow
 {
     struct CreateKey
     {
@@ -112,5 +115,7 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES
 
 #endif  // RNDR_WEB

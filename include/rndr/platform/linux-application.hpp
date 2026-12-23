@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rndr/definitions.hpp"
+#include "rndr/export.h"
 
 #if RNDR_LINUX
 
@@ -15,6 +16,8 @@
 struct xkb_context;
 struct xkb_keymap;
 struct xkb_state;
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -49,7 +52,7 @@ struct LinuxAtoms
     xcb_atom_t rndr_clipboard = XCB_ATOM_NONE;
 };
 
-class LinuxApplication : public PlatformApplication
+class RNDR_API LinuxApplication : public PlatformApplication
 {
 public:
     LinuxApplication(struct SystemMessageHandler* message_handler);
@@ -158,5 +161,7 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES
 
 #endif  // RNDR_LINUX

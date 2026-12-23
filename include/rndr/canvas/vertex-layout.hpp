@@ -3,6 +3,9 @@
 #include "opal/container/dynamic-array.h"
 
 #include "rndr/canvas/context.hpp"
+#include "rndr/export.h"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Canvas
 {
@@ -22,7 +25,7 @@ enum class Attrib : u8
  * Describes the format of vertex data. Separate from Brush because it is intrinsic to the mesh,
  * not the rendering style. Can be inferred from shader reflection or constructed manually.
  */
-class VertexLayout
+class RNDR_API VertexLayout
 {
 public:
     struct Entry
@@ -65,3 +68,4 @@ private:
 
 } // namespace Rndr::Canvas
 
+OPAL_END_EXPORTED_TYPES

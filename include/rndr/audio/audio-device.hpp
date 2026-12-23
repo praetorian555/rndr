@@ -7,7 +7,10 @@
 
 #include "rndr/audio/audio-types.hpp"
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -35,7 +38,7 @@ using AudioRenderCallback = Opal::Function<void(Opal::ArrayView<f32> /*interleav
  * Construction opens the stream and starts the thread; destruction stops the thread before returning, so whatever
  * the callback reads can be torn down right after.
  */
-class AudioDevice
+class RNDR_API AudioDevice
 {
 public:
     /**
@@ -60,3 +63,5 @@ protected:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

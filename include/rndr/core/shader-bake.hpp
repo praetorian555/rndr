@@ -6,6 +6,7 @@
 
 #include "rndr/core/shader-compiler.hpp"
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 
 namespace Rndr
 {
@@ -50,9 +51,8 @@ struct ShaderBakeOutput
  * @return The two files, ErrorCode::ShaderCompilationError when something was refused, ErrorCode::InvalidArgument
  *         when the options name no namespace or header, or ErrorCode::OutOfMemory.
  */
-[[nodiscard]] Opal::Expected<ShaderBakeOutput, ErrorCode> GenerateBakedShader(const CompileResult& module,
-                                                                              const Opal::DynamicArray<EntryPointInfo>& entry_points,
-                                                                              const Opal::DynamicArray<ShaderConstant>& constants,
-                                                                              const ShaderBakeOptions& options);
+[[nodiscard]] RNDR_SHADER_COMPILER_API Opal::Expected<ShaderBakeOutput, ErrorCode> GenerateBakedShader(
+    const CompileResult& module, const Opal::DynamicArray<EntryPointInfo>& entry_points,
+    const Opal::DynamicArray<ShaderConstant>& constants, const ShaderBakeOptions& options);
 
 }  // namespace Rndr

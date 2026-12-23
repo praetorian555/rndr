@@ -6,6 +6,7 @@
 #include "opal/container/expected.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/forge/forward.hpp"
 #include "rndr/forge/graphics-context.hpp"
 #include "rndr/forge/synchronization.hpp"
@@ -14,6 +15,8 @@
 #include "rndr/math.hpp"
 #include "rndr/pixel-format.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -89,7 +92,7 @@ struct PresentTime
     f64 first_pixel_time = 0;
 };
 
-class Surface
+class RNDR_API Surface
 {
 public:
     Surface() = default;
@@ -125,7 +128,7 @@ private:
     Opal::Ref<const GraphicsContext> m_context;
 };
 
-class SwapChain
+class RNDR_API SwapChain
 {
 public:
     SwapChain() = default;
@@ -306,3 +309,5 @@ private:
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

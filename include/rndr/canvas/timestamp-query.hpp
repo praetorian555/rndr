@@ -4,7 +4,10 @@
 #include "opal/container/string.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -43,7 +46,7 @@ namespace Canvas
  *   }
  * @endcode
  */
-class TimestampQuery
+class RNDR_API TimestampQuery
 {
 public:
     TimestampQuery() = default;
@@ -115,7 +118,7 @@ private:
  * @return Elapsed nanoseconds - 0 if @p end was recorded before @p start - or
  *         ErrorCode::InvalidArgument when either query is invalid or was never recorded.
  */
-[[nodiscard]] Opal::Expected<u64, ErrorCode> GetElapsedNanoseconds(const TimestampQuery& start, const TimestampQuery& end);
+[[nodiscard]] RNDR_API Opal::Expected<u64, ErrorCode> GetElapsedNanoseconds(const TimestampQuery& start, const TimestampQuery& end);
 
 /**
  * Time between two recorded timestamps. Blocks until both results are available.
@@ -124,7 +127,9 @@ private:
  * @return Elapsed milliseconds - 0 if @p end was recorded before @p start - or
  *         ErrorCode::InvalidArgument when either query is invalid or was never recorded.
  */
-[[nodiscard]] Opal::Expected<f64, ErrorCode> GetElapsedMilliseconds(const TimestampQuery& start, const TimestampQuery& end);
+[[nodiscard]] RNDR_API Opal::Expected<f64, ErrorCode> GetElapsedMilliseconds(const TimestampQuery& start, const TimestampQuery& end);
 
 }  // namespace Canvas
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

@@ -42,6 +42,8 @@ Options are given to builder with `-D<name>=<true|false>`:
   except on the web.
 * __audio__ The audio system: `AudioClip`, `AudioSystem` and the WASAPI or AAudio device. On by default on
   Windows and Android, the platforms that have a device.
+* __shared__ Build rndr as a shared library, `rndr.dll` or `librndr.so`, instead of a static one, with the tests and
+  samples linking it. Windows and Linux only. Default is off.
 * __tests__ The `rndr_test` program. Default is on, except on the web and Android.
 * __samples__ The sample programs. Default is on.
 * __forge-practice__ The Forge practice samples in `samples/forge-practice`, one program per exercise.

@@ -6,15 +6,18 @@
 #include "rndr/canvas/draw-list.hpp"
 #include "rndr/canvas/mesh.hpp"
 #include "rndr/canvas/shader.hpp"
+#include "rndr/export.h"
 #include "rndr/math.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Canvas
 {
 
 class Context;
 
-class ShapeRenderer
+class RNDR_API ShapeRenderer
 {
 public:
     ShapeRenderer() = default;
@@ -68,3 +71,5 @@ private:
 };
 
 }  // namespace Rndr::Canvas
+
+OPAL_END_EXPORTED_TYPES

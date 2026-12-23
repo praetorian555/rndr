@@ -7,6 +7,9 @@
 #include "rndr/canvas/buffer.hpp"
 #include "rndr/canvas/vertex-layout.hpp"
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Canvas
 {
@@ -15,7 +18,7 @@ namespace Rndr::Canvas
  * Geometry data paired with its vertex layout. Owns GPU resources (VAO, VBO, IBO).
  * Vertex data stride is validated against the layout at construction.
  */
-class Mesh
+class RNDR_API Mesh
 {
 public:
     Mesh() = default;
@@ -107,3 +110,5 @@ private:
 };
 
 }  // namespace Rndr::Canvas
+
+OPAL_END_EXPORTED_TYPES

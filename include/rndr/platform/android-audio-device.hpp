@@ -6,9 +6,12 @@
 
 #include "rndr/audio/audio-device.hpp"
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/types.hpp"
 
 struct AAudioStreamStruct;
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -24,7 +27,7 @@ namespace Rndr
  */
 OPAL_START_DISABLE_WARNINGS
 OPAL_DISABLE_MSVC_WARNING(4324)  // Structure was padded due to alignment specifier: the Signal wants a cache line
-class AndroidAudioDevice final : public AudioDevice
+class RNDR_API AndroidAudioDevice final : public AudioDevice
 {
 public:
     /** Stores what it was given and nothing else; Start is what opens the stream. */
@@ -73,3 +76,5 @@ private:
 OPAL_END_DISABLE_WARNINGS
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

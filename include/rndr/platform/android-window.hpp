@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rndr/definitions.hpp"
+#include "rndr/export.h"
 
 #if RNDR_ANDROID
 
@@ -11,6 +12,8 @@
 #include "rndr/generic-window.hpp"
 #include "rndr/platform/android-forward-def.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -23,7 +26,7 @@ namespace Rndr
  * The native handle is the ANativeWindow while the activity is in the foreground and null while it is in the
  * background; see AndroidApplication for how the change is reported.
  */
-class AndroidWindow : public GenericWindow
+class RNDR_API AndroidWindow : public GenericWindow
 {
     struct CreateKey
     {
@@ -112,5 +115,7 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES
 
 #endif  // RNDR_ANDROID

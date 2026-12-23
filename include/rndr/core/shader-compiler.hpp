@@ -5,7 +5,10 @@
 #include "opal/container/string.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -340,7 +343,7 @@ struct CompileResult
  *   // result.GetValue().parameters contains reflection data
  * @endcode
  */
-class ShaderCompiler
+class RNDR_SHADER_COMPILER_API ShaderCompiler
 {
 public:
     ShaderCompiler();
@@ -435,3 +438,5 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

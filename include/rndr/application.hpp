@@ -8,9 +8,12 @@
 #include "opal/delegate.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/monitor-info.hpp"
 #include "rndr/platform/android-forward-def.hpp"
 #include "rndr/system-message-handler.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -44,7 +47,7 @@ public:
     virtual bool Frame(f32 delta_seconds) = 0;
 };
 
-class Application : public SystemMessageHandler
+class RNDR_API Application : public SystemMessageHandler
 {
     struct CreateKey
     {
@@ -226,3 +229,5 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

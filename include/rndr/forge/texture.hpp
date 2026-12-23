@@ -10,6 +10,7 @@
 #include "rndr/bitmap.hpp"
 #include "rndr/definitions.hpp"
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/forge/forward.hpp"
 #include "rndr/forge/physical-device.hpp"
 #include "rndr/forge/types.hpp"
@@ -23,6 +24,8 @@ using VmaAllocation = struct VmaAllocation_T*;
 #if RNDR_ANDROID
 struct AHardwareBuffer;
 #endif
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Forge
 {
@@ -50,7 +53,7 @@ struct TextureDesc
     VideoProfile video_profile;
 };
 
-class Texture
+class RNDR_API Texture
 {
 public:
     Texture() = default;
@@ -278,7 +281,7 @@ struct SamplerYcbcrConversionDesc
  * layout, and the pipeline built on it, is made for one kind of stream. A stream with a different matrix or range
  * needs a conversion, a layout and a pipeline of its own.
  */
-class SamplerYcbcrConversion
+class RNDR_API SamplerYcbcrConversion
 {
 public:
     SamplerYcbcrConversion() = default;
@@ -346,8 +349,8 @@ struct HardwareBufferProperties
  * @return The properties, ErrorCode::InvalidArgument when the device lacks the feature or the buffer is null, or what
  *         the failing query maps to.
  */
-[[nodiscard]] Opal::Expected<HardwareBufferProperties, ErrorCode> GetHardwareBufferProperties(const Device& device,
-                                                                                              AHardwareBuffer* buffer);
+[[nodiscard]] RNDR_API Opal::Expected<HardwareBufferProperties, ErrorCode> GetHardwareBufferProperties(const Device& device,
+                                                                                                       AHardwareBuffer* buffer);
 #endif
 
 /** What a TextureView sees of its texture: how the image is interpreted, and which part of it. */
@@ -376,7 +379,7 @@ struct TextureViewDesc
  * subresource_range narrowed to this view's - and a view never disagrees with its texture about where the
  * image is. The texture has to outlive every view of it.
  */
-class TextureView
+class RNDR_API TextureView
 {
 public:
     TextureView() = default;
@@ -435,7 +438,7 @@ private:
     TextureViewDesc m_desc;
 };
 
-class Sampler
+class RNDR_API Sampler
 {
 public:
     Sampler() = default;
@@ -483,3 +486,5 @@ private:
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

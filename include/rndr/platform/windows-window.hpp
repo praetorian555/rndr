@@ -6,9 +6,12 @@
 #include "opal/container/scope-ptr.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/generic-window.hpp"
 #include "rndr/platform/windows-header.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -17,9 +20,9 @@ namespace Rndr
  * Returns the system cursor that draws a shape, for the WM_SETCURSOR handler and WindowsWindow::SetCursorShape.
  * @param shape The shape; CursorShape::Count yields the arrow.
  */
-HCURSOR GetSystemCursor(CursorShape shape);
+RNDR_API HCURSOR GetSystemCursor(CursorShape shape);
 
-class WindowsWindow : public GenericWindow
+class RNDR_API WindowsWindow : public GenericWindow
 {
     struct CreateKey
     {
@@ -115,3 +118,5 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

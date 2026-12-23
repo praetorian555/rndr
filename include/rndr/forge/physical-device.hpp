@@ -8,9 +8,12 @@
 #include "opal/container/string.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/forge/forward.hpp"
 #include "rndr/pixel-format.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Forge
 {
@@ -68,9 +71,9 @@ struct YcbcrFormatSupport
  * @param features The features of an optimally tiled image of the format.
  * @return Everything false when the features do not include sampling.
  */
-[[nodiscard]] YcbcrFormatSupport ReadYcbcrFormatFeatures(VkFormatFeatureFlags features);
+[[nodiscard]] RNDR_API YcbcrFormatSupport ReadYcbcrFormatFeatures(VkFormatFeatureFlags features);
 
-class PhysicalDevice
+class RNDR_API PhysicalDevice
 {
 public:
     PhysicalDevice() = default;
@@ -206,3 +209,5 @@ private:
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

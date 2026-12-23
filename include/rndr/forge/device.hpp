@@ -11,6 +11,7 @@
 #include "opal/container/shared-ptr.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/forge/forward.hpp"
 #include "rndr/forge/physical-device.hpp"
 #include "rndr/forge/types.hpp"
@@ -20,6 +21,8 @@
 // Forward declare handle to avoid vma includes in headers.
 using VmaAllocation = struct VmaAllocation_T*;
 using VmaAllocator = struct VmaAllocator_T*;
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr::Forge
 {
@@ -294,7 +297,7 @@ struct DeviceDesc : Opal::ClonableBase<DeviceDesc>
                       use_dedicated_transfer_queue, use_decode_queue, use_encode_queue, decode_codecs);
 };
 
-struct QueueFamilyIndices
+struct RNDR_API QueueFamilyIndices
 {
     static constexpr u32 k_invalid_index = 0xFFFFFFFF;
 
@@ -343,8 +346,8 @@ struct SubmitDesc
  * @param prefer_discrete Rank a discrete device above an integrated one. With this off, the first device
  *        that can do the job wins, which is what a machine with one device does either way.
  */
-[[nodiscard]] Opal::Optional<u32> FindPhysicalDevice(Opal::ArrayView<const PhysicalDevice> devices, const DeviceDesc& desc = {},
-                                                     bool prefer_discrete = true);
+[[nodiscard]] RNDR_API Opal::Optional<u32> FindPhysicalDevice(Opal::ArrayView<const PhysicalDevice> devices, const DeviceDesc& desc = {},
+                                                              bool prefer_discrete = true);
 
 /**
  * The device FindPhysicalDevice picked, moved out of the list.
@@ -353,10 +356,10 @@ struct SubmitDesc
  *         none of them qualifies. The log names the requirement the last one failed, since "no suitable
  *         device" on its own tells nobody anything.
  */
-Opal::Expected<PhysicalDevice, ErrorCode> SelectPhysicalDevice(Opal::ArrayView<PhysicalDevice> devices,
-                                                               const DeviceDesc& desc = {}, bool prefer_discrete = true);
+RNDR_API Opal::Expected<PhysicalDevice, ErrorCode> SelectPhysicalDevice(Opal::ArrayView<PhysicalDevice> devices,
+                                                                        const DeviceDesc& desc = {}, bool prefer_discrete = true);
 
-class DeviceQueue
+class RNDR_API DeviceQueue
 {
 public:
     DeviceQueue() = default;
@@ -421,7 +424,7 @@ private:
     VkCommandPool m_command_pool = VK_NULL_HANDLE;
 };
 
-class Device
+class RNDR_API Device
 {
 public:
     /** Out of line, since it has to be able to destroy the render pass cache, which only the source can see. */
@@ -571,3 +574,5 @@ private:
 };
 
 }  // namespace Rndr::Forge
+
+OPAL_END_EXPORTED_TYPES

@@ -4,6 +4,7 @@
 #include "volk.h"
 #endif
 
+#include "rndr/export.h"
 #include "rndr/types.hpp"
 
 namespace Rndr
@@ -255,14 +256,14 @@ enum class PixelFormat : u16
  * @param format The PixelFormat to convert.
  * @return The corresponding VkFormat value.
  */
-[[nodiscard]] VkFormat ToVkFormat(PixelFormat format);
+[[nodiscard]] RNDR_API VkFormat ToVkFormat(PixelFormat format);
 
 /**
  * Convert VkFormat to PixelFormat.
  * @param format The VkFormat to convert.
  * @return The corresponding PixelFormat value.
  */
-[[nodiscard]] PixelFormat FromVkFormat(VkFormat format);
+[[nodiscard]] RNDR_API PixelFormat FromVkFormat(VkFormat format);
 
 #endif
 
@@ -284,7 +285,7 @@ enum class FormatNumericClass : u8
  * @param format The pixel format.
  * @return The class, or Undefined for PixelFormat::Undefined.
  */
-[[nodiscard]] FormatNumericClass GetFormatNumericClass(PixelFormat format);
+[[nodiscard]] RNDR_API FormatNumericClass GetFormatNumericClass(PixelFormat format);
 
 /**
  * Get the size of a pixel in bytes for the given format.
@@ -292,14 +293,14 @@ enum class FormatNumericClass : u8
  * @return Size in bytes, or 0 for compressed, multi-planar and undefined formats. A plane of a multi-planar format has
  *         the size of GetPlaneFormat.
  */
-[[nodiscard]] u32 GetPixelSize(PixelFormat format);
+[[nodiscard]] RNDR_API u32 GetPixelSize(PixelFormat format);
 
 /**
  * How many planes an image of the format keeps its samples in.
  * @param format The pixel format.
  * @return 2 or 3 for a multi-planar format, 1 for every other one.
  */
-[[nodiscard]] u32 GetPlaneCount(PixelFormat format);
+[[nodiscard]] RNDR_API u32 GetPlaneCount(PixelFormat format);
 
 /**
  * Check if the format holds YCbCr video samples that Vulkan only samples through a sampler YCbCr conversion: every
@@ -307,7 +308,7 @@ enum class FormatNumericClass : u8
  * @param format The pixel format.
  * @return True for such a format.
  */
-[[nodiscard]] bool IsYcbcrFormat(PixelFormat format);
+[[nodiscard]] RNDR_API bool IsYcbcrFormat(PixelFormat format);
 
 /**
  * The single plane format one plane of a multi-planar format is copied as: R8_UNORM for the Y plane of an NV12 frame,
@@ -317,7 +318,7 @@ enum class FormatNumericClass : u8
  * @return The plane's format, the format itself for plane 0 of a single plane format, or Undefined for a plane the
  *         format does not have.
  */
-[[nodiscard]] PixelFormat GetPlaneFormat(PixelFormat format, u32 plane);
+[[nodiscard]] RNDR_API PixelFormat GetPlaneFormat(PixelFormat format, u32 plane);
 
 /**
  * How much smaller than the image a plane is on each axis: 2 for the chroma planes of a 4:2:0 format, 1 otherwise. A
@@ -326,62 +327,62 @@ enum class FormatNumericClass : u8
  * @param plane Which plane, from 0.
  * @return The divisor, the same on both axes for every format here.
  */
-[[nodiscard]] u32 GetPlaneDivisor(PixelFormat format, u32 plane);
+[[nodiscard]] RNDR_API u32 GetPlaneDivisor(PixelFormat format, u32 plane);
 
 /**
  * Check if the format is a depth format.
  * @param format The pixel format.
  * @return True if the format contains a depth component.
  */
-[[nodiscard]] bool IsDepthFormat(PixelFormat format);
+[[nodiscard]] RNDR_API bool IsDepthFormat(PixelFormat format);
 
 /**
  * Check if the format is a stencil format.
  * @param format The pixel format.
  * @return True if the format contains a stencil component.
  */
-[[nodiscard]] bool IsStencilFormat(PixelFormat format);
+[[nodiscard]] RNDR_API bool IsStencilFormat(PixelFormat format);
 
 /**
  * Check if the format is a compressed format.
  * @param format The pixel format.
  * @return True if the format is compressed (BC, ETC2, EAC, or ASTC).
  */
-[[nodiscard]] bool IsCompressedFormat(PixelFormat format);
+[[nodiscard]] RNDR_API bool IsCompressedFormat(PixelFormat format);
 
 /**
  * Check if the format is an sRGB format.
  * @param format The pixel format.
  * @return True if the format uses sRGB color space.
  */
-[[nodiscard]] bool IsSrgbFormat(PixelFormat format);
+[[nodiscard]] RNDR_API bool IsSrgbFormat(PixelFormat format);
 
 /**
  * Get the number of components for the given format.
  * @param format The pixel format.
  * @return Number of components (e.g. 4 for RGBA), or 0 for compressed/undefined formats.
  */
-[[nodiscard]] u32 GetComponentCount(PixelFormat format);
+[[nodiscard]] RNDR_API u32 GetComponentCount(PixelFormat format);
 
 /**
  * Check if the format uses 8-bit per component.
  * @param format The pixel format.
  * @return True if each component is 8 bits.
  */
-[[nodiscard]] bool IsLowPrecisionFormat(PixelFormat format);
+[[nodiscard]] RNDR_API bool IsLowPrecisionFormat(PixelFormat format);
 
 /**
  * Check if the format uses 16-bit per component.
  * @param format The pixel format.
  * @return True if each component is 16 bits.
  */
-[[nodiscard]] bool IsMediumPrecisionFormat(PixelFormat format);
+[[nodiscard]] RNDR_API bool IsMediumPrecisionFormat(PixelFormat format);
 
 /**
  * Check if the format uses 32-bit per component.
  * @param format The pixel format.
  * @return True if each component is 32 bits.
  */
-[[nodiscard]] bool IsHighPrecisionFormat(PixelFormat format);
+[[nodiscard]] RNDR_API bool IsHighPrecisionFormat(PixelFormat format);
 
 }  // namespace Rndr

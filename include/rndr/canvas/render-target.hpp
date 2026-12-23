@@ -9,6 +9,9 @@
 
 #include "rndr/canvas/format.hpp"
 #include "rndr/canvas/texture.hpp"
+#include "rndr/export.h"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -134,7 +137,7 @@ private:
  * Off-screen surface you can draw to. Named RenderTarget instead of Framebuffer to avoid OpenGL
  * jargon. Color attachments can be used as textures for post-processing.
  */
-class RenderTarget
+class RNDR_API RenderTarget
 {
 public:
     RenderTarget() = default;
@@ -226,3 +229,5 @@ private:
 
 }  // namespace Canvas
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES

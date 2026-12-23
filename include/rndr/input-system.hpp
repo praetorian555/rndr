@@ -12,9 +12,12 @@
 #include "opal/enum-flags.h"
 
 #include "rndr/error-codes.hpp"
+#include "rndr/export.h"
 #include "rndr/math.hpp"
 #include "rndr/system-message-handler.hpp"
 #include "rndr/types.hpp"
+
+OPAL_START_EXPORTED_TYPES
 
 namespace Rndr
 {
@@ -207,7 +210,7 @@ using TextCallback = std::function<void(uchar32 character)>;
  * Actions are created via the fluent builder returned by InputContext::AddAction(). Each action
  * has exactly one callback (set via the builder's On*() method) and one or more bindings.
  */
-class InputAction
+class RNDR_API InputAction
 {
 public:
     InputAction() = default;
@@ -356,7 +359,7 @@ OPAL_ENUM_CLASS_FLAGS(InputAction::CallbackFlags);
  *       .Bind(Key::W, Trigger::Pressed)
  *       .Bind(Key::Up, Trigger::Pressed);
  */
-class InputActionBuilder
+class RNDR_API InputActionBuilder
 {
 public:
     InputActionBuilder(InputAction& action);
@@ -409,7 +412,7 @@ private:
  * Contexts are pushed/popped on the InputSystem stack. The top context gets first chance to
  * handle events and can block propagation to lower contexts.
  */
-class InputContext
+class RNDR_API InputContext
 {
 public:
     InputContext() = default;
@@ -468,7 +471,7 @@ private:
  * Supports keyboard, mouse, gamepad (up to 4 via XInput), hold events, and combo sequences.
  * The system is not thread-safe.
  */
-class InputSystem : public SystemMessageHandler
+class RNDR_API InputSystem : public SystemMessageHandler
 {
 public:
     InputSystem();
@@ -621,3 +624,5 @@ private:
 };
 
 }  // namespace Rndr
+
+OPAL_END_EXPORTED_TYPES
