@@ -221,6 +221,7 @@ struct DeviceFeatures
      * (GraphicsContext::HasSurfaceCapabilities2). A swap chain whose surface cannot report it presents without.
      */
     bool present_timing = false;
+    bool calibrated_timestamps = false;
     /**
      * Importing an Android hardware buffer as a texture (Texture::Create from an AHardwareBuffer) and handing it
      * between Vulkan and its writer through k_foreign_queue_family. Pulls in

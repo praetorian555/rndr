@@ -85,6 +85,7 @@ public:
 
     /** Nanoseconds one tick of this device stands for, which is the floor on what a measurement can resolve. */
     [[nodiscard]] f32 GetTimestampPeriod() const { return m_timestamp_period; }
+    [[nodiscard]] u64 GetValidBitsMask() const { return m_valid_bits_mask; }
 
     /**
      * Put a range of the pool back into the state a write needs, from the host rather than from a command

@@ -18,6 +18,7 @@
 #include "rndr/forge/debug.hpp"
 #include "rndr/forge/descriptor-set.hpp"
 #include "rndr/forge/device.hpp"
+#include "rndr/forge/gpu-profiler.hpp"
 #include "rndr/forge/graphics-context.hpp"
 #include "rndr/forge/mesh.hpp"
 #include "rndr/forge/physical-device.hpp"
@@ -3750,6 +3751,366 @@ TEST_CASE("Forge timestamp queries reset from the host", "[forge]")
     REQUIRE_FALSE(ForgeTest::Unwrap(pool.TryGetElapsedMilliseconds(0, 1, after_reset_ms)));
     REQUIRE(after_reset_ms == -1.0);
 
+    REQUIRE_NO_VALIDATION_ERROR(fixture);
+}
+
+namespace
+{
+
+struct GpuProfilerFrame
+{
+    Forge::CommandBuffer command_buffer;
+    Forge::Fence fence;
+};
+
+template <typename Recorder>
+void ProfileFrame(ForgeFixture& fixture, Forge::GpuProfiler& profiler, u32 frame_index, u64 frame_number, Recorder&& recorder)
+{
+    REQUIRE(Forge::ImmediateSubmit(fixture.device, fixture.GetQueue(),
+                                   [&](Forge::CommandBuffer& command_buffer)
+                                   {
+                                       REQUIRE(profiler.BeginFrame(command_buffer, frame_index, frame_number) == ErrorCode::Success);
+                                       recorder(command_buffer);
+                                       REQUIRE(profiler.EndFrame(command_buffer) == ErrorCode::Success);
+                                   }) == ErrorCode::Success);
+}
+
+}  // namespace
+
+TEST_CASE("Forge GPU profiler", "[forge][gpu-profiler]")
+{
+    if (!IsForgeAvailable())
+    {
+        SKIP("No Vulkan device on this machine.");
+    }
+    ForgeFixture fixture;
+    constexpr i32 k_size = 4 * 1024 * 1024;
+    const Forge::Buffer source =
+        ForgeTest::Unwrap(Forge::Buffer::Create(fixture.device, {.size = k_size, .usage = Forge::BufferUsageBits::TransferSource}));
+    const Forge::Buffer destination =
+        ForgeTest::Unwrap(Forge::Buffer::Create(fixture.device, {.size = k_size, .usage = Forge::BufferUsageBits::TransferDestination}));
+    const auto record_copy = [&](Forge::CommandBuffer& command_buffer)
+    { REQUIRE(command_buffer.CmdCopyBuffer(source, destination) == ErrorCode::Success); };
+    const auto record_nothing = [](Forge::CommandBuffer&) {};
+
+    SECTION("Nested scopes come back with their names, parents and times")
+    {
+        Forge::GpuProfiler profiler = ForgeTest::Unwrap(Forge::GpuProfiler::Create(fixture.device, {.frames_in_flight = 1}));
+        REQUIRE_FALSE(profiler.GetLastFrame().is_available);
+        ProfileFrame(fixture, profiler, 0, 41,
+                     [&](Forge::CommandBuffer& command_buffer)
+                     {
+                         RNDR_GPU_PROFILE_SCOPE(command_buffer, "frame");
+                         {
+                             RNDR_GPU_PROFILE_SCOPE(command_buffer, "shadows");
+                             record_copy(command_buffer);
+                         }
+                         {
+                             RNDR_GPU_PROFILE_SCOPE(command_buffer, "lighting");
+                             RNDR_GPU_PROFILE_SCOPE(command_buffer, "tiles");
+                             record_copy(command_buffer);
+                         }
+                     });
+        REQUIRE_FALSE(profiler.GetLastFrame().is_available);
+        ProfileFrame(fixture, profiler, 0, 42, record_nothing);
+
+        const Forge::GpuFrameTimings& timings = profiler.GetLastFrame();
+        REQUIRE(timings.is_available);
+        REQUIRE(timings.frame_number == 41);
+        REQUIRE(timings.queue_family == Forge::QueueFamily::Graphics);
+        REQUIRE(timings.dropped_scope_count == 0);
+        REQUIRE(timings.scopes.GetSize() == 4);
+        const Opal::InPlaceArray<const char*, 4> names{"frame", "shadows", "lighting", "tiles"};
+        const Opal::InPlaceArray<u32, 4> parents{Forge::GpuScopeTiming::k_no_parent, 0u, 0u, 2u};
+        for (i32 i = 0; i < 4; ++i)
+        {
+            const Forge::GpuScopeTiming& scope = *timings.scopes[i];
+            INFO("scope " << scope.name << " starts at " << scope.start_milliseconds << " ms and takes " << scope.duration_milliseconds);
+            REQUIRE(strcmp(scope.name, *names[i]) == 0);
+            REQUIRE(scope.parent_index == *parents[i]);
+            REQUIRE(scope.duration_milliseconds >= 0.0);
+            REQUIRE(scope.duration_milliseconds < 1000.0);
+            if (scope.parent_index != Forge::GpuScopeTiming::k_no_parent)
+            {
+                const Forge::GpuScopeTiming& parent = *timings.scopes[scope.parent_index];
+                constexpr f64 k_rounding = 1e-6;
+                REQUIRE(scope.start_milliseconds >= parent.start_milliseconds);
+                REQUIRE(scope.start_milliseconds + scope.duration_milliseconds <=
+                        parent.start_milliseconds + parent.duration_milliseconds + k_rounding);
+            }
+        }
+        REQUIRE(timings.scopes[0]->start_milliseconds == 0.0);
+        REQUIRE(timings.scopes[0]->duration_milliseconds > 0.0);
+    }
+    SECTION("A frame in flight is reported when its slot comes round again, under its own number")
+    {
+        constexpr u32 k_frames_in_flight = 3;
+        constexpr u64 k_frame_count = 12;
+        Forge::GpuProfiler profiler =
+            ForgeTest::Unwrap(Forge::GpuProfiler::Create(fixture.device, {.frames_in_flight = k_frames_in_flight}));
+        Opal::DynamicArray<GpuProfilerFrame> frames;
+        for (u32 i = 0; i < k_frames_in_flight; ++i)
+        {
+            GpuProfilerFrame frame;
+            frame.command_buffer = ForgeTest::Unwrap(Forge::CommandBuffer::Create(fixture.device, fixture.GetQueue()));
+            frame.fence = ForgeTest::Unwrap(Forge::Fence::Create(fixture.device, true));
+            REQUIRE(frames.PushBack(std::move(frame)) == Opal::ErrorCode::Success);
+        }
+        for (u64 number = 0; number < k_frame_count; ++number)
+        {
+            const u32 slot = static_cast<u32>(number % k_frames_in_flight);
+            GpuProfilerFrame& frame = *frames[slot];
+            REQUIRE(frame.fence.Wait() == ErrorCode::Success);
+            REQUIRE(frame.fence.Reset() == ErrorCode::Success);
+            REQUIRE(frame.command_buffer.Begin() == ErrorCode::Success);
+            REQUIRE(profiler.BeginFrame(frame.command_buffer, slot, number) == ErrorCode::Success);
+            REQUIRE(profiler.GetLastFrame().is_available == (number >= k_frames_in_flight));
+            if (number >= k_frames_in_flight)
+            {
+                REQUIRE(profiler.GetLastFrame().frame_number == number - k_frames_in_flight);
+                REQUIRE(profiler.GetLastFrame().scopes.GetSize() == 1);
+            }
+            {
+                RNDR_GPU_PROFILE_SCOPE(frame.command_buffer, "copy");
+                record_copy(frame.command_buffer);
+            }
+            REQUIRE(profiler.EndFrame(frame.command_buffer) == ErrorCode::Success);
+            REQUIRE(frame.command_buffer.End() == ErrorCode::Success);
+            REQUIRE(fixture.GetQueue().Submit(frame.command_buffer, frame.fence) == ErrorCode::Success);
+        }
+        REQUIRE(fixture.device.WaitForAll() == ErrorCode::Success);
+    }
+    SECTION("A frame that was never begun leaves the last one in place")
+    {
+        Forge::GpuProfiler profiler = ForgeTest::Unwrap(Forge::GpuProfiler::Create(fixture.device, {.frames_in_flight = 2}));
+        ProfileFrame(fixture, profiler, 0, 7, record_copy);
+        ProfileFrame(fixture, profiler, 0, 9, record_copy);
+        REQUIRE(profiler.GetLastFrame().frame_number == 7);
+        ProfileFrame(fixture, profiler, 1, 10, record_copy);
+        REQUIRE(profiler.GetLastFrame().frame_number == 7);
+        ProfileFrame(fixture, profiler, 0, 11, record_copy);
+        REQUIRE(profiler.GetLastFrame().frame_number == 9);
+    }
+    SECTION("A frame without its end is dropped, and its scopes stay out of the next one")
+    {
+        Forge::GpuProfiler profiler = ForgeTest::Unwrap(Forge::GpuProfiler::Create(fixture.device, {.frames_in_flight = 1}));
+        Forge::CommandBuffer abandoned = ForgeTest::Unwrap(Forge::CommandBuffer::Create(fixture.device, fixture.GetQueue()));
+        REQUIRE(abandoned.Begin() == ErrorCode::Success);
+        REQUIRE(profiler.BeginFrame(abandoned, 0, 1) == ErrorCode::Success);
+        ProfileFrame(fixture, profiler, 0, 2,
+                     [&](Forge::CommandBuffer& command_buffer)
+                     {
+                         {
+                             RNDR_GPU_PROFILE_SCOPE(abandoned, "abandoned");
+                         }
+                         RNDR_GPU_PROFILE_SCOPE(command_buffer, "kept");
+                     });
+        REQUIRE_FALSE(profiler.GetLastFrame().is_available);
+        REQUIRE(profiler.EndFrame(abandoned) == ErrorCode::InvalidArgument);
+        REQUIRE(abandoned.End() == ErrorCode::Success);
+        ProfileFrame(fixture, profiler, 0, 3, record_nothing);
+        REQUIRE(profiler.GetLastFrame().frame_number == 2);
+        REQUIRE(profiler.GetLastFrame().scopes.GetSize() == 1);
+        REQUIRE(strcmp(profiler.GetLastFrame().scopes[0]->name, "kept") == 0);
+    }
+    SECTION("Scopes past the end of the pool are counted, and the next frame starts over")
+    {
+        Forge::GpuProfiler profiler =
+            ForgeTest::Unwrap(Forge::GpuProfiler::Create(fixture.device, {.frames_in_flight = 1, .max_scopes_per_frame = 2}));
+        ProfileFrame(fixture, profiler, 0, 1,
+                     [&](Forge::CommandBuffer& command_buffer)
+                     {
+                         RNDR_GPU_PROFILE_SCOPE(command_buffer, "outer");
+                         {
+                             RNDR_GPU_PROFILE_SCOPE(command_buffer, "fits");
+                             RNDR_GPU_PROFILE_SCOPE(command_buffer, "dropped inside");
+                         }
+                         RNDR_GPU_PROFILE_SCOPE(command_buffer, "dropped after");
+                     });
+        ProfileFrame(fixture, profiler, 0, 2,
+                     [&](Forge::CommandBuffer& command_buffer) { RNDR_GPU_PROFILE_SCOPE(command_buffer, "alone"); });
+        REQUIRE(profiler.GetLastFrame().scopes.GetSize() == 2);
+        REQUIRE(profiler.GetLastFrame().dropped_scope_count == 2);
+        REQUIRE(profiler.GetLastFrame().scopes[1]->parent_index == 0);
+        ProfileFrame(fixture, profiler, 0, 3, record_nothing);
+        REQUIRE(profiler.GetLastFrame().scopes.GetSize() == 1);
+        REQUIRE(profiler.GetLastFrame().dropped_scope_count == 0);
+        ProfileFrame(fixture, profiler, 0, 4, record_nothing);
+        REQUIRE(profiler.GetLastFrame().is_available);
+        REQUIRE(profiler.GetLastFrame().frame_number == 3);
+        REQUIRE(profiler.GetLastFrame().scopes.IsEmpty());
+    }
+    SECTION("A scope open at the end of the frame ends there")
+    {
+        Forge::GpuProfiler profiler = ForgeTest::Unwrap(Forge::GpuProfiler::Create(fixture.device, {.frames_in_flight = 1}));
+        REQUIRE(Forge::ImmediateSubmit(fixture.device, fixture.GetQueue(),
+                                       [&](Forge::CommandBuffer& command_buffer)
+                                       {
+                                           REQUIRE(profiler.BeginFrame(command_buffer, 0, 1) == ErrorCode::Success);
+                                           RNDR_GPU_PROFILE_SCOPE(command_buffer, "outer");
+                                           RNDR_GPU_PROFILE_SCOPE(command_buffer, "inner");
+                                           record_copy(command_buffer);
+                                           REQUIRE(profiler.EndFrame(command_buffer) == ErrorCode::Success);
+                                           RNDR_GPU_PROFILE_SCOPE(command_buffer, "after the frame");
+                                       }) == ErrorCode::Success);
+        ProfileFrame(fixture, profiler, 0, 2, record_nothing);
+        REQUIRE(profiler.GetLastFrame().is_available);
+        REQUIRE(profiler.GetLastFrame().scopes.GetSize() == 2);
+        REQUIRE(profiler.GetLastFrame().scopes[0]->duration_milliseconds > 0.0);
+    }
+    SECTION("A scope times a pass from inside and outside rendering")
+    {
+        constexpr i32 k_target_size = 64;
+        Forge::Texture target = ForgeTest::Unwrap(Forge::Texture::Create(fixture.device, {.format = PixelFormat::R8G8B8A8_UNORM,
+                                                                                          .width = k_target_size,
+                                                                                          .height = k_target_size,
+                                                                                          .usage = Forge::TextureUsageBits::ColorAttachment}));
+        Forge::GpuProfiler profiler = ForgeTest::Unwrap(Forge::GpuProfiler::Create(fixture.device, {.frames_in_flight = 1}));
+        ProfileFrame(fixture, profiler, 0, 1,
+                     [&](Forge::CommandBuffer& command_buffer)
+                     {
+                         RNDR_GPU_PROFILE_SCOPE(command_buffer, "pass");
+                         REQUIRE(command_buffer.CmdTextureBarrier(Forge::TextureBarrier::ToColorAttachment(target)) == ErrorCode::Success);
+                         REQUIRE(command_buffer.CmdBeginRendering(
+                                     {.render_area_extent = {k_target_size, k_target_size},
+                                      .color_attachments = Opal::DynamicArray<Forge::RenderingAttachmentDesc>::Create(
+                                                               {Forge::RenderingAttachmentDesc{.texture = target}})
+                                                               .GetValue()}) == ErrorCode::Success);
+                         {
+                             RNDR_GPU_PROFILE_SCOPE(command_buffer, "draws");
+                         }
+                         REQUIRE(command_buffer.CmdEndRendering() == ErrorCode::Success);
+                     });
+        ProfileFrame(fixture, profiler, 0, 2, record_nothing);
+        REQUIRE(profiler.GetLastFrame().scopes.GetSize() == 2);
+    }
+    SECTION("The last frame goes with the profiler that is moved")
+    {
+        Forge::GpuProfiler profiler = ForgeTest::Unwrap(Forge::GpuProfiler::Create(fixture.device, {.frames_in_flight = 1}));
+        const auto record_scope = [](Forge::CommandBuffer& command_buffer) { RNDR_GPU_PROFILE_SCOPE(command_buffer, "moved"); };
+        ProfileFrame(fixture, profiler, 0, 1, record_scope);
+        ProfileFrame(fixture, profiler, 0, 2, record_scope);
+        Forge::GpuProfiler taken(std::move(profiler));
+        REQUIRE_FALSE(profiler.GetLastFrame().is_available);
+        REQUIRE(taken.GetLastFrame().is_available);
+        REQUIRE(taken.GetLastFrame().frame_number == 1);
+        ProfileFrame(fixture, taken, 0, 3, record_scope);
+        REQUIRE(taken.GetLastFrame().frame_number == 2);
+        REQUIRE(taken.GetLastFrame().scopes.GetSize() == 1);
+    }
+    SECTION("A scope on a command buffer no profiler began records only its label")
+    {
+        REQUIRE(Forge::ImmediateSubmit(fixture.device, fixture.GetQueue(),
+                                       [&](Forge::CommandBuffer& command_buffer)
+                                       {
+                                           RNDR_GPU_PROFILE_SCOPE(command_buffer, "unprofiled");
+                                           record_copy(command_buffer);
+                                       }) == ErrorCode::Success);
+    }
+    SECTION("What names no frame is refused")
+    {
+        REQUIRE(Forge::GpuProfiler::Create(fixture.device, {.frames_in_flight = 0}).GetErrorOr(ErrorCode::Success) ==
+                ErrorCode::InvalidArgument);
+        REQUIRE(Forge::GpuProfiler::Create(fixture.device, {.max_scopes_per_frame = 0}).GetErrorOr(ErrorCode::Success) ==
+                ErrorCode::InvalidArgument);
+        REQUIRE(Forge::GpuProfiler::Create(fixture.device, {.max_scopes_per_frame = Forge::GpuProfilerDesc::k_most_scopes_per_frame + 1})
+                    .GetErrorOr(ErrorCode::Success) == ErrorCode::InvalidArgument);
+        REQUIRE(Forge::GpuProfiler::Create(
+                    fixture.device, {.frames_in_flight = 1, .max_scopes_per_frame = Forge::GpuProfilerDesc::k_most_scopes_per_frame})
+                    .HasValue());
+
+        Forge::GpuProfiler profiler = ForgeTest::Unwrap(Forge::GpuProfiler::Create(fixture.device, {.frames_in_flight = 2}));
+        Forge::GpuProfiler empty_profiler;
+        Forge::CommandBuffer empty_command_buffer;
+        Forge::CommandBuffer command_buffer = ForgeTest::Unwrap(Forge::CommandBuffer::Create(fixture.device, fixture.GetQueue()));
+        REQUIRE(command_buffer.Begin() == ErrorCode::Success);
+        REQUIRE(empty_profiler.BeginFrame(command_buffer, 0, 0) == ErrorCode::InvalidArgument);
+        REQUIRE(empty_profiler.EndFrame(command_buffer) == ErrorCode::InvalidArgument);
+        REQUIRE(profiler.BeginFrame(empty_command_buffer, 0, 0) == ErrorCode::InvalidArgument);
+        REQUIRE(profiler.EndFrame(empty_command_buffer) == ErrorCode::InvalidArgument);
+        REQUIRE(profiler.EndFrame(command_buffer) == ErrorCode::InvalidArgument);
+        REQUIRE(profiler.BeginFrame(command_buffer, 2, 0) == ErrorCode::OutOfBounds);
+        REQUIRE(command_buffer.End() == ErrorCode::Success);
+    }
+    REQUIRE_NO_VALIDATION_ERROR(fixture);
+}
+
+TEST_CASE("Forge GPU profiler on the async compute queue", "[forge][gpu-profiler]")
+{
+    if (!IsForgeAvailable())
+    {
+        SKIP("No Vulkan device on this machine.");
+    }
+    constexpr ForgeQueues k_queues{.async_compute = true};
+    if (!CanCreateDevice({}, k_queues))
+    {
+        SKIP("This device has no async compute family.");
+    }
+    ForgeFixture fixture({}, k_queues);
+    Forge::DeviceQueue& compute_queue = fixture.GetQueue(Forge::QueueFamily::AsyncCompute);
+    const VkQueueFamilyProperties& properties =
+        *fixture.device.GetPhysicalDevice().GetQueueFamilyProperties()[compute_queue.GetQueueFamilyIndex()];
+    Opal::Expected<Forge::GpuProfiler, ErrorCode> created =
+        Forge::GpuProfiler::Create(fixture.device, {.frames_in_flight = 1, .queue_family = Forge::QueueFamily::AsyncCompute});
+    if (properties.timestampValidBits == 0)
+    {
+        REQUIRE(created.GetErrorOr(ErrorCode::Success) == ErrorCode::FeatureNotSupported);
+        return;
+    }
+    Forge::GpuProfiler profiler = ForgeTest::Unwrap(std::move(created));
+    for (u64 number = 0; number < 2; ++number)
+    {
+        REQUIRE(Forge::ImmediateSubmit(fixture.device, compute_queue,
+                                       [&](Forge::CommandBuffer& command_buffer)
+                                       {
+                                           REQUIRE(profiler.BeginFrame(command_buffer, 0, number) == ErrorCode::Success);
+                                           {
+                                               RNDR_GPU_PROFILE_SCOPE(command_buffer, "compute");
+                                           }
+                                           REQUIRE(profiler.EndFrame(command_buffer) == ErrorCode::Success);
+                                       }) == ErrorCode::Success);
+    }
+    REQUIRE(profiler.GetLastFrame().is_available);
+    REQUIRE(profiler.GetLastFrame().queue_family == Forge::QueueFamily::AsyncCompute);
+    REQUIRE(profiler.GetLastFrame().scopes.GetSize() == 1);
+    REQUIRE(profiler.GetLastFrame().scopes[0]->duration_milliseconds < 1000.0);
+    REQUIRE_NO_VALIDATION_ERROR(fixture);
+}
+
+TEST_CASE("Forge calibrated timestamps come with their extension", "[forge][gpu-profiler]")
+{
+    if (!IsForgeAvailable())
+    {
+        SKIP("No Vulkan device on this machine.");
+    }
+    const auto count_enabled_names = [](const Forge::Device& device)
+    {
+        return (device.IsExtensionEnabled(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) ? 1 : 0) +
+               (device.IsExtensionEnabled(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) ? 1 : 0);
+    };
+    const ForgeFixture plain;
+    REQUIRE_FALSE(plain.device.GetEnabledFeatures().calibrated_timestamps);
+    REQUIRE(count_enabled_names(plain.device) == 0);
+
+    const Forge::PhysicalDevice& physical_device = plain.device.GetPhysicalDevice();
+    const bool is_listed = physical_device.IsExtensionSupported(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) ||
+                           physical_device.IsExtensionSupported(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME);
+    REQUIRE(CanCreateDevice({.calibrated_timestamps = true}) == is_listed);
+    if (!is_listed)
+    {
+        SKIP("This device does not read its clock against the host's.");
+    }
+    ForgeFixture fixture({.calibrated_timestamps = true});
+    REQUIRE(fixture.device.GetEnabledFeatures().calibrated_timestamps);
+    REQUIRE(count_enabled_names(fixture.device) == 1);
+
+    Forge::GpuProfiler profiler = ForgeTest::Unwrap(Forge::GpuProfiler::Create(fixture.device, {.frames_in_flight = 1}));
+    for (u64 number = 0; number < 3; ++number)
+    {
+        ProfileFrame(fixture, profiler, 0, number,
+                     [](Forge::CommandBuffer& command_buffer) { RNDR_GPU_PROFILE_SCOPE(command_buffer, "calibrated"); });
+    }
+    REQUIRE(profiler.GetLastFrame().frame_number == 1);
     REQUIRE_NO_VALIDATION_ERROR(fixture);
 }
 
@@ -7878,6 +8239,29 @@ TEST_CASE("Forge empty state and moves of the command and synchronization object
             Opal::InPlaceArray<u64, 2> ticks;
             REQUIRE(pool.GetResults({ticks.GetData(), 2}) == ErrorCode::Success);
             REQUIRE(*ticks[1] >= *ticks[0]);
+        });
+
+    CheckLifetimeContract(
+        "GpuProfiler",
+        [&]
+        {
+            return ForgeTest::Unwrap(
+                Forge::GpuProfiler::Create(fixture.device, {.frames_in_flight = 1, .max_scopes_per_frame = 1}));
+        },
+        [&](Forge::GpuProfiler& profiler)
+        {
+            for (u64 number = 5; number < 7; ++number)
+            {
+                ProfileFrame(fixture, profiler, 0, number,
+                             [](Forge::CommandBuffer& command_buffer)
+                             {
+                                 RNDR_GPU_PROFILE_SCOPE(command_buffer, "moved");
+                                 RNDR_GPU_PROFILE_SCOPE(command_buffer, "dropped");
+                             });
+            }
+            REQUIRE(profiler.GetLastFrame().frame_number == 5);
+            REQUIRE(profiler.GetLastFrame().scopes.GetSize() == 1);
+            REQUIRE(profiler.GetLastFrame().dropped_scope_count == 1);
         });
 
     REQUIRE_NO_VALIDATION_ERROR_AT_TEARDOWN(fixture);

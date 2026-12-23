@@ -829,6 +829,9 @@ public:
     ErrorCode CmdEndVideoCoding();
 
 private:
+    friend class GpuProfiler;
+    friend class ScopedGpuProfile;
+
     /** Destroy the framebuffers and drop the decode records of the last recording. Only while the buffer is not pending. */
     void ReleaseRecording() const;
 
@@ -837,6 +840,7 @@ private:
     VkCommandBuffer m_native_command_buffer = VK_NULL_HANDLE;
     /** The session of the open video coding scope, or null outside one. Mutable since Begin, which is const, clears it. */
     mutable const VideoSession* m_video_session = nullptr;
+    mutable GpuProfiler* m_gpu_profiler = nullptr;
     /**
      * On a device that records passes as render passes (Device::UsesRenderPasses), the framebuffer each pass of this
      * recording was made with. Kept until the buffer is recorded again, reset or freed, which Vulkan only allows once

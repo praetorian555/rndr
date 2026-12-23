@@ -1142,7 +1142,8 @@ RNDR_GPU_EVENT_SCOPED(command_buffer, "shadow pass");  // Forge
 A build with both APIs has both forms, and nothing has to say which it means - the call site already knows,
 because the command buffer is either in scope or the concept does not exist there.
 
-These annotate; they do not measure. What the device spent is `TimestampQueryPool` below.
+These annotate; they do not measure. What the device spent is `TimestampQueryPool` below, and
+`RNDR_GPU_PROFILE_SCOPE`, further down, is a region that does both.
 
 ---
 
@@ -1174,7 +1175,7 @@ empty - the validation layer says so. `CmdResetQueryPool` works on every device;
 family actually writes, and the elapsed helpers apply the device's nanoseconds per tick. The period is also
 the resolution floor, so on a device reporting tens of nanoseconds per tick a sub-microsecond measurement is
 noise. Ticks belong to the timeline of one queue family, so a tick from a graphics queue and one from an
-async compute queue are not comparable without `VK_EXT_calibrated_timestamps`.
+async compute queue are not comparable without `DeviceFeatures::calibrated_timestamps`.
 
 ### What a pair of timestamps measures
 
@@ -1208,3 +1209,61 @@ command_buffer.CmdResetQueryPool(timer);          // only now is it safe to thro
 The measurement lags by the number of frames in flight and costs nothing. `GetResults` and
 `GetElapsedMilliseconds` are the blocking pair, for setup and for tests; `TryGet*` returning false means the
 device has not reached those queries yet, which is what the first frames of a per-frame pool look like.
+
+### Timed scopes
+
+`GpuProfiler` in `rndr/forge/gpu-profiler.hpp` does the bookkeeping above for a whole frame: one pool per frame in
+flight, nested scopes by name, and the results of the last frame the device finished. One profiler serves one queue
+family, and `RNDR_GPU_PROFILE_SCOPE` times everything recorded until the end of the C++ scope it stands in.
+
+```cpp
+GpuProfiler profiler = GpuProfiler::Create(device, {.frames_in_flight = 2, .name = "Graphics"}).GetValue();
+
+frame_context.BeginFrame();                       // waited on the fence of this slot
+CommandBuffer& commands = frame_context.GetCommandBuffer().GetValue();
+profiler.BeginFrame(commands, frame_context.GetFrameIndex(), frame_number);
+{
+    RNDR_GPU_PROFILE_SCOPE(commands, "frame");
+    {
+        RNDR_GPU_PROFILE_SCOPE(commands, "shadows");
+        ...
+    }
+    RNDR_GPU_PROFILE_SCOPE(commands, "lighting");
+    ...
+}
+profiler.EndFrame(commands);
+frame_context.EndFrame();
+
+for (const GpuScopeTiming& scope : profiler.GetLastFrame().scopes) { ... }
+```
+
+- **`BeginFrame` takes a slot whose last submit has finished**, which is what waiting on the slot's fence gives, and
+  is recorded outside rendering, since it resets the slot's pool. It reads what that slot measured the last time
+  round, without waiting, so `GetLastFrame` lags by the number of frames in flight and names the frame it belongs to.
+  Until a first frame is back, `is_available` is false.
+- **Scopes are listed in recording order**, each with the index of its parent, or `GpuScopeTiming::k_no_parent`.
+  `start_milliseconds` counts from the start of the first scope. Each scope is a *span* in the sense above, so
+  neighbours overlap and the children of a scope do not add up to it.
+- **The scope is also a debug label**, so one macro names the pass in RenderDoc and in the timings. On a command
+  buffer no profiler has begun, the label is all it records.
+- **`max_scopes_per_frame` is fixed at creation**, up to 32768. A scope past it keeps its label, gets no time, and is counted in
+  `dropped_scope_count`. A frame allocates nothing.
+- **A frame that is begun and not ended is dropped**, and a frame may be skipped altogether. A frame that is ended has
+  to be submitted, since `BeginFrame` reads its pool the next time the slot comes round.
+- A profiler is recorded into from one thread and one command buffer per frame, and stays where it is between
+  `BeginFrame` and `EndFrame`. An async compute queue takes a profiler of its own with
+  `.queue_family = QueueFamily::AsyncCompute`. A queue family that writes no timestamps makes `Create` report
+  `FeatureNotSupported`.
+- A scope cannot open inside multiview rendering, where one timestamp takes a query per view.
+
+### GPU scopes in Tracy
+
+Built with `-Dopal::profiler=tracy`, a profiler sends each finished frame to Tracy as zones on a timeline of its own,
+named by `GpuProfilerDesc::name`, beside the CPU zones Opal's markers make. Nothing more is called for it. A viewer may
+connect at any time and connect again; a frame recorded before it connected is not sent.
+
+The device's clock is placed on the CPU's timeline with `DeviceFeatures::calibrated_timestamps`, which is
+`VK_KHR_calibrated_timestamps`, or `VK_EXT_calibrated_timestamps` on a device with only that name, and is turned on
+wherever it is supported. The two clocks are read together once per frame, so drift between them does not build up. On
+a device without the feature the timings above work as they do anywhere, nothing goes to Tracy, and the log says so once
+per profiler.

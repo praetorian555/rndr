@@ -260,7 +260,7 @@ BUILDER_MODULE(Rndr, m, t)
         m.sources.Add("src/forge", {"graphics-context.cpp", "device.cpp", "physical-device.cpp", "swap-chain.cpp", "texture.cpp",
                                     "video.cpp", "buffer.cpp", "memory-info.cpp", "synchronization.cpp", "command-buffer.cpp",
                                     "render-pass.cpp", "synchronization2.cpp", "transfer.cpp", "debug.cpp", "query.cpp",
-                                    "frame-context.cpp", "descriptor-set.cpp", "shader.cpp", "mesh.cpp", "pipeline.cpp"});
+                                    "gpu-profiler.cpp", "frame-context.cpp", "descriptor-set.cpp", "shader.cpp", "mesh.cpp", "pipeline.cpp"});
         m.sources.Add("src", {"volk-implementation.cpp", "vma-implementation.cpp"});
         // The Vulkan headers and volk leak through Forge's public headers; VMA and SPIRV-Reflect do not.
         Append(m.public_deps, {"vulkan-headers::VulkanHeaders", "volk::Volk"});

@@ -162,6 +162,7 @@ struct FeatureChain
 #endif
     /** Whether both android_hardware_buffer extensions are in, which carry no feature structure. */
     bool has_android_hardware_buffer = false;
+    bool has_calibrated_timestamps = false;
 
     /**
      * Chaining a structure that belongs to an extension the device does not have is not allowed, so each of
@@ -217,6 +218,8 @@ struct FeatureChain
         AppendIf(has_extension(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME), &local_read);
         AppendIf(has_extension(VK_EXT_PRESENT_TIMING_EXTENSION_NAME), &present_timing);
         AppendIf(has_extension(VK_KHR_PRESENT_ID_2_EXTENSION_NAME), &present_id2);
+        has_calibrated_timestamps =
+            has_extension(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) || has_extension(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME);
         has_android_hardware_buffer = true;
         for (const char* name : k_android_hardware_buffer_extensions)
         {
@@ -430,6 +433,7 @@ struct FeatureChain
         features.index_type_uint8 = index_type_uint8.indexTypeUint8 == VK_TRUE;
         features.dynamic_rendering_local_read = local_read.dynamicRenderingLocalRead == VK_TRUE;
         features.present_timing = present_timing.presentTiming == VK_TRUE && present_id2.presentId2 == VK_TRUE;
+        features.calibrated_timestamps = has_calibrated_timestamps;
         features.android_hardware_buffer = has_android_hardware_buffer;
     }
 
@@ -519,6 +523,13 @@ Opal::DynamicArray<const char*> CollectDeviceExtensions(const Forge::PhysicalDev
         RNDR_LOG_IF_FAILED(extensions.PushBack(VK_EXT_PRESENT_TIMING_EXTENSION_NAME));
         RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_PRESENT_ID_2_EXTENSION_NAME));
         RNDR_LOG_IF_FAILED(extensions.PushBack(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME));
+    }
+    if (features.calibrated_timestamps && !features.present_timing)
+    {
+        const bool has_khr_name = physical_device.IsExtensionSupported(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME);
+        const bool has_ext_name = physical_device.IsExtensionSupported(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME);
+        RNDR_LOG_IF_FAILED(extensions.PushBack(has_ext_name && !has_khr_name ? VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME
+                                                                             : VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME));
     }
     if (features.android_hardware_buffer)
     {
@@ -744,6 +755,7 @@ const char* FindUnsupportedFeature(const Forge::PhysicalDevice& physical_device,
     require(requested.present_timing,
             has_present_timing_extensions && supported.present_timing.presentTiming == VK_TRUE ? supported.present_id2.presentId2 : VK_FALSE,
             "present_timing");
+    require(requested.calibrated_timestamps, supported.has_calibrated_timestamps ? VK_TRUE : VK_FALSE, "calibrated_timestamps");
     require(requested.android_hardware_buffer, supported.has_android_hardware_buffer ? VK_TRUE : VK_FALSE, "android_hardware_buffer");
     return missing;
 }

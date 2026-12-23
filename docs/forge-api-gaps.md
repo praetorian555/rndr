@@ -25,7 +25,7 @@ Everything a forward or deferred renderer of the usual kind asks for, and every 
 - Compute with storage buffers, device addresses, push constants, specialization constants, indirect
   dispatch, and an async compute queue with ownership transfer in both directions.
 - Mesh and task shaders, geometry and tessellation, each gated by a device feature and refused without it.
-- Timestamps per frame in flight, debug names and labels, the shader cache, reflection that checks a layout
+- Timestamps per frame in flight, nested timed scopes, debug names and labels, the shader cache, reflection that checks a layout
   and a vertex input against the shader.
 
 ---

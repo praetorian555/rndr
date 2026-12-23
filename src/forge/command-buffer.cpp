@@ -67,6 +67,7 @@ Rndr::ErrorCode Rndr::Forge::CommandBuffer::Begin(bool submit_one_time) const
     // into is done with, and no video coding scope is open in it.
     ReleaseRecording();
     m_video_session = nullptr;
+    m_gpu_profiler = nullptr;
     VkCommandBufferBeginInfo begin_info{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = 0};
     begin_info.flags |= submit_one_time ? VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT : 0;
 
@@ -2188,6 +2189,7 @@ Rndr::Forge::CommandBuffer::CommandBuffer(CommandBuffer&& other) noexcept
       m_queue(std::move(other.m_queue)),
       m_native_command_buffer(other.m_native_command_buffer),
       m_video_session(other.m_video_session),
+      m_gpu_profiler(other.m_gpu_profiler),
       m_framebuffers(std::move(other.m_framebuffers)),
       m_video_decodes(std::move(other.m_video_decodes))
 {
@@ -2195,6 +2197,7 @@ Rndr::Forge::CommandBuffer::CommandBuffer(CommandBuffer&& other) noexcept
     other.m_video_decodes.Clear();
     other.m_native_command_buffer = VK_NULL_HANDLE;
     other.m_video_session = nullptr;
+    other.m_gpu_profiler = nullptr;
 }
 
 Rndr::Forge::CommandBuffer& Rndr::Forge::CommandBuffer::operator=(CommandBuffer&& other) noexcept
@@ -2206,10 +2209,12 @@ Rndr::Forge::CommandBuffer& Rndr::Forge::CommandBuffer::operator=(CommandBuffer&
         m_queue = std::move(other.m_queue);
         m_native_command_buffer = other.m_native_command_buffer;
         m_video_session = other.m_video_session;
+        m_gpu_profiler = other.m_gpu_profiler;
         m_framebuffers = std::move(other.m_framebuffers);
         m_video_decodes = std::move(other.m_video_decodes);
         other.m_native_command_buffer = VK_NULL_HANDLE;
         other.m_video_session = nullptr;
+        other.m_gpu_profiler = nullptr;
         other.m_framebuffers.Clear();
         other.m_video_decodes.Clear();
     }

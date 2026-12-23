@@ -33,5 +33,6 @@ class Fence;
 class Semaphore;
 class FrameContext;
 class TimestampQueryPool;
+class GpuProfiler;
 
 }  // namespace Rndr::Forge
