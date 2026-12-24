@@ -6,6 +6,7 @@
 
 #include "rndr/application.hpp"
 #include "rndr/generic-window.hpp"
+#include "rndr/input-system.hpp"
 
 #if RNDR_WINDOWS
 #include "rndr/platform/windows-window.hpp"
@@ -179,6 +180,44 @@ TEST_CASE("Every cursor shape maps to a system cursor", "[window]")
     // Count falls back to the arrow.
     REQUIRE(GetSystemCursor(CursorShape::Count) == GetSystemCursor(CursorShape::Arrow));
     REQUIRE(GetSystemCursor(CursorShape::IBeam) != GetSystemCursor(CursorShape::Arrow));
+}
+
+TEST_CASE("Deactivating a window releases the keys held in it", "[window]")
+{
+    Opal::ScopePtr<Application> app = Application::Create({.enable_input_system = true}).GetValue();
+    Opal::Ref<GenericWindow> window = CreateHiddenWindow(*app);
+    const HWND handle = reinterpret_cast<HWND>(window->GetNativeHandle());
+
+    InputSystem& input_system = app->GetInputSystemChecked();
+    InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Up").GetValue().Bind(Key::W, Trigger::Pressed);
+
+    SendMessage(handle, WM_KEYDOWN, 'W', 1);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(context.GetAction("Up")->IsDown());
+
+    SendMessage(handle, WM_ACTIVATE, WA_INACTIVE, 0);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(context.GetAction("Up")->IsDown());
+    REQUIRE(context.GetAction("Up")->WasReleased());
+
+    app->DestroyGenericWindow(std::move(window));
+}
+
+TEST_CASE("An application is destroyed with a window that is active", "[window]")
+{
+    Opal::ScopePtr<Application> app = Application::Create({.enable_input_system = true}).GetValue();
+    Opal::Ref<GenericWindow> first = CreateHiddenWindow(*app);
+    Opal::Ref<GenericWindow> second = CreateHiddenWindow(*app);
+    const HWND first_handle = reinterpret_cast<HWND>(first->GetNativeHandle());
+    const HWND second_handle = reinterpret_cast<HWND>(second->GetNativeHandle());
+
+    SetActiveWindow(first_handle);
+    REQUIRE(GetActiveWindow() == first_handle);
+
+    app.Reset();
+    REQUIRE_FALSE(IsWindow(first_handle));
+    REQUIRE_FALSE(IsWindow(second_handle));
 }
 #endif
 

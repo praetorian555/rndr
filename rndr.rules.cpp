@@ -364,6 +364,10 @@ BUILDER_MODULE(RndrSharedSuite, m, t)
     m.private_deps = {"Rndr"};
     m.private_defines = {"RNDR_TEST_SHARED"};
     AddTestSuites(m, t);
+    if (t.platform.Is(Platform::Windows))
+    {
+        m.libs.push_back("User32.lib");
+    }
     if (t.GetBool("forge"))
     {
         m.test_sources.Add("test/forge/volk-implementation.cpp");

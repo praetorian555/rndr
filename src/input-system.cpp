@@ -9,7 +9,7 @@
 
 Rndr::InputAction::Binding::Binding() : type(BindingType::Key), key{} {}
 
-Rndr::InputAction::Binding::Binding(const Binding& other) : type(other.type)
+Rndr::InputAction::Binding::Binding(const Binding& other) : type(other.type), is_down(other.is_down)
 {
     switch (type)
     {
@@ -35,6 +35,9 @@ Rndr::InputAction::Binding::Binding(const Binding& other) : type(other.type)
             new (&combo) ComboBinding(other.combo.Clone().GetValue());
             break;
         case BindingType::Text:
+            break;
+        case BindingType::AnyKey:
+            any_key = other.any_key;
             break;
     }
 }
@@ -51,6 +54,7 @@ Rndr::InputAction::Binding& Rndr::InputAction::Binding::operator=(const Binding&
         combo.~ComboBinding();
     }
     type = other.type;
+    is_down = other.is_down;
     switch (type)
     {
         case BindingType::Key:
@@ -76,11 +80,14 @@ Rndr::InputAction::Binding& Rndr::InputAction::Binding::operator=(const Binding&
             break;
         case BindingType::Text:
             break;
+        case BindingType::AnyKey:
+            any_key = other.any_key;
+            break;
     }
     return *this;
 }
 
-Rndr::InputAction::Binding::Binding(Binding&& other) noexcept : type(other.type)
+Rndr::InputAction::Binding::Binding(Binding&& other) noexcept : type(other.type), is_down(other.is_down)
 {
     switch (type)
     {
@@ -106,6 +113,9 @@ Rndr::InputAction::Binding::Binding(Binding&& other) noexcept : type(other.type)
             new (&combo) ComboBinding(std::move(other.combo));
             break;
         case BindingType::Text:
+            break;
+        case BindingType::AnyKey:
+            any_key = other.any_key;
             break;
     }
 }
@@ -121,6 +131,7 @@ Rndr::InputAction::Binding& Rndr::InputAction::Binding::operator=(Binding&& othe
         combo.~ComboBinding();
     }
     type = other.type;
+    is_down = other.is_down;
     switch (type)
     {
         case BindingType::Key:
@@ -145,6 +156,9 @@ Rndr::InputAction::Binding& Rndr::InputAction::Binding::operator=(Binding&& othe
             new (&combo) ComboBinding(std::move(other.combo));
             break;
         case BindingType::Text:
+            break;
+        case BindingType::AnyKey:
+            any_key = other.any_key;
             break;
     }
     return *this;
@@ -165,7 +179,12 @@ Rndr::InputAction::InputAction(InputAction&& other) noexcept
       m_window(other.m_window),
       m_callback_flags(other.m_callback_flags),
       m_bindings(std::move(other.m_bindings)),
+      m_is_down(other.m_is_down),
+      m_was_pressed(other.m_was_pressed),
+      m_was_released(other.m_was_released),
+      m_is_release_pending(other.m_is_release_pending),
       m_button_callback(std::move(other.m_button_callback)),
+      m_key_callback(std::move(other.m_key_callback)),
       m_mouse_button_callback(std::move(other.m_mouse_button_callback)),
       m_mouse_position_callback(std::move(other.m_mouse_position_callback)),
       m_mouse_wheel_callback(std::move(other.m_mouse_wheel_callback)),
@@ -187,7 +206,12 @@ Rndr::InputAction& Rndr::InputAction::operator=(InputAction&& other) noexcept
     m_window = other.m_window;
     m_callback_flags = other.m_callback_flags;
     m_bindings = std::move(other.m_bindings);
+    m_is_down = other.m_is_down;
+    m_was_pressed = other.m_was_pressed;
+    m_was_released = other.m_was_released;
+    m_is_release_pending = other.m_is_release_pending;
     m_button_callback = std::move(other.m_button_callback);
+    m_key_callback = std::move(other.m_key_callback);
     m_mouse_button_callback = std::move(other.m_mouse_button_callback);
     m_mouse_position_callback = std::move(other.m_mouse_position_callback);
     m_mouse_wheel_callback = std::move(other.m_mouse_wheel_callback);
@@ -214,6 +238,200 @@ void Rndr::InputAction::SetWindow(const GenericWindow* window)
     m_window = window;
 }
 
+bool Rndr::InputAction::IsDown() const
+{
+    return m_is_down;
+}
+
+bool Rndr::InputAction::WasPressed() const
+{
+    return m_was_pressed;
+}
+
+bool Rndr::InputAction::WasReleased() const
+{
+    return m_was_released;
+}
+
+bool Rndr::InputAction::IsPolledOnly() const
+{
+    return m_callback_flags == CallbackFlags::None;
+}
+
+void Rndr::InputAction::BeginFrame()
+{
+    m_was_pressed = false;
+    m_was_released = m_is_release_pending;
+    m_is_release_pending = false;
+}
+
+void Rndr::InputAction::SetBindingDown(Binding& binding, bool is_down)
+{
+    binding.is_down = is_down;
+
+    bool is_any_down = false;
+    for (const Binding& other : m_bindings)
+    {
+        is_any_down = is_any_down || other.is_down;
+    }
+    if (is_any_down == m_is_down)
+    {
+        return;
+    }
+    m_is_down = is_any_down;
+    if (is_any_down)
+    {
+        m_was_pressed = true;
+    }
+    else
+    {
+        m_was_released = true;
+    }
+}
+
+void Rndr::InputAction::PressBinding(Binding& binding)
+{
+    if (binding.is_down)
+    {
+        SetBindingDown(binding, false);
+    }
+    SetBindingDown(binding, true);
+}
+
+void Rndr::InputAction::PressAnyKeyBinding(Binding& binding, Key key)
+{
+    ReleaseAnyKeyBinding(binding, key);
+    const u16 index = static_cast<u16>(key);
+    binding.any_key.held_keys[index / 64] |= 1ull << (index % 64);
+    SetBindingDown(binding, true);
+}
+
+void Rndr::InputAction::ReleaseAnyKeyBinding(Binding& binding, Key key)
+{
+    const u16 index = static_cast<u16>(key);
+    u64(&held_keys)[4] = binding.any_key.held_keys;
+    held_keys[index / 64] &= ~(1ull << (index % 64));
+    SetBindingDown(binding, (held_keys[0] | held_keys[1] | held_keys[2] | held_keys[3]) != 0);
+}
+
+void Rndr::InputAction::PressGamepadButtonBinding(Binding& binding, u8 gamepad_index)
+{
+    if (gamepad_index >= k_max_gamepads)
+    {
+        return;
+    }
+    binding.gamepad_button.held_gamepads |= static_cast<u8>(1u << gamepad_index);
+    SetBindingDown(binding, true);
+}
+
+void Rndr::InputAction::ReleaseKey(Key key)
+{
+    for (Binding& binding : m_bindings)
+    {
+        if (binding.type == BindingType::Key && binding.key.key == key)
+        {
+            SetBindingDown(binding, false);
+        }
+        else if (binding.type == BindingType::AnyKey)
+        {
+            ReleaseAnyKeyBinding(binding, key);
+        }
+        else if (binding.type == BindingType::Hold && binding.hold.key == key)
+        {
+            ResetHold(binding.hold);
+            SetBindingDown(binding, false);
+        }
+        else if (binding.type == BindingType::Combo && !binding.combo.keys.IsEmpty() && binding.combo.keys.Back().GetValue() == key)
+        {
+            SetBindingDown(binding, false);
+        }
+    }
+}
+
+void Rndr::InputAction::ReleaseMouseButton(MouseButton button)
+{
+    for (Binding& binding : m_bindings)
+    {
+        if (binding.type == BindingType::MouseButton && binding.mouse_button.button == button)
+        {
+            SetBindingDown(binding, false);
+        }
+    }
+}
+
+void Rndr::InputAction::ReleaseGamepadButton(GamepadButton button, u8 gamepad_index)
+{
+    if (gamepad_index >= k_max_gamepads)
+    {
+        return;
+    }
+    for (Binding& binding : m_bindings)
+    {
+        if (binding.type == BindingType::GamepadButton && binding.gamepad_button.button == button)
+        {
+            binding.gamepad_button.held_gamepads &= static_cast<u8>(~(1u << gamepad_index));
+            SetBindingDown(binding, binding.gamepad_button.held_gamepads != 0);
+        }
+    }
+}
+
+void Rndr::InputAction::ReleaseKeysAndMouseButtons()
+{
+    for (Binding& binding : m_bindings)
+    {
+        if (binding.type != BindingType::GamepadButton)
+        {
+            ResetBinding(binding);
+            SetBindingDown(binding, false);
+        }
+    }
+}
+
+void Rndr::InputAction::ReleaseOnDisable()
+{
+    const bool was_released = m_was_released;
+    const bool is_release_pending = m_is_release_pending || m_is_down;
+    ResetState();
+    m_was_released = was_released;
+    m_is_release_pending = is_release_pending;
+}
+
+void Rndr::InputAction::ResetState()
+{
+    for (Binding& binding : m_bindings)
+    {
+        ResetBinding(binding);
+        binding.is_down = false;
+    }
+    m_is_down = false;
+    m_was_pressed = false;
+    m_was_released = false;
+    m_is_release_pending = false;
+}
+
+void Rndr::InputAction::ResetBinding(Binding& binding)
+{
+    if (binding.type == BindingType::Hold)
+    {
+        ResetHold(binding.hold);
+    }
+    else if (binding.type == BindingType::AnyKey)
+    {
+        binding.any_key = AnyKeyBinding{};
+    }
+    else if (binding.type == BindingType::GamepadButton)
+    {
+        binding.gamepad_button.held_gamepads = 0;
+    }
+}
+
+void Rndr::InputAction::ResetHold(HoldBinding& hold)
+{
+    hold.is_held = false;
+    hold.elapsed_seconds = 0.0f;
+    hold.has_fired = false;
+}
+
 // InputActionBuilder /////////////////////////////////////////////////////////////////////////////
 
 Rndr::InputActionBuilder::InputActionBuilder(InputAction& action) : m_action(action) {}
@@ -222,6 +440,13 @@ Rndr::InputActionBuilder& Rndr::InputActionBuilder::OnButton(ButtonCallback call
 {
     m_action->m_callback_flags |= InputAction::CallbackFlags::Button;
     m_action->m_button_callback = std::move(callback);
+    return *this;
+}
+
+Rndr::InputActionBuilder& Rndr::InputActionBuilder::OnKey(KeyCallback callback)
+{
+    m_action->m_callback_flags |= InputAction::CallbackFlags::Key;
+    m_action->m_key_callback = std::move(callback);
     return *this;
 }
 
@@ -272,6 +497,15 @@ Rndr::InputActionBuilder& Rndr::InputActionBuilder::Bind(Key key, Trigger trigge
     InputAction::Binding binding;
     binding.type = InputAction::BindingType::Key;
     binding.key = InputAction::KeyBinding{.key = key, .trigger = trigger, .modifiers = modifiers};
+    RNDR_LOG_IF_FAILED(m_action->m_bindings.PushBack(std::move(binding)));
+    return *this;
+}
+
+Rndr::InputActionBuilder& Rndr::InputActionBuilder::BindAnyKey()
+{
+    InputAction::Binding binding;
+    binding.type = InputAction::BindingType::AnyKey;
+    binding.any_key = InputAction::AnyKeyBinding{};
     RNDR_LOG_IF_FAILED(m_action->m_bindings.PushBack(std::move(binding)));
     return *this;
 }
@@ -457,6 +691,13 @@ bool Rndr::InputContext::IsEnabled() const
 
 void Rndr::InputContext::SetEnabled(bool enabled)
 {
+    if (m_enabled && !enabled)
+    {
+        for (InputAction& action : m_actions)
+        {
+            action.ReleaseOnDisable();
+        }
+    }
     m_enabled = enabled;
 }
 
@@ -530,6 +771,10 @@ bool Rndr::InputSystem::PopContext()
         RNDR_LOG_ERROR("Cannot pop default context");
         return false;
     }
+    for (InputAction& action : GetCurrentContext().m_actions)
+    {
+        action.ResetState();
+    }
     if (m_contexts.PopBack() != Opal::ErrorCode::Success)
     {
         return false;
@@ -539,6 +784,7 @@ bool Rndr::InputSystem::PopContext()
 
 void Rndr::InputSystem::ProcessSystemEvents(f32 delta_seconds)
 {
+    BeginFrame();
     DispatchEvents();
     UpdateTimers(delta_seconds);
 }
@@ -712,12 +958,62 @@ bool Rndr::InputSystem::OnGamepadAxis(u8 gamepad_index, GamepadAxis axis, f32 va
     return true;
 }
 
+void Rndr::InputSystem::OnWindowFocusLost(const GenericWindow& /*window*/)
+{
+    m_current_modifiers = Modifiers::None;
+    RNDR_LOG_IF_FAILED(m_event_queue.PushBack(FocusLostEvent{}));
+}
+
 // Event dispatching //////////////////////////////////////////////////////////////////////////////
+
+void Rndr::InputSystem::BeginFrame()
+{
+    for (auto& context : m_contexts)
+    {
+        for (InputAction& action : context->m_actions)
+        {
+            action.BeginFrame();
+        }
+    }
+}
+
+void Rndr::InputSystem::ReleaseHeldInputs(const InputEvent& event)
+{
+    const KeyEvent* key_event = std::get_if<KeyEvent>(&event);
+    const MouseButtonEvent* mouse_event = std::get_if<MouseButtonEvent>(&event);
+    const GamepadButtonEvent* gamepad_event = std::get_if<GamepadButtonEvent>(&event);
+    const bool is_focus_lost = std::holds_alternative<FocusLostEvent>(event);
+
+    for (auto& context : m_contexts)
+    {
+        for (InputAction& action : context->m_actions)
+        {
+            if (key_event != nullptr && key_event->trigger == Trigger::Released)
+            {
+                action.ReleaseKey(key_event->key);
+            }
+            else if (mouse_event != nullptr && mouse_event->trigger == Trigger::Released)
+            {
+                action.ReleaseMouseButton(mouse_event->button);
+            }
+            else if (gamepad_event != nullptr && gamepad_event->trigger == Trigger::Released)
+            {
+                action.ReleaseGamepadButton(gamepad_event->button, gamepad_event->gamepad_index);
+            }
+            else if (is_focus_lost)
+            {
+                action.ReleaseKeysAndMouseButtons();
+            }
+        }
+    }
+}
 
 void Rndr::InputSystem::DispatchEvents()
 {
     for (const InputEvent& event : m_event_queue)
     {
+        ReleaseHeldInputs(event);
+
         // Walk contexts from top to bottom.
         for (auto it = m_contexts.end() - 1; it >= m_contexts.begin(); --it)
         {
@@ -800,6 +1096,7 @@ void Rndr::InputSystem::UpdateTimers(f32 delta_seconds)
                         if (hold.elapsed_seconds >= hold.duration_seconds)
                         {
                             hold.has_fired = true;
+                            action.SetBindingDown(binding, true);
                             if (!!(action.m_callback_flags & InputAction::CallbackFlags::Button) && action.m_button_callback)
                             {
                                 action.m_button_callback(Trigger::Pressed, false);
@@ -835,38 +1132,64 @@ bool Rndr::InputSystem::DispatchKeyEvent(const KeyEvent& event, InputAction& act
         return false;
     }
 
+    const bool is_new_press = event.trigger == Trigger::Pressed && !event.is_repeated;
+    const auto consume = [&action, &event]() -> bool
+    {
+        if (action.IsPolledOnly())
+        {
+            return true;
+        }
+        bool is_called = false;
+        if (!!(action.m_callback_flags & InputAction::CallbackFlags::Button) && action.m_button_callback)
+        {
+            action.m_button_callback(event.trigger, event.is_repeated);
+            is_called = true;
+        }
+        if (!!(action.m_callback_flags & InputAction::CallbackFlags::Key) && action.m_key_callback)
+        {
+            action.m_key_callback(event.key, event.trigger, event.is_repeated);
+            is_called = true;
+        }
+        return is_called;
+    };
+
     for (InputAction::Binding& binding : action.m_bindings)
     {
 
         if (binding.type == InputAction::BindingType::Key)
         {
             const InputAction::KeyBinding& kb = binding.key;
-            if (kb.key == event.key && kb.trigger == event.trigger && kb.modifiers == (m_current_modifiers & kb.modifiers))
+            if (kb.key == event.key && kb.modifiers == (m_current_modifiers & kb.modifiers))
             {
-                if (!!(action.m_callback_flags & InputAction::CallbackFlags::Button) && action.m_button_callback)
+                if (is_new_press)
                 {
-                    action.m_button_callback(event.trigger, event.is_repeated);
+                    action.PressBinding(binding);
+                }
+                if ((action.IsPolledOnly() || kb.trigger == event.trigger) && consume())
+                {
                     return true;
                 }
+            }
+        }
+        else if (binding.type == InputAction::BindingType::AnyKey)
+        {
+            if (is_new_press)
+            {
+                action.PressAnyKeyBinding(binding, event.key);
+            }
+            if (consume())
+            {
+                return true;
             }
         }
         else if (binding.type == InputAction::BindingType::Hold)
         {
             InputAction::HoldBinding& hold = binding.hold;
-            if (hold.key == event.key)
+            if (hold.key == event.key && event.trigger == Trigger::Pressed && !hold.is_held)
             {
-                if (event.trigger == Trigger::Pressed && !hold.is_held)
-                {
-                    hold.is_held = true;
-                    hold.elapsed_seconds = 0.0f;
-                    hold.has_fired = false;
-                }
-                else if (event.trigger == Trigger::Released)
-                {
-                    hold.is_held = false;
-                    hold.elapsed_seconds = 0.0f;
-                    hold.has_fired = false;
-                }
+                hold.is_held = true;
+                hold.elapsed_seconds = 0.0f;
+                hold.has_fired = false;
             }
         }
         else if (binding.type == InputAction::BindingType::Combo)
@@ -885,6 +1208,11 @@ bool Rndr::InputSystem::DispatchKeyEvent(const KeyEvent& event, InputAction& act
                         // Combo completed.
                         combo.current_step = 0;
                         combo.elapsed_since_last_step = 0.0f;
+                        action.PressBinding(binding);
+                        if (action.IsPolledOnly())
+                        {
+                            return true;
+                        }
                         if (!!(action.m_callback_flags & InputAction::CallbackFlags::Button) && action.m_button_callback)
                         {
                             action.m_button_callback(Trigger::Pressed, false);
@@ -911,12 +1239,24 @@ bool Rndr::InputSystem::DispatchMouseButtonEvent(const MouseButtonEvent& event, 
         return false;
     }
 
-    for (const InputAction::Binding& binding : action.m_bindings)
+    for (InputAction::Binding& binding : action.m_bindings)
     {
         if (binding.type == InputAction::BindingType::MouseButton)
         {
             const InputAction::MouseButtonBinding& mb = binding.mouse_button;
-            if (mb.button == event.button && mb.trigger == event.trigger)
+            if (mb.button != event.button)
+            {
+                continue;
+            }
+            if (event.trigger == Trigger::Pressed)
+            {
+                action.PressBinding(binding);
+            }
+            if (action.IsPolledOnly())
+            {
+                return true;
+            }
+            if (mb.trigger == event.trigger)
             {
                 if (!!(action.m_callback_flags & InputAction::CallbackFlags::MouseButton) && action.m_mouse_button_callback)
                 {
@@ -1009,12 +1349,24 @@ bool Rndr::InputSystem::DispatchGamepadButtonEvent(const GamepadButtonEvent& eve
 {
     // No window check here. Gamepad events are not tied to a window, so an action with a window
     // filter still receives them.
-    for (const InputAction::Binding& binding : action.m_bindings)
+    for (InputAction::Binding& binding : action.m_bindings)
     {
         if (binding.type == InputAction::BindingType::GamepadButton)
         {
             const InputAction::GamepadButtonBinding& gb = binding.gamepad_button;
-            if (gb.button == event.button && gb.trigger == event.trigger && MatchesGamepadIndex(gb.gamepad_index, event.gamepad_index))
+            if (gb.button != event.button || !MatchesGamepadIndex(gb.gamepad_index, event.gamepad_index))
+            {
+                continue;
+            }
+            if (event.trigger == Trigger::Pressed)
+            {
+                action.PressGamepadButtonBinding(binding, event.gamepad_index);
+            }
+            if (action.IsPolledOnly())
+            {
+                return true;
+            }
+            if (gb.trigger == event.trigger)
             {
                 if (!!(action.m_callback_flags & InputAction::CallbackFlags::GamepadButton) && action.m_gamepad_button_callback)
                 {

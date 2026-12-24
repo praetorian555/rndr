@@ -89,6 +89,48 @@ context.AddAction("MoveForward").GetValue()
 
 **Callback signature:** `void(Trigger trigger, bool is_repeat)`
 
+### Which Key
+
+`OnButton` does not say which of an action's keys fired. `OnKey` does: it is called for the same key bindings, with the key.
+
+```cpp
+context.AddAction("Move").GetValue()
+    .OnKey([](Rndr::Key key, Rndr::Trigger trigger, bool is_repeat) { /* ... */ })
+    .Bind(Rndr::Key::W, Rndr::Trigger::Pressed)
+    .Bind(Rndr::Key::S, Rndr::Trigger::Pressed);
+```
+
+**Callback signature:** `void(Key key, Trigger trigger, bool is_repeat)`
+
+An action can set both `OnButton` and `OnKey`; a key binding that matches calls both. Hold and combo bindings call
+`OnButton` only.
+
+### Any Key
+
+`BindAnyKey()` matches every keyboard key, pressed and released, whatever modifiers are held. With `OnKey` it turns the
+events of the keyboard into a state the caller keeps, one action for the whole keyboard:
+
+```cpp
+context.AddAction("Keys").GetValue()
+    .OnKey([&](Rndr::Key key, Rndr::Trigger trigger, bool is_repeat)
+    {
+        if (!is_repeat)
+        {
+            is_down[static_cast<Rndr::u16>(key)] = trigger == Rndr::Trigger::Pressed;
+        }
+    })
+    .BindAnyKey();
+```
+
+- A modifier key is reported as a key of its own (`LeftShift`, `RightCtrl`).
+- Auto-repeat presses arrive with `is_repeat` set.
+- Mouse buttons and characters are not keys: bind those as below.
+- It consumes every key it reports, as any binding does, so contexts below it see no key while it is enabled.
+- With `OnButton` in place of `OnKey` it is "press any key": the callback gets the trigger and not the key.
+- A context that is disabled, or below one that consumes, gets nothing, a release included. A caller that keeps
+  key state of its own clears it when it disables the context, or a key held across the change stays down. The state an
+  action keeps itself has no such gap: see [Polled State](#polled-state).
+
 ### Modifier Keys
 
 Modifiers (Ctrl, Shift, Alt) are specified as flags on the binding. The system tracks modifier state automatically from key press/release events. Both left and right variants (e.g., `LeftCtrl`, `RightCtrl`) set the same modifier flag.
@@ -301,6 +343,68 @@ context.AddAction("Interact").GetValue()
     .Bind(Rndr::MouseButton::Left, Rndr::Trigger::Pressed);
 ```
 
+## Polled State
+
+An action also keeps the state of what it is bound to, for code that asks once a frame instead of being called. It needs
+no callback:
+
+```cpp
+context.AddAction("Jump").GetValue()
+    .Bind(Rndr::Key::Space, Rndr::Trigger::Pressed)
+    .Bind(Rndr::GamepadButton::A, Rndr::Trigger::Pressed);
+
+input_system.ProcessSystemEvents(delta_seconds);
+
+const Rndr::InputAction* jump = context.GetAction("Jump");
+if (jump->WasPressed()) { /* ... */ }
+```
+
+| Method | True |
+|---|---|
+| `IsDown()` | while any input the action is bound to is held |
+| `WasPressed()` | when the action went down in the last `ProcessSystemEvents()` |
+| `WasReleased()` | when the action went up in the last `ProcessSystemEvents()` |
+
+The state changes in `ProcessSystemEvents()`, before the callbacks of the same event, and each edge lasts until the next
+call. A tap shorter than a frame reports both edges, with `IsDown()` false.
+
+`GetAction()` returns a pointer into the context, good until an action is added to it or removed.
+
+What each binding gives:
+
+| Binding | Down |
+|---|---|
+| Key, mouse button | while it is held. The trigger chooses when callbacks are called, not when the action is down |
+| Key with modifiers | from a press with the modifiers held until the key is released, whatever the modifiers do then |
+| Gamepad button | while it is held on any pad the binding matches |
+| Any key | while at least one key is held |
+| Hold | from the moment its duration has passed until the key is released |
+| Combo | from its last key's press until that key is released |
+| Mouse axis, wheel, text, gamepad axis | never: these are for callbacks only |
+
+An action bound to several inputs goes down with the first and up with the last. An auto-repeat press never takes an
+action down, though it starts a hold whose key was already held when the action first saw it.
+
+### What It Consumes
+
+An action with no callback at all is polled only. It consumes presses and releases of the inputs it is bound to, so a menu
+context of polled actions hides them from the contexts below, and of two polled actions on one key in a context, only the
+first added goes down. An action with a callback consumes as it always did, when a callback is called.
+
+### Releases
+
+An action never misses the end of what it holds:
+
+- A release reaches every action that holds the input, also when a context above consumes the event.
+- Disabling a context releases its actions. `IsDown()` and `WasPressed()` are false at once, and `WasReleased()` is true
+  after the next `ProcessSystemEvents()`. A hold in progress is cancelled. An input still held when the context is enabled
+  again counts from its next press.
+- `PopContext()` clears the state of the context's actions, with no `WasReleased()`. The context has to be alive then.
+- A window that loses the focus releases keys and mouse buttons, through `SystemMessageHandler::OnWindowFocusLost()`, and
+  clears the modifiers, since the system reports none of their releases to it. Callbacks bound to `Released` are not
+  called for it. Gamepads belong to no window and keep their state. On the web the held keys are reported as released
+  instead, callbacks included.
+
 ## Window Filter
 
 Actions can optionally be scoped to a specific window. This is useful for multi-window applications or editor tools where different windows should handle different inputs.
@@ -348,6 +452,8 @@ non-zero value.
 2. The `InputSystem` translates them from the legacy `InputPrimitive` enum to the new typed enums (`Key`, `MouseButton`, etc.) and queues them.
 3. Modifier key state (Ctrl, Shift, Alt) is tracked on press/release.
 4. `ProcessSystemEvents(delta_seconds)` dispatches all queued events and updates time-dependent state:
+   - The edges of every action, `WasPressed()` and `WasReleased()`, are cleared.
+   - A release first ends the polled state of every action that holds the input, in every context.
    - Events are dispatched to contexts top-to-bottom. The first context that handles an event consumes it.
    - Within a context, actions are checked in order. The first matching action consumes the event.
    - Hold timers are advanced by `delta_seconds`. If a hold reaches its threshold, its callback fires.
@@ -355,6 +461,11 @@ non-zero value.
 
 ## Limitations
 
+- **A mouse button released outside the window** is not reported on Windows, where the window does not capture the mouse.
+  An action stays down until the button is pressed again in the window, which counts as a new press, or until the window
+  loses the focus.
+- **Android** does not report `OnWindowFocusLost()`, and the web does not release mouse buttons when the page loses the
+  focus.
 - **Simultaneous combos are order-dependent.** `BindCombo` with `timeout == 0` requires keys in the declared order.
 - **Horizontal mouse wheel (`WheelX`)** is defined in the `MouseAxis` enum but there is no corresponding `SystemMessageHandler` event, so it cannot be bound.
 - **Gamepad rumble** is not implemented. Only input is wired up, there is no `XInputSetState` path.

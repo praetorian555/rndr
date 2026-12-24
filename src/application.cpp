@@ -379,6 +379,14 @@ void Rndr::Application::OnWindowNativeHandleChanged(const GenericWindow& window)
     on_window_native_handle_change.Execute(window);
 }
 
+void Rndr::Application::OnWindowFocusLost(const GenericWindow& window)
+{
+    for (const Opal::Ref<SystemMessageHandler>& system_message_handler : m_system_message_handlers)
+    {
+        system_message_handler->OnWindowFocusLost(window);
+    }
+}
+
 bool Rndr::Application::OnButtonDown(const GenericWindow& window, InputPrimitive key_code, bool is_repeated)
 {
     for (const Opal::Ref<SystemMessageHandler>& system_message_handler : m_system_message_handlers)

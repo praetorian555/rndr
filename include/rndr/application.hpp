@@ -198,6 +198,7 @@ public:
     void OnMonitorChange() override;
     void OnWindowDpiChanged(const GenericWindow& window, f32 new_dpi_scale) override;
     void OnWindowNativeHandleChanged(const GenericWindow& window) override;
+    void OnWindowFocusLost(const GenericWindow& window) override;
 
     bool OnButtonDown(const GenericWindow& window, InputPrimitive key_code, bool is_repeated) override;
     bool OnButtonUp(const GenericWindow& window, InputPrimitive key_code, bool is_repeated) override;

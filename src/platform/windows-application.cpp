@@ -86,6 +86,7 @@ Rndr::i32 Rndr::WindowsApplication::ProcessMessage(HWND window_handle, UINT msg_
                 {
                     m_focused_window = nullptr;
                 }
+                m_message_handler->OnWindowFocusLost(window_checked);
             }
             return 0;
         }

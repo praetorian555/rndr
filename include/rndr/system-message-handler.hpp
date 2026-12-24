@@ -22,6 +22,7 @@ struct SystemMessageHandler
     // window in the background and gets a new one back. Reported while the old handle is still valid, so a surface
     // built over it is destroyed in here, and rebuilt in here once the handle is not null.
     virtual void OnWindowNativeHandleChanged(const GenericWindow& window) { (void)window; }
+    virtual void OnWindowFocusLost(const GenericWindow& window) { (void)window; }
 
     virtual bool OnButtonDown(const GenericWindow& window, InputPrimitive key_code, bool is_repeated) = 0;
     virtual bool OnButtonUp(const GenericWindow& window, InputPrimitive key_code, bool is_repeated) = 0;

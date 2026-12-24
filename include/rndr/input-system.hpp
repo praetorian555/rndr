@@ -195,6 +195,7 @@ namespace Rndr
 // Callback Types /////////////////////////////////////////////////////////////////////////////////
 
 using ButtonCallback = std::function<void(Trigger trigger, bool is_repeat)>;
+using KeyCallback = std::function<void(Key key, Trigger trigger, bool is_repeat)>;
 using MouseButtonCallback = std::function<void(MouseButton button, Trigger trigger, const Vector2i& cursor_position)>;
 using MousePositionCallback = std::function<void(MouseAxis axis, f32 delta)>;
 using MouseWheelCallback = std::function<void(f32 delta_x, f32 delta_y)>;
@@ -225,6 +226,10 @@ public:
     [[nodiscard]] const GenericWindow* GetWindow() const;
     void SetWindow(const GenericWindow* window);
 
+    [[nodiscard]] bool IsDown() const;
+    [[nodiscard]] bool WasPressed() const;
+    [[nodiscard]] bool WasReleased() const;
+
     enum class CallbackFlags : u8
     {
         None = 0,
@@ -235,6 +240,7 @@ public:
         GamepadButton = 1 << 4,
         GamepadAxis = 1 << 5,
         Text = 1 << 6,
+        Key = 1 << 7,
     };
 
 private:
@@ -252,6 +258,7 @@ private:
         Hold,
         Combo,
         Text,
+        AnyKey,
     };
 
     struct KeyBinding
@@ -277,6 +284,7 @@ private:
         GamepadButton button;
         Trigger trigger;
         u8 gamepad_index = k_any_gamepad;
+        u8 held_gamepads = 0;
     };
 
     struct GamepadAxisBinding
@@ -310,9 +318,15 @@ private:
         OPAL_CLONE_FIELDS(keys, timeout_seconds, current_step, elapsed_since_last_step);
     };
 
+    struct AnyKeyBinding
+    {
+        u64 held_keys[4] = {};
+    };
+
     struct Binding
     {
         BindingType type;
+        bool is_down = false;
         union
         {
             KeyBinding key;
@@ -322,6 +336,7 @@ private:
             GamepadAxisBinding gamepad_axis;
             HoldBinding hold;
             ComboBinding combo;
+            AnyKeyBinding any_key;
         };
 
         Binding();
@@ -332,12 +347,34 @@ private:
         ~Binding();
     };
 
+    [[nodiscard]] bool IsPolledOnly() const;
+
+    void BeginFrame();
+    void SetBindingDown(Binding& binding, bool is_down);
+    void PressBinding(Binding& binding);
+    void PressAnyKeyBinding(Binding& binding, Key key);
+    void ReleaseAnyKeyBinding(Binding& binding, Key key);
+    void PressGamepadButtonBinding(Binding& binding, u8 gamepad_index);
+    void ReleaseKey(Key key);
+    void ReleaseMouseButton(MouseButton button);
+    void ReleaseGamepadButton(GamepadButton button, u8 gamepad_index);
+    void ReleaseKeysAndMouseButtons();
+    void ReleaseOnDisable();
+    void ResetState();
+    static void ResetBinding(Binding& binding);
+    static void ResetHold(HoldBinding& hold);
+
     Opal::StringUtf8 m_name;
     const GenericWindow* m_window = nullptr;
     CallbackFlags m_callback_flags = CallbackFlags::None;
     Opal::DynamicArray<Binding> m_bindings;
+    bool m_is_down = false;
+    bool m_was_pressed = false;
+    bool m_was_released = false;
+    bool m_is_release_pending = false;
 
     ButtonCallback m_button_callback;
+    KeyCallback m_key_callback;
     MouseButtonCallback m_mouse_button_callback;
     MousePositionCallback m_mouse_position_callback;
     MouseWheelCallback m_mouse_wheel_callback;
@@ -366,6 +403,7 @@ public:
 
     // Callback setters. Only one callback type per action.
     InputActionBuilder& OnButton(ButtonCallback callback);
+    InputActionBuilder& OnKey(KeyCallback callback);
     InputActionBuilder& OnMouseButton(MouseButtonCallback callback);
     InputActionBuilder& OnMousePosition(MousePositionCallback callback);
     InputActionBuilder& OnMouseWheel(MouseWheelCallback callback);
@@ -375,6 +413,7 @@ public:
 
     // Key binding.
     InputActionBuilder& Bind(Key key, Trigger trigger, Modifiers modifiers = Modifiers::None);
+    InputActionBuilder& BindAnyKey();
 
     // Mouse button binding.
     InputActionBuilder& Bind(MouseButton button, Trigger trigger);
@@ -530,6 +569,7 @@ public:
     bool OnGamepadButtonDown(u8 gamepad_index, GamepadButton button) override;
     bool OnGamepadButtonUp(u8 gamepad_index, GamepadButton button) override;
     bool OnGamepadAxis(u8 gamepad_index, GamepadAxis axis, f32 value) override;
+    void OnWindowFocusLost(const GenericWindow& window) override;
 
 private:
     struct KeyEvent
@@ -585,9 +625,15 @@ private:
         f32 raw_value;
     };
 
-    using InputEvent =
-        std::variant<KeyEvent, MouseButtonEvent, MouseMoveEvent, MouseWheelEvent, CharacterEvent, GamepadButtonEvent, GamepadAxisEvent>;
+    struct FocusLostEvent
+    {
+    };
 
+    using InputEvent = std::variant<KeyEvent, MouseButtonEvent, MouseMoveEvent, MouseWheelEvent, CharacterEvent, GamepadButtonEvent,
+                                    GamepadAxisEvent, FocusLostEvent>;
+
+    void BeginFrame();
+    void ReleaseHeldInputs(const InputEvent& event);
     void DispatchEvents();
     void UpdateTimers(f32 delta_seconds);
 

@@ -2808,3 +2808,838 @@ TEST_CASE("Multiple callbacks: OnButton and OnGamepadButton on same action", "[i
     REQUIRE(key_fired);
     REQUIRE(gamepad_fired);
 }
+
+TEST_CASE("Any key binding reports each key with its trigger", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+
+    int call_count = 0;
+    Rndr::Key received_key = Rndr::Key::Space;
+    Rndr::Trigger received_trigger = Rndr::Trigger::Released;
+    bool received_is_repeat = false;
+
+    context.AddAction("Keys").GetValue()
+        .OnKey([&](Rndr::Key key, Rndr::Trigger trigger, bool is_repeat)
+        {
+            ++call_count;
+            received_key = key;
+            received_trigger = trigger;
+            received_is_repeat = is_repeat;
+        })
+        .BindAnyKey();
+
+    SECTION("A press names the key")
+    {
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE(call_count == 1);
+        REQUIRE(received_key == Rndr::Key::W);
+        REQUIRE(received_trigger == Rndr::Trigger::Pressed);
+        REQUIRE_FALSE(received_is_repeat);
+    }
+
+    SECTION("A release names the key")
+    {
+        input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE(call_count == 1);
+        REQUIRE(received_key == Rndr::Key::W);
+        REQUIRE(received_trigger == Rndr::Trigger::Released);
+    }
+
+    SECTION("A repeated press passes is_repeat")
+    {
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Space, true);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE(call_count == 1);
+        REQUIRE(received_key == Rndr::Key::Space);
+        REQUIRE(received_is_repeat);
+    }
+
+    SECTION("Every event of a frame is reported, in order")
+    {
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Space, false);
+        input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE(call_count == 3);
+        REQUIRE(received_key == Rndr::Key::W);
+        REQUIRE(received_trigger == Rndr::Trigger::Released);
+    }
+
+    SECTION("A held modifier does not stop it, and the modifier is a key too")
+    {
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::LeftShift, false);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE(call_count == 1);
+        REQUIRE(received_key == Rndr::Key::LeftShift);
+
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE(call_count == 2);
+        REQUIRE(received_key == Rndr::Key::W);
+    }
+
+    SECTION("Mouse buttons and characters are not keys")
+    {
+        input_system.OnMouseButtonDown(g_fake_window, Rndr::InputPrimitive::Mouse_LeftButton, Rndr::Vector2i{0, 0});
+        input_system.OnCharacter(g_fake_window, U'w', false);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE(call_count == 0);
+    }
+}
+
+TEST_CASE("Any key binding consumes keys from lower contexts", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& default_ctx = input_system.GetCurrentContext();
+
+    bool default_fired = false;
+    default_ctx.AddAction("Jump").GetValue()
+        .OnButton([&](Rndr::Trigger, bool)
+        {
+            default_fired = true;
+        })
+        .Bind(Rndr::Key::Space, Rndr::Trigger::Pressed);
+
+    int top_call_count = 0;
+    Rndr::InputContext top_context(Opal::StringUtf8("Top"));
+    top_context.AddAction("Keys").GetValue()
+        .OnKey([&](Rndr::Key, Rndr::Trigger, bool)
+        {
+            ++top_call_count;
+        })
+        .BindAnyKey();
+    input_system.PushContext(top_context);
+
+    SECTION("While enabled it takes the key")
+    {
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Space, false);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE(top_call_count == 1);
+        REQUIRE_FALSE(default_fired);
+    }
+
+    SECTION("While disabled it gets nothing and the key goes on")
+    {
+        top_context.SetEnabled(false);
+
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Space, false);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE(top_call_count == 0);
+        REQUIRE(default_fired);
+    }
+
+    SECTION("A release while disabled is not reported after it is enabled again")
+    {
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+        input_system.ProcessSystemEvents(0.0f);
+        REQUIRE(top_call_count == 1);
+
+        top_context.SetEnabled(false);
+        input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+        input_system.ProcessSystemEvents(0.0f);
+
+        top_context.SetEnabled(true);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE(top_call_count == 1);
+    }
+}
+
+TEST_CASE("Any key binding with a button callback fires for every key", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+
+    int press_count = 0;
+    int release_count = 0;
+    context.AddAction("AnyKey").GetValue()
+        .OnButton([&](Rndr::Trigger trigger, bool)
+        {
+            if (trigger == Rndr::Trigger::Pressed)
+            {
+                ++press_count;
+            }
+            else
+            {
+                ++release_count;
+            }
+        })
+        .BindAnyKey();
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Space, false);
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+
+    REQUIRE(press_count == 2);
+    REQUIRE(release_count == 1);
+}
+
+TEST_CASE("Any key binding respects the window filter", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+
+    int call_count = 0;
+    context.AddAction("Keys").GetValue()
+        .OnKey([&](Rndr::Key, Rndr::Trigger, bool)
+        {
+            ++call_count;
+        })
+        .BindAnyKey()
+        .ForWindow(&g_fake_window);
+
+    input_system.OnButtonDown(g_fake_window2, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(call_count == 0);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(call_count == 1);
+}
+
+TEST_CASE("Key callback names the key of a key binding", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+
+    int call_count = 0;
+    Rndr::Key received_key = Rndr::Key::Space;
+
+    context.AddAction("Move").GetValue()
+        .OnKey([&](Rndr::Key key, Rndr::Trigger, bool)
+        {
+            ++call_count;
+            received_key = key;
+        })
+        .Bind(Rndr::Key::W, Rndr::Trigger::Pressed)
+        .Bind(Rndr::Key::S, Rndr::Trigger::Pressed);
+
+    SECTION("A bound key is named")
+    {
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::S, false);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE(call_count == 1);
+        REQUIRE(received_key == Rndr::Key::S);
+    }
+
+    SECTION("A key that is not bound is not reported")
+    {
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::A, false);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE(call_count == 0);
+    }
+
+    SECTION("The trigger of the binding still filters")
+    {
+        input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE(call_count == 0);
+    }
+}
+
+TEST_CASE("Multiple callbacks: OnButton and OnKey on same action", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+
+    int button_count = 0;
+    int key_count = 0;
+    Rndr::Key received_key = Rndr::Key::Space;
+
+    context.AddAction("Jump").GetValue()
+        .OnButton([&](Rndr::Trigger, bool)
+        {
+            ++button_count;
+        })
+        .OnKey([&](Rndr::Key key, Rndr::Trigger, bool)
+        {
+            ++key_count;
+            received_key = key;
+        })
+        .Bind(Rndr::Key::W, Rndr::Trigger::Pressed);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+
+    REQUIRE(button_count == 1);
+    REQUIRE(key_count == 1);
+    REQUIRE(received_key == Rndr::Key::W);
+}
+
+TEST_CASE("Polled action: a key press and release", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Up").GetValue().Bind(Rndr::Key::W, Rndr::Trigger::Pressed);
+    const Rndr::InputAction* up = context.GetAction("Up");
+
+    REQUIRE_FALSE(up->IsDown());
+    REQUIRE_FALSE(up->WasPressed());
+    REQUIRE_FALSE(up->WasReleased());
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    REQUIRE_FALSE(up->IsDown());
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(up->IsDown());
+    REQUIRE(up->WasPressed());
+    REQUIRE_FALSE(up->WasReleased());
+
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(up->IsDown());
+    REQUIRE_FALSE(up->WasPressed());
+    REQUIRE_FALSE(up->WasReleased());
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(up->IsDown());
+    REQUIRE_FALSE(up->WasPressed());
+    REQUIRE(up->WasReleased());
+
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(up->WasReleased());
+}
+
+TEST_CASE("Polled action: a tap within one frame reports both edges", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Up").GetValue().Bind(Rndr::Key::W, Rndr::Trigger::Pressed);
+    const Rndr::InputAction* up = context.GetAction("Up");
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+
+    REQUIRE_FALSE(up->IsDown());
+    REQUIRE(up->WasPressed());
+    REQUIRE(up->WasReleased());
+}
+
+TEST_CASE("Polled action: the trigger of a binding does not change the state", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    int callback_count = 0;
+    context.AddAction("Up").GetValue()
+        .OnButton([&](Rndr::Trigger, bool)
+        {
+            ++callback_count;
+        })
+        .Bind(Rndr::Key::W, Rndr::Trigger::Released);
+    const Rndr::InputAction* up = context.GetAction("Up");
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(up->IsDown());
+    REQUIRE(callback_count == 0);
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(up->IsDown());
+    REQUIRE(callback_count == 1);
+}
+
+TEST_CASE("Polled action: two keys held are one press", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Up").GetValue()
+        .Bind(Rndr::Key::W, Rndr::Trigger::Pressed)
+        .Bind(Rndr::Key::UpArrow, Rndr::Trigger::Pressed);
+    const Rndr::InputAction* up = context.GetAction("Up");
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(up->WasPressed());
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::UpArrow, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(up->IsDown());
+    REQUIRE_FALSE(up->WasPressed());
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(up->IsDown());
+    REQUIRE_FALSE(up->WasReleased());
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::UpArrow, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(up->IsDown());
+    REQUIRE(up->WasReleased());
+}
+
+TEST_CASE("Polled action: a repeated press is not a press", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Up").GetValue().Bind(Rndr::Key::W, Rndr::Trigger::Pressed);
+    const Rndr::InputAction* up = context.GetAction("Up");
+
+    SECTION("While the key is down")
+    {
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+        input_system.ProcessSystemEvents(0.0f);
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, true);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE(up->IsDown());
+        REQUIRE_FALSE(up->WasPressed());
+        REQUIRE_FALSE(up->WasReleased());
+    }
+
+    SECTION("When the action never saw the first press")
+    {
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, true);
+        input_system.ProcessSystemEvents(0.0f);
+
+        REQUIRE_FALSE(up->IsDown());
+        REQUIRE_FALSE(up->WasPressed());
+    }
+}
+
+TEST_CASE("Polled action: a modifier is needed for the press only", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Save").GetValue().Bind(Rndr::Key::S, Rndr::Trigger::Pressed, Rndr::Modifiers::Ctrl);
+    const Rndr::InputAction* save = context.GetAction("Save");
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::S, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(save->IsDown());
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::S, false);
+    input_system.ProcessSystemEvents(0.0f);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::LeftCtrl, false);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::S, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(save->IsDown());
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::LeftCtrl, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(save->IsDown());
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::S, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(save->IsDown());
+    REQUIRE(save->WasReleased());
+}
+
+TEST_CASE("Polled action: a mouse button", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Fire").GetValue().Bind(Rndr::MouseButton::Left, Rndr::Trigger::Pressed);
+    const Rndr::InputAction* fire = context.GetAction("Fire");
+
+    input_system.OnMouseButtonDown(g_fake_window, Rndr::InputPrimitive::Mouse_RightButton, Rndr::Vector2i{0, 0});
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(fire->IsDown());
+
+    input_system.OnMouseButtonDown(g_fake_window, Rndr::InputPrimitive::Mouse_LeftButton, Rndr::Vector2i{0, 0});
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(fire->IsDown());
+    REQUIRE(fire->WasPressed());
+
+    SECTION("A release ends it")
+    {
+        input_system.OnMouseButtonUp(g_fake_window, Rndr::InputPrimitive::Mouse_LeftButton, Rndr::Vector2i{0, 0});
+        input_system.ProcessSystemEvents(0.0f);
+        REQUIRE_FALSE(fire->IsDown());
+        REQUIRE(fire->WasReleased());
+    }
+
+    SECTION("A second press whose release was never reported is a press")
+    {
+        input_system.ProcessSystemEvents(0.0f);
+        input_system.OnMouseButtonDown(g_fake_window, Rndr::InputPrimitive::Mouse_LeftButton, Rndr::Vector2i{0, 0});
+        input_system.ProcessSystemEvents(0.0f);
+        REQUIRE(fire->IsDown());
+        REQUIRE(fire->WasPressed());
+        REQUIRE(fire->WasReleased());
+    }
+}
+
+TEST_CASE("Polled action: a gamepad button on two pads", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Jump").GetValue().Bind(Rndr::GamepadButton::A, Rndr::Trigger::Pressed);
+    context.AddAction("JumpTwo").GetValue().Bind(Rndr::GamepadButton::B, Rndr::Trigger::Pressed, 1);
+    const Rndr::InputAction* jump = context.GetAction("Jump");
+    const Rndr::InputAction* jump_two = context.GetAction("JumpTwo");
+
+    input_system.OnGamepadButtonDown(0, Rndr::GamepadButton::A);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(jump->WasPressed());
+
+    input_system.OnGamepadButtonDown(1, Rndr::GamepadButton::A);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(jump->WasPressed());
+
+    input_system.OnGamepadButtonUp(0, Rndr::GamepadButton::A);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(jump->IsDown());
+
+    input_system.OnGamepadButtonUp(1, Rndr::GamepadButton::A);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(jump->IsDown());
+    REQUIRE(jump->WasReleased());
+
+    input_system.OnGamepadButtonDown(0, Rndr::GamepadButton::B);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(jump_two->IsDown());
+    input_system.OnGamepadButtonDown(1, Rndr::GamepadButton::B);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(jump_two->IsDown());
+}
+
+TEST_CASE("Polled action: a hold is down once its duration has passed", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Open").GetValue().BindHold(Rndr::Key::E, 0.5f);
+    const Rndr::InputAction* open = context.GetAction("Open");
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::E, false);
+    input_system.ProcessSystemEvents(0.3f);
+    REQUIRE_FALSE(open->IsDown());
+
+    input_system.ProcessSystemEvents(0.3f);
+    REQUIRE(open->IsDown());
+    REQUIRE(open->WasPressed());
+
+    input_system.ProcessSystemEvents(0.3f);
+    REQUIRE(open->IsDown());
+    REQUIRE_FALSE(open->WasPressed());
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::E, false);
+    input_system.ProcessSystemEvents(0.3f);
+    REQUIRE_FALSE(open->IsDown());
+    REQUIRE(open->WasReleased());
+}
+
+TEST_CASE("Polled action: a combo is down until its last key is released", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    Rndr::Key keys[] = {Rndr::Key::A, Rndr::Key::B};
+    context.AddAction("Special").GetValue().BindCombo(keys, 0.5f);
+    const Rndr::InputAction* special = context.GetAction("Special");
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::A, false);
+    input_system.ProcessSystemEvents(0.1f);
+    REQUIRE_FALSE(special->IsDown());
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::B, false);
+    input_system.ProcessSystemEvents(0.1f);
+    REQUIRE(special->IsDown());
+    REQUIRE(special->WasPressed());
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::A, false);
+    input_system.ProcessSystemEvents(0.1f);
+    REQUIRE(special->IsDown());
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::B, false);
+    input_system.ProcessSystemEvents(0.1f);
+    REQUIRE_FALSE(special->IsDown());
+    REQUIRE(special->WasReleased());
+}
+
+TEST_CASE("Polled action: any key is down while one key is", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Any").GetValue().BindAnyKey();
+    const Rndr::InputAction* any = context.GetAction("Any");
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::Space, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(any->IsDown());
+    REQUIRE_FALSE(any->WasReleased());
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Backspace, false);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Apostrophe, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(any->IsDown());
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::Backspace, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(any->IsDown());
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::Apostrophe, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(any->IsDown());
+    REQUIRE(any->WasReleased());
+}
+
+TEST_CASE("Polled action: it consumes what it is bound to", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& default_ctx = input_system.GetCurrentContext();
+    int lower_count = 0;
+    default_ctx.AddAction("Keys").GetValue()
+        .OnKey([&](Rndr::Key, Rndr::Trigger, bool)
+        {
+            ++lower_count;
+        })
+        .BindAnyKey();
+    default_ctx.AddAction("Click").GetValue()
+        .OnMouseButton([&](Rndr::MouseButton, Rndr::Trigger, const Rndr::Vector2i&)
+        {
+            ++lower_count;
+        })
+        .Bind(Rndr::MouseButton::Left, Rndr::Trigger::Pressed);
+    default_ctx.AddAction("Pad").GetValue()
+        .OnGamepadButton([&](Rndr::GamepadButton, Rndr::Trigger, Rndr::u8)
+        {
+            ++lower_count;
+        })
+        .Bind(Rndr::GamepadButton::A, Rndr::Trigger::Released);
+
+    Rndr::InputContext top_context(Opal::StringUtf8("Top"));
+    top_context.AddAction("Accept").GetValue()
+        .Bind(Rndr::Key::Space, Rndr::Trigger::Pressed)
+        .Bind(Rndr::MouseButton::Left, Rndr::Trigger::Pressed)
+        .Bind(Rndr::GamepadButton::A, Rndr::Trigger::Pressed);
+    input_system.PushContext(top_context);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Space, false);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Space, true);
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::Space, false);
+    input_system.OnMouseButtonDown(g_fake_window, Rndr::InputPrimitive::Mouse_LeftButton, Rndr::Vector2i{0, 0});
+    input_system.OnMouseButtonUp(g_fake_window, Rndr::InputPrimitive::Mouse_LeftButton, Rndr::Vector2i{0, 0});
+    input_system.OnGamepadButtonDown(0, Rndr::GamepadButton::A);
+    input_system.OnGamepadButtonUp(0, Rndr::GamepadButton::A);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(top_context.GetAction("Accept")->WasPressed());
+    REQUIRE_FALSE(top_context.GetAction("Accept")->IsDown());
+    REQUIRE(lower_count == 0);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(lower_count == 1);
+}
+
+TEST_CASE("Polled action: a release consumed above still ends it", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& default_ctx = input_system.GetCurrentContext();
+    default_ctx.AddAction("Up").GetValue().Bind(Rndr::Key::W, Rndr::Trigger::Pressed);
+    const Rndr::InputAction* up = default_ctx.GetAction("Up");
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(up->IsDown());
+
+    Rndr::InputContext top_context(Opal::StringUtf8("Top"));
+    top_context.AddAction("Keys").GetValue()
+        .OnKey([](Rndr::Key, Rndr::Trigger, bool) {})
+        .BindAnyKey();
+    input_system.PushContext(top_context);
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(up->IsDown());
+    REQUIRE(up->WasReleased());
+}
+
+TEST_CASE("Polled action: disabling its context releases it", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Up").GetValue()
+        .Bind(Rndr::Key::W, Rndr::Trigger::Pressed)
+        .Bind(Rndr::GamepadButton::A, Rndr::Trigger::Pressed);
+    context.AddAction("Down").GetValue().Bind(Rndr::Key::S, Rndr::Trigger::Pressed);
+    const Rndr::InputAction* up = context.GetAction("Up");
+    const Rndr::InputAction* down = context.GetAction("Down");
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.OnGamepadButtonDown(0, Rndr::GamepadButton::A);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(up->IsDown());
+
+    context.SetEnabled(false);
+    REQUIRE_FALSE(up->IsDown());
+    REQUIRE_FALSE(up->WasPressed());
+
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(up->IsDown());
+    REQUIRE(up->WasReleased());
+    REQUIRE_FALSE(down->WasReleased());
+
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(up->WasReleased());
+
+    context.SetEnabled(true);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, true);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(up->IsDown());
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(up->IsDown());
+    REQUIRE(up->WasPressed());
+    REQUIRE_FALSE(up->WasReleased());
+}
+
+TEST_CASE("Polled action: disabling its context from its callback leaves it up", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    bool was_down_in_callback = false;
+    context.AddAction("Menu").GetValue()
+        .OnButton([&](Rndr::Trigger, bool)
+        {
+            was_down_in_callback = context.GetAction("Menu")->IsDown();
+            context.SetEnabled(false);
+        })
+        .Bind(Rndr::Key::Escape, Rndr::Trigger::Pressed);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Escape, false);
+    input_system.ProcessSystemEvents(0.0f);
+
+    REQUIRE(was_down_in_callback);
+    REQUIRE_FALSE(context.GetAction("Menu")->IsDown());
+}
+
+TEST_CASE("Hold binding: disabling its context cancels it", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    int callback_count = 0;
+    context.AddAction("Open").GetValue()
+        .OnButton([&](Rndr::Trigger, bool)
+        {
+            ++callback_count;
+        })
+        .BindHold(Rndr::Key::E, 0.5f);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::E, false);
+    input_system.ProcessSystemEvents(0.3f);
+    context.SetEnabled(false);
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::E, false);
+    input_system.ProcessSystemEvents(0.3f);
+    context.SetEnabled(true);
+    input_system.ProcessSystemEvents(0.3f);
+
+    REQUIRE(callback_count == 0);
+    REQUIRE_FALSE(context.GetAction("Open")->IsDown());
+}
+
+TEST_CASE("Polled action: popping its context clears it", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext top_context(Opal::StringUtf8("Top"));
+    top_context.AddAction("Up").GetValue().Bind(Rndr::Key::W, Rndr::Trigger::Pressed);
+    const Rndr::InputAction* up = top_context.GetAction("Up");
+    input_system.PushContext(top_context);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(up->IsDown());
+
+    REQUIRE(input_system.PopContext());
+    REQUIRE_FALSE(up->IsDown());
+    REQUIRE_FALSE(up->WasPressed());
+
+    input_system.PushContext(top_context);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(up->IsDown());
+    REQUIRE_FALSE(up->WasReleased());
+}
+
+TEST_CASE("Polled action: its state survives adding and removing others", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("First").GetValue().Bind(Rndr::Key::A, Rndr::Trigger::Pressed);
+    context.AddAction("Any").GetValue().BindAnyKey();
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(context.GetAction("Any")->IsDown());
+
+    for (int i = 0; i < 32; ++i)
+    {
+        const char name[] = {'N', static_cast<char>('0' + i), '\0'};
+        context.AddAction(name).GetValue().Bind(Rndr::Key::B, Rndr::Trigger::Pressed);
+    }
+    REQUIRE(context.RemoveAction("First"));
+    REQUIRE(context.GetAction("Any")->IsDown());
+    REQUIRE(context.GetAction("Any")->WasPressed());
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(context.GetAction("Any")->IsDown());
+}
+
+TEST_CASE("Losing the window's focus releases keys and mouse buttons", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Up").GetValue().Bind(Rndr::Key::W, Rndr::Trigger::Pressed);
+    context.AddAction("Fire").GetValue().Bind(Rndr::MouseButton::Left, Rndr::Trigger::Pressed);
+    context.AddAction("Jump").GetValue().Bind(Rndr::GamepadButton::A, Rndr::Trigger::Pressed);
+    context.AddAction("Open").GetValue().BindHold(Rndr::Key::E, 0.5f);
+    context.AddAction("Save").GetValue().Bind(Rndr::Key::S, Rndr::Trigger::Pressed, Rndr::Modifiers::Alt);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::E, false);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::LeftAlt, false);
+    input_system.OnMouseButtonDown(g_fake_window, Rndr::InputPrimitive::Mouse_LeftButton, Rndr::Vector2i{0, 0});
+    input_system.OnGamepadButtonDown(0, Rndr::GamepadButton::A);
+    input_system.ProcessSystemEvents(0.3f);
+    REQUIRE(context.GetAction("Up")->IsDown());
+    REQUIRE(context.GetAction("Fire")->IsDown());
+    REQUIRE(context.GetAction("Jump")->IsDown());
+
+    input_system.OnWindowFocusLost(g_fake_window);
+    input_system.ProcessSystemEvents(0.3f);
+    REQUIRE_FALSE(context.GetAction("Up")->IsDown());
+    REQUIRE(context.GetAction("Up")->WasReleased());
+    REQUIRE_FALSE(context.GetAction("Fire")->IsDown());
+    REQUIRE(context.GetAction("Fire")->WasReleased());
+    REQUIRE(context.GetAction("Jump")->IsDown());
+    REQUIRE_FALSE(context.GetAction("Open")->IsDown());
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::S, false);
+    input_system.ProcessSystemEvents(0.3f);
+    REQUIRE_FALSE(context.GetAction("Save")->IsDown());
+    REQUIRE_FALSE(context.GetAction("Open")->IsDown());
+}
+
+TEST_CASE("Losing the window's focus keeps the order of events", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Up").GetValue().Bind(Rndr::Key::W, Rndr::Trigger::Pressed);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.OnWindowFocusLost(g_fake_window);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(context.GetAction("Up")->IsDown());
+
+    input_system.OnWindowFocusLost(g_fake_window);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(context.GetAction("Up")->IsDown());
+}

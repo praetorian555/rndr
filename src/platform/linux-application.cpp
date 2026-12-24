@@ -447,6 +447,11 @@ void Rndr::LinuxApplication::ProcessEvent(xcb_generic_event_t* event)
             {
                 m_focused_window = nullptr;
             }
+            if (window != nullptr)
+            {
+                std::memset(m_is_key_down, 0, sizeof(m_is_key_down));
+                m_message_handler->OnWindowFocusLost(*window);
+            }
             break;
         }
         case XCB_CONFIGURE_NOTIFY:
