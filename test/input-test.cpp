@@ -3804,6 +3804,257 @@ TEST_CASE("Polled axis: losing the window's focus keeps it", "[input]")
     REQUIRE(context.GetAction("Move")->GetAxis() == 1.0f);
 }
 
+TEST_CASE("Input users: each hears only its own devices", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext players[2] = {Rndr::InputContext(Opal::StringUtf8("One")), Rndr::InputContext(Opal::StringUtf8("Two"))};
+    int callback_counts[2] = {};
+    Rndr::u8 received_gamepad = 0xFF;
+    for (Rndr::u8 user = 0; user < 2; ++user)
+    {
+        players[user].AddAction("Fire").GetValue().Bind(Rndr::GamepadButton::A, Rndr::Trigger::Pressed);
+        players[user].AddAction("Move").GetValue().Bind(Rndr::GamepadAxis::LeftStickX, 0.0f);
+        players[user].AddAction("Use").GetValue()
+            .OnGamepadButton([&, user](Rndr::GamepadButton, Rndr::Trigger, Rndr::u8 gamepad_index)
+            {
+                callback_counts[user]++;
+                received_gamepad = gamepad_index;
+            })
+            .Bind(Rndr::GamepadButton::X, Rndr::Trigger::Pressed);
+        REQUIRE(players[user].SetUser(user));
+        input_system.PushContext(players[user]);
+    }
+    REQUIRE(input_system.SetUserDevices(0, Rndr::InputDevices::KeyboardMouse | Rndr::InputDevices::Gamepad0));
+    REQUIRE(input_system.SetUserDevices(1, Rndr::InputDevices::Gamepad1 | Rndr::InputDevices::Gamepad2));
+
+    input_system.OnGamepadButtonDown(0, Rndr::GamepadButton::A);
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickX, 0.5f);
+    input_system.OnGamepadAxis(1, Rndr::GamepadAxis::LeftStickX, -0.25f);
+    input_system.OnGamepadAxis(2, Rndr::GamepadAxis::LeftStickX, -0.75f);
+    input_system.OnGamepadAxis(3, Rndr::GamepadAxis::LeftStickX, 1.0f);
+    input_system.OnGamepadButtonDown(2, Rndr::GamepadButton::X);
+    input_system.OnGamepadButtonDown(3, Rndr::GamepadButton::X);
+    input_system.ProcessSystemEvents(0.0f);
+
+    REQUIRE(players[0].GetAction("Fire")->IsDown());
+    REQUIRE_FALSE(players[1].GetAction("Fire")->IsDown());
+    REQUIRE(players[0].GetAction("Move")->GetAxis() == 0.5f);
+    REQUIRE(players[1].GetAction("Move")->GetAxis() == -0.75f);
+    REQUIRE(callback_counts[0] == 0);
+    REQUIRE(callback_counts[1] == 1);
+    REQUIRE(received_gamepad == 2);
+
+    input_system.OnGamepadButtonUp(0, Rndr::GamepadButton::A);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(players[0].GetAction("Fire")->WasReleased());
+}
+
+TEST_CASE("Input users: two of them share the keyboard", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext player_one(Opal::StringUtf8("One"));
+    Rndr::InputContext player_two(Opal::StringUtf8("Two"));
+    player_one.AddAction("Up").GetValue().Bind(Rndr::Key::W, Rndr::Trigger::Pressed);
+    player_two.AddAction("Up").GetValue().Bind(Rndr::Key::UpArrow, Rndr::Trigger::Pressed);
+    REQUIRE(player_one.SetUser(0));
+    REQUIRE(player_two.SetUser(1));
+    input_system.PushContext(player_two);
+    input_system.PushContext(player_one);
+    REQUIRE(input_system.SetUserDevices(1, Rndr::InputDevices::KeyboardMouse));
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::UpArrow, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(player_one.GetAction("Up")->IsDown());
+    REQUIRE(player_two.GetAction("Up")->IsDown());
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(player_one.GetAction("Up")->IsDown());
+    REQUIRE(player_two.GetAction("Up")->IsDown());
+}
+
+TEST_CASE("Input users: the first has every device and the others none", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Fire").GetValue()
+        .Bind(Rndr::Key::Space, Rndr::Trigger::Pressed)
+        .Bind(Rndr::GamepadButton::A, Rndr::Trigger::Pressed);
+    const Rndr::InputAction* fire = context.GetAction("Fire");
+    REQUIRE(context.GetUser() == Rndr::k_any_input_user);
+    REQUIRE(input_system.GetUserDevices(0) == Rndr::InputDevices::All);
+    REQUIRE(input_system.GetUserDevices(1) == Rndr::InputDevices::None);
+
+    const auto tap = [&]
+    {
+        input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Space, false);
+        input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::Space, false);
+        input_system.ProcessSystemEvents(0.0f);
+        const bool is_key_heard = fire->WasPressed();
+        input_system.OnGamepadButtonDown(3, Rndr::GamepadButton::A);
+        input_system.OnGamepadButtonUp(3, Rndr::GamepadButton::A);
+        input_system.ProcessSystemEvents(0.0f);
+        REQUIRE(fire->WasPressed() == is_key_heard);
+        return is_key_heard;
+    };
+    REQUIRE(tap());
+    REQUIRE(context.SetUser(0));
+    REQUIRE(tap());
+    REQUIRE(context.SetUser(1));
+    REQUIRE_FALSE(tap());
+
+    REQUIRE(input_system.SetUserDevices(0, Rndr::InputDevices::None));
+    REQUIRE(context.SetUser(Rndr::k_any_input_user));
+    REQUIRE(tap());
+}
+
+TEST_CASE("Input users: taking a device away releases what it held", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    REQUIRE(context.SetUser(0));
+    context.AddAction("Fire").GetValue()
+        .Bind(Rndr::Key::Space, Rndr::Trigger::Pressed)
+        .Bind(Rndr::GamepadButton::A, Rndr::Trigger::Pressed);
+    context.AddAction("Open").GetValue().BindHold(Rndr::Key::E, 0.5f);
+    context.AddAction("Move").GetValue().Bind(Rndr::GamepadAxis::LeftStickX, 0.0f);
+    const Rndr::InputAction* fire = context.GetAction("Fire");
+    const Rndr::InputAction* open = context.GetAction("Open");
+    const Rndr::InputAction* move = context.GetAction("Move");
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Space, false);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::E, false);
+    input_system.OnGamepadButtonDown(0, Rndr::GamepadButton::A);
+    input_system.OnGamepadButtonDown(1, Rndr::GamepadButton::A);
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickX, 1.0f);
+    input_system.OnGamepadAxis(1, Rndr::GamepadAxis::LeftStickX, 0.5f);
+    input_system.ProcessSystemEvents(0.25f);
+    REQUIRE(fire->IsDown());
+
+    REQUIRE(input_system.SetUserDevices(0, Rndr::InputDevices::Gamepad0 | Rndr::InputDevices::Gamepad1));
+    REQUIRE(fire->IsDown());
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(fire->IsDown());
+    REQUIRE_FALSE(fire->WasReleased());
+    REQUIRE_FALSE(open->IsDown());
+
+    REQUIRE(input_system.SetUserDevices(0, Rndr::InputDevices::Gamepad1));
+    REQUIRE(fire->IsDown());
+    REQUIRE(move->GetAxis() == 0.5f);
+
+    REQUIRE(input_system.SetUserDevices(0, Rndr::InputDevices::None));
+    REQUIRE_FALSE(fire->IsDown());
+    REQUIRE_FALSE(fire->WasReleased());
+    REQUIRE(move->GetAxis() == 0.0f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(fire->WasReleased());
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(fire->WasReleased());
+
+    REQUIRE(input_system.SetUserDevices(0, Rndr::InputDevices::All));
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Space, true);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(fire->IsDown());
+    REQUIRE(move->GetAxis() == 1.0f);
+}
+
+TEST_CASE("Input users: a menu hides only its own user's devices", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext players[2] = {Rndr::InputContext(Opal::StringUtf8("One")), Rndr::InputContext(Opal::StringUtf8("Two"))};
+    for (Rndr::u8 user = 0; user < 2; ++user)
+    {
+        players[user].AddAction("Fire").GetValue().Bind(Rndr::GamepadButton::A, Rndr::Trigger::Pressed);
+        players[user].AddAction("Move").GetValue().Bind(Rndr::GamepadAxis::LeftStickX, 0.0f);
+        REQUIRE(players[user].SetUser(user));
+        REQUIRE(input_system.SetUserDevices(user, Rndr::GetGamepadDevice(user)));
+        input_system.PushContext(players[user]);
+    }
+    Rndr::InputContext menu(Opal::StringUtf8("Menu"));
+    menu.AddAction("Accept").GetValue().Bind(Rndr::GamepadButton::A, Rndr::Trigger::Pressed);
+    menu.AddAction("Scroll").GetValue().Bind(Rndr::GamepadAxis::LeftStickX, 0.0f);
+    REQUIRE(menu.SetUser(0));
+    input_system.PushContext(menu);
+
+    for (Rndr::u8 gamepad_index = 0; gamepad_index < 2; ++gamepad_index)
+    {
+        input_system.OnGamepadButtonDown(gamepad_index, Rndr::GamepadButton::A);
+        input_system.OnGamepadAxis(gamepad_index, Rndr::GamepadAxis::LeftStickX, 1.0f);
+    }
+    input_system.ProcessSystemEvents(0.0f);
+
+    REQUIRE(menu.GetAction("Accept")->IsDown());
+    REQUIRE(menu.GetAction("Scroll")->GetAxis() == 1.0f);
+    REQUIRE_FALSE(players[0].GetAction("Fire")->IsDown());
+    REQUIRE(players[0].GetAction("Move")->GetAxis() == 0.0f);
+    REQUIRE(players[1].GetAction("Fire")->IsDown());
+    REQUIRE(players[1].GetAction("Move")->GetAxis() == 1.0f);
+}
+
+TEST_CASE("Input users: a gamepad joins from a callback", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext player(Opal::StringUtf8("Two"));
+    player.AddAction("Fire").GetValue().Bind(Rndr::GamepadButton::A, Rndr::Trigger::Pressed);
+    REQUIRE(player.SetUser(1));
+    input_system.PushContext(player);
+
+    Rndr::InputContext join(Opal::StringUtf8("Join"));
+    join.AddAction("Join").GetValue()
+        .OnGamepadButton([&](Rndr::GamepadButton, Rndr::Trigger, Rndr::u8 gamepad_index)
+        {
+            input_system.SetUserDevices(1, Rndr::GetGamepadDevice(gamepad_index));
+            join.SetEnabled(false);
+        })
+        .Bind(Rndr::GamepadButton::Start, Rndr::Trigger::Pressed);
+    input_system.PushContext(join);
+
+    input_system.OnGamepadButtonDown(2, Rndr::GamepadButton::A);
+    input_system.OnGamepadButtonUp(2, Rndr::GamepadButton::A);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE_FALSE(player.GetAction("Fire")->WasPressed());
+
+    input_system.OnGamepadButtonDown(2, Rndr::GamepadButton::Start);
+    input_system.OnGamepadButtonDown(2, Rndr::GamepadButton::A);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(input_system.GetUserDevices(1) == Rndr::InputDevices::Gamepad2);
+    REQUIRE(player.GetAction("Fire")->WasPressed());
+}
+
+TEST_CASE("Input users: a context given to another user releases its actions", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Fire").GetValue().Bind(Rndr::Key::Space, Rndr::Trigger::Pressed);
+    const Rndr::InputAction* fire = context.GetAction("Fire");
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Space, false);
+    input_system.ProcessSystemEvents(0.0f);
+
+    REQUIRE(context.SetUser(Rndr::k_any_input_user));
+    REQUIRE(fire->IsDown());
+    REQUIRE(context.SetUser(1));
+    REQUIRE_FALSE(fire->IsDown());
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(fire->WasReleased());
+
+    const Rndr::InputContext moved(std::move(context));
+    REQUIRE(moved.GetUser() == 1);
+}
+
+TEST_CASE("Input users: one that does not exist is refused", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    REQUIRE(context.SetUser(Rndr::k_max_input_users - 1));
+    REQUIRE_FALSE(context.SetUser(Rndr::k_max_input_users));
+    REQUIRE(context.GetUser() == Rndr::k_max_input_users - 1);
+    REQUIRE_FALSE(input_system.SetUserDevices(Rndr::k_max_input_users, Rndr::InputDevices::All));
+    REQUIRE_FALSE(input_system.SetUserDevices(Rndr::k_any_input_user, Rndr::InputDevices::All));
+    REQUIRE(input_system.GetUserDevices(Rndr::k_any_input_user) == Rndr::InputDevices::None);
+    REQUIRE(Rndr::GetGamepadDevice(3) == Rndr::InputDevices::Gamepad3);
+    REQUIRE(Rndr::GetGamepadDevice(Rndr::k_max_gamepads) == Rndr::InputDevices::None);
+}
+
 TEST_CASE("Losing the window's focus releases keys and mouse buttons", "[input]")
 {
     Rndr::InputSystem input_system;

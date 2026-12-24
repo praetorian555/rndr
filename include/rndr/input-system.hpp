@@ -187,6 +187,28 @@ enum class Modifiers : u8
 };
 OPAL_ENUM_CLASS_FLAGS(Modifiers);
 
+enum class InputDevices : u8
+{
+    None = 0,
+    KeyboardMouse = 1 << 0,
+    Gamepad0 = 1 << 1,
+    Gamepad1 = 1 << 2,
+    Gamepad2 = 1 << 3,
+    Gamepad3 = 1 << 4,
+    AllGamepads = Gamepad0 | Gamepad1 | Gamepad2 | Gamepad3,
+    All = KeyboardMouse | AllGamepads,
+};
+OPAL_ENUM_CLASS_FLAGS(InputDevices);
+
+constexpr InputDevices GetGamepadDevice(u8 gamepad_index)
+{
+    return gamepad_index < k_max_gamepads ? static_cast<InputDevices>(static_cast<u8>(InputDevices::Gamepad0) << gamepad_index)
+                                          : InputDevices::None;
+}
+
+constexpr u8 k_max_input_users = 8;
+constexpr u8 k_any_input_user = 0xFF;
+
 }  // namespace Rndr
 
 namespace Rndr
@@ -360,6 +382,7 @@ private:
     void ReleaseMouseButton(MouseButton button);
     void ReleaseGamepadButton(GamepadButton button, u8 gamepad_index);
     void ReleaseKeysAndMouseButtons();
+    void ReleaseDevices(InputDevices devices);
     void ReleaseOnDisable();
     void ResetState();
     static void ResetBinding(Binding& binding);
@@ -491,12 +514,16 @@ public:
     [[nodiscard]] bool IsEnabled() const;
     void SetEnabled(bool enabled);
 
+    [[nodiscard]] u8 GetUser() const;
+    bool SetUser(u8 user);
+
 private:
     friend class InputSystem;
 
     Opal::StringUtf8 m_name;
     Opal::DynamicArray<InputAction> m_actions;
     bool m_enabled = true;
+    u8 m_user = k_any_input_user;
 };
 
 // InputSystem ////////////////////////////////////////////////////////////////////////////////////
@@ -527,6 +554,9 @@ public:
      */
     void SetDefaultDeadZone(f32 dead_zone);
     [[nodiscard]] f32 GetDefaultDeadZone() const;
+
+    bool SetUserDevices(u8 user, InputDevices devices);
+    [[nodiscard]] InputDevices GetUserDevices(u8 user) const;
 
     /**
      * Returns the currently active input context (top of stack).
@@ -660,6 +690,9 @@ private:
 
     static bool MatchesGamepadIndex(u8 binding_index, u8 event_index);
 
+    static InputDevices GetEventDevice(const InputEvent& event);
+    [[nodiscard]] bool HearsDevice(const InputContext& context, InputDevices device) const;
+
     static Key InputPrimitiveToKey(InputPrimitive primitive);
     static MouseButton InputPrimitiveToMouseButton(InputPrimitive primitive);
     static bool IsKeyboardPrimitive(InputPrimitive primitive);
@@ -671,6 +704,7 @@ private:
     Modifiers m_current_modifiers = Modifiers::None;
     f32 m_default_dead_zone = 0.2f;
     f32 m_raw_gamepad_axes[k_max_gamepads][k_gamepad_axis_count] = {};
+    InputDevices m_user_devices[k_max_input_users] = {InputDevices::All};
 };
 
 }  // namespace Rndr

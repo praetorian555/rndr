@@ -394,6 +394,37 @@ void Rndr::InputAction::ReleaseKeysAndMouseButtons()
     }
 }
 
+void Rndr::InputAction::ReleaseDevices(InputDevices devices)
+{
+    const bool was_down = m_is_down;
+    const bool was_released = m_was_released;
+    if (!!(devices & InputDevices::KeyboardMouse))
+    {
+        ReleaseKeysAndMouseButtons();
+    }
+    for (u8 gamepad_index = 0; gamepad_index < k_max_gamepads; ++gamepad_index)
+    {
+        if (!(devices & GetGamepadDevice(gamepad_index)))
+        {
+            continue;
+        }
+        for (Binding& binding : m_bindings)
+        {
+            if (binding.type == BindingType::GamepadButton)
+            {
+                binding.gamepad_button.held_gamepads &= static_cast<u8>(~(1u << gamepad_index));
+                SetBindingDown(binding, binding.gamepad_button.held_gamepads != 0);
+            }
+        }
+    }
+    m_was_released = was_released;
+    if (was_down && !m_is_down)
+    {
+        m_was_pressed = false;
+        m_is_release_pending = true;
+    }
+}
+
 void Rndr::InputAction::ReleaseOnDisable()
 {
     const bool was_released = m_was_released;
@@ -602,7 +633,7 @@ Rndr::InputContext::InputContext(Opal::StringUtf8 name) : m_name(std::move(name)
 Rndr::InputContext::~InputContext() = default;
 
 Rndr::InputContext::InputContext(InputContext&& other) noexcept
-    : m_name(std::move(other.m_name)), m_actions(std::move(other.m_actions)), m_enabled(other.m_enabled)
+    : m_name(std::move(other.m_name)), m_actions(std::move(other.m_actions)), m_enabled(other.m_enabled), m_user(other.m_user)
 {
 }
 
@@ -615,6 +646,7 @@ Rndr::InputContext& Rndr::InputContext::operator=(InputContext&& other) noexcept
     m_name = std::move(other.m_name);
     m_actions = std::move(other.m_actions);
     m_enabled = other.m_enabled;
+    m_user = other.m_user;
     return *this;
 }
 
@@ -709,6 +741,29 @@ void Rndr::InputContext::SetEnabled(bool enabled)
     m_enabled = enabled;
 }
 
+Rndr::u8 Rndr::InputContext::GetUser() const
+{
+    return m_user;
+}
+
+bool Rndr::InputContext::SetUser(u8 user)
+{
+    if (user >= k_max_input_users && user != k_any_input_user)
+    {
+        RNDR_LOG_ERROR("Input user {} is not below {}", static_cast<i32>(user), static_cast<i32>(k_max_input_users));
+        return false;
+    }
+    if (m_user != user)
+    {
+        for (InputAction& action : m_actions)
+        {
+            action.ReleaseOnDisable();
+        }
+    }
+    m_user = user;
+    return true;
+}
+
 // InputSystem ////////////////////////////////////////////////////////////////////////////////////
 
 Rndr::InputSystem::InputSystem()
@@ -727,6 +782,36 @@ void Rndr::InputSystem::SetDefaultDeadZone(f32 dead_zone)
 Rndr::f32 Rndr::InputSystem::GetDefaultDeadZone() const
 {
     return m_default_dead_zone;
+}
+
+bool Rndr::InputSystem::SetUserDevices(u8 user, InputDevices devices)
+{
+    if (user >= k_max_input_users)
+    {
+        RNDR_LOG_ERROR("Input user {} is not below {}", static_cast<i32>(user), static_cast<i32>(k_max_input_users));
+        return false;
+    }
+
+    const InputDevices removed_devices = m_user_devices[user] & ~devices;
+    m_user_devices[user] = devices;
+    for (auto& context : m_contexts)
+    {
+        if (context->m_user != user)
+        {
+            continue;
+        }
+        for (InputAction& action : context->m_actions)
+        {
+            action.ReleaseDevices(removed_devices);
+        }
+    }
+    UpdateAxes();
+    return true;
+}
+
+Rndr::InputDevices Rndr::InputSystem::GetUserDevices(u8 user) const
+{
+    return user < k_max_input_users ? m_user_devices[user] : InputDevices::None;
 }
 
 Rndr::InputContext& Rndr::InputSystem::GetCurrentContext()
@@ -1029,11 +1114,13 @@ void Rndr::InputSystem::DispatchEvents()
             UpdateAxes();
         }
 
+        const InputDevices device = GetEventDevice(event);
+
         // Walk contexts from top to bottom.
         for (auto it = m_contexts.end() - 1; it >= m_contexts.begin(); --it)
         {
             InputContext& context = it->Get();
-            if (!context.IsEnabled())
+            if (!context.IsEnabled() || !HearsDevice(context, device))
             {
                 continue;
             }
@@ -1121,7 +1208,8 @@ void Rndr::InputSystem::UpdateAxes()
                 const u8 axis_index = static_cast<u8>(ga.axis);
                 for (u8 gamepad_index = 0; gamepad_index < k_max_gamepads; ++gamepad_index)
                 {
-                    if (is_consumed[gamepad_index][axis_index] || !MatchesGamepadIndex(ga.gamepad_index, gamepad_index))
+                    if (is_consumed[gamepad_index][axis_index] || !MatchesGamepadIndex(ga.gamepad_index, gamepad_index) ||
+                        !HearsDevice(context, GetGamepadDevice(gamepad_index)))
                     {
                         continue;
                     }
@@ -1519,6 +1607,24 @@ Rndr::f32 Rndr::InputSystem::ApplyDeadZone(f32 raw_value, f32 dead_zone)
 Rndr::f32 Rndr::InputSystem::ResolveDeadZone(f32 binding_dead_zone) const
 {
     return binding_dead_zone < 0.0f ? m_default_dead_zone : binding_dead_zone;
+}
+
+Rndr::InputDevices Rndr::InputSystem::GetEventDevice(const InputEvent& event)
+{
+    if (const GamepadButtonEvent* button_event = std::get_if<GamepadButtonEvent>(&event))
+    {
+        return GetGamepadDevice(button_event->gamepad_index);
+    }
+    if (const GamepadAxisEvent* axis_event = std::get_if<GamepadAxisEvent>(&event))
+    {
+        return GetGamepadDevice(axis_event->gamepad_index);
+    }
+    return InputDevices::KeyboardMouse;
+}
+
+bool Rndr::InputSystem::HearsDevice(const InputContext& context, InputDevices device) const
+{
+    return context.m_user == k_any_input_user || !!(m_user_devices[context.m_user] & device);
 }
 
 bool Rndr::InputSystem::MatchesGamepadIndex(u8 binding_index, u8 event_index)

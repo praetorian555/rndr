@@ -430,6 +430,55 @@ An action never misses the end of what it holds:
   called for it. Gamepads belong to no window and keep their state. On the web the held keys are reported as released
   instead, callbacks included.
 
+## Users and Devices
+
+A game with several players at one machine gives each a **user**, an index below `Rndr::k_max_input_users` (8). A user has a
+set of devices, and a context can belong to a user. It then hears only that user's devices, so every player's context has
+the same actions with the same bindings, and none of them names a gamepad:
+
+```cpp
+input_system.SetUserDevices(0, Rndr::InputDevices::KeyboardMouse | Rndr::InputDevices::Gamepad0);
+input_system.SetUserDevices(1, Rndr::InputDevices::KeyboardMouse | Rndr::InputDevices::Gamepad1);
+
+player_one.SetUser(0);
+player_two.SetUser(1);
+```
+
+| | Hears |
+|---|---|
+| A context with no user, `Rndr::k_any_input_user` (the default) | every device, also one that no user has |
+| A context of user 0 | every device, until `SetUserDevices(0, ...)` says otherwise |
+| A context of any other user | nothing, until the user is given a device |
+
+So a game for one player sets nothing. A user may have several contexts, such as one for play and one for a menu, and they
+all follow a change of its devices.
+
+**Two users can have the same device.** Two players at one keyboard both have `KeyboardMouse` and bind different keys. The
+stack still decides who gets an event both want: the context above takes it, whichever user it belongs to. On a device the
+users do not share, a menu of one player hides nothing from the others.
+
+**Changing the devices** releases what the devices taken away hold, as disabling a context does (see
+[Releases](#releases)): `IsDown()` is false at once, `WasReleased()` is true after the next `ProcessSystemEvents()`, and no
+callback is called. An action another of the user's devices still holds stays down. A button already held on a device the
+user is given counts from its next press, and a stick at once. `InputContext::SetUser()` with another user releases every
+action of the context.
+
+Joining takes a context with no user, which hears a gamepad nobody has yet:
+
+```cpp
+join_context.AddAction("Join").GetValue()
+    .OnGamepadButton([&](Rndr::GamepadButton, Rndr::Trigger, Rndr::u8 gamepad_index)
+    {
+        input_system.SetUserDevices(1, Rndr::GetGamepadDevice(gamepad_index));
+    })
+    .Bind(Rndr::GamepadButton::Start, Rndr::Trigger::Pressed);
+```
+
+`SetUser()` and `SetUserDevices()` return false for a user that does not exist, and change nothing.
+
+A device is what the platform tells apart: a gamepad by its slot, and the keyboard and mouse together. See
+[Limitations](#limitations).
+
 ## Window Filter
 
 Actions can optionally be scoped to a specific window. This is useful for multi-window applications or editor tools where different windows should handle different inputs.
@@ -479,7 +528,8 @@ non-zero value. A binding for any gamepad does this for each gamepad on its own.
 4. `ProcessSystemEvents(delta_seconds)` dispatches all queued events and updates time-dependent state:
    - The edges of every action, `WasPressed()` and `WasReleased()`, are cleared.
    - A release first ends the polled state of every action that holds the input, in every context.
-   - Events are dispatched to contexts top-to-bottom. The first context that handles an event consumes it.
+   - Events are dispatched to contexts top-to-bottom, past those whose user does not have the device. The first context that
+     handles an event consumes it.
    - Within a context, actions are checked in order. The first matching action consumes the event.
    - `GetAxis()` of every action is set from the last position of each stick and trigger, before the callbacks of an axis
      event and again once all events are dispatched.
@@ -495,6 +545,10 @@ non-zero value. A binding for any gamepad does this for each gamepad on its own.
   focus.
 - **Simultaneous combos are order-dependent.** `BindCombo` with `timeout == 0` requires keys in the declared order.
 - **Horizontal mouse wheel (`WheelX`)** is defined in the `MouseAxis` enum but there is no corresponding `SystemMessageHandler` event, so it cannot be bound.
+- **Two keyboards, or two mice, are one device.** Their events do not say which one they come from, so two users can share a
+  keyboard but not have one each.
+- **A gamepad is its slot.** One that is plugged in again may get another slot, and a user keeps the slot, not the gamepad.
+  The application's `on_gamepad_connection_change` is where a game gives the user its gamepad back.
 - **Gamepad rumble** is not implemented. Only input is wired up, there is no `XInputSetState` path.
 - **A gamepad plugged in mid-session** takes up to a second to be noticed, because empty XInput slots are
   expensive to sample and are therefore only retried once a second.
