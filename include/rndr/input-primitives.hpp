@@ -193,6 +193,8 @@ enum class GamepadAxis : u8
 /** Number of entries in the GamepadButton enum. */
 constexpr u8 k_gamepad_button_count = static_cast<u8>(GamepadButton::RightTrigger) + 1;
 
+constexpr u8 k_gamepad_axis_count = static_cast<u8>(GamepadAxis::RightTrigger) + 1;
+
 /** Number of gamepads the platform layer polls. */
 constexpr u8 k_max_gamepads = 4;
 

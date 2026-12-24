@@ -365,6 +365,8 @@ if (jump->WasPressed()) { /* ... */ }
 | `WasPressed()` | when the action went down in the last `ProcessSystemEvents()` |
 | `WasReleased()` | when the action went up in the last `ProcessSystemEvents()` |
 
+`GetAxis()` gives the position of the sticks and triggers the action is bound to; see [Axes](#axes).
+
 The state changes in `ProcessSystemEvents()`, before the callbacks of the same event, and each edge lasts until the next
 call. A tap shorter than a frame reports both edges, with `IsDown()` false.
 
@@ -380,16 +382,37 @@ What each binding gives:
 | Any key | while at least one key is held |
 | Hold | from the moment its duration has passed until the key is released |
 | Combo | from its last key's press until that key is released |
-| Mouse axis, wheel, text, gamepad axis | never: these are for callbacks only |
+| Gamepad axis | never: it has a position instead, from `GetAxis()`. A trigger can be bound as a button too |
+| Mouse axis, wheel, text | never: these are for callbacks only |
 
 An action bound to several inputs goes down with the first and up with the last. An auto-repeat press never takes an
 action down, though it starts a hold whose key was already held when the action first saw it.
+
+### Axes
+
+```cpp
+context.AddAction("MoveX").GetValue().Bind(Rndr::GamepadAxis::LeftStickX);
+
+input_system.ProcessSystemEvents(delta_seconds);
+
+position.x += context.GetAction("MoveX")->GetAxis() * speed * delta_seconds;
+```
+
+`GetAxis()` is in `[-1, 1]` for a stick and `[0, 1]` for a trigger, with the binding's dead zone applied, and 0 for an
+action with no gamepad axis. It keeps its value until the stick moves. Of several axes, or several pads the binding
+matches, the one furthest from its center counts, so a second pad lying idle does not disturb the first.
+
+Keys and buttons do not move it. A game that takes both adds them itself, from `IsDown()`.
 
 ### What It Consumes
 
 An action with no callback at all is polled only. It consumes presses and releases of the inputs it is bound to, so a menu
 context of polled actions hides them from the contexts below, and of two polled actions on one key in a context, only the
 first added goes down. An action with a callback consumes as it always did, when a callback is called.
+
+An axis is consumed while it is outside the dead zone of the action that takes it, and `GetAxis()` is then 0 in every action
+after it. Inside that dead zone it goes on to the contexts below, so a callback there still hears that the stick came back
+to its center.
 
 ### Releases
 
@@ -399,6 +422,8 @@ An action never misses the end of what it holds:
 - Disabling a context releases its actions. `IsDown()` and `WasPressed()` are false at once, and `WasReleased()` is true
   after the next `ProcessSystemEvents()`. A hold in progress is cancelled. An input still held when the context is enabled
   again counts from its next press.
+- An axis is the exception: `GetAxis()` is 0 as soon as the context is disabled, and has the stick's position again after
+  the first `ProcessSystemEvents()` with the context enabled, whether the stick has moved or not.
 - `PopContext()` clears the state of the context's actions, with no `WasReleased()`. The context has to be alive then.
 - A window that loses the focus releases keys and mouse buttons, through `SystemMessageHandler::OnWindowFocusLost()`, and
   clears the modifiers, since the system reports none of their releases to it. Callbacks bound to `Released` are not
@@ -456,6 +481,8 @@ non-zero value.
    - A release first ends the polled state of every action that holds the input, in every context.
    - Events are dispatched to contexts top-to-bottom. The first context that handles an event consumes it.
    - Within a context, actions are checked in order. The first matching action consumes the event.
+   - `GetAxis()` of every action is set from the last position of each stick and trigger, before the callbacks of an axis
+     event and again once all events are dispatched.
    - Hold timers are advanced by `delta_seconds`. If a hold reaches its threshold, its callback fires.
    - Combo timeouts are checked. If a combo step times out, the combo resets.
 
@@ -468,6 +495,9 @@ non-zero value.
   focus.
 - **Simultaneous combos are order-dependent.** `BindCombo` with `timeout == 0` requires keys in the declared order.
 - **Horizontal mouse wheel (`WheelX`)** is defined in the `MouseAxis` enum but there is no corresponding `SystemMessageHandler` event, so it cannot be bound.
+- **Two pads on one axis callback.** An axis binding for any pad remembers one last value, not one for each pad. While one
+  stick is held, movement of another pad's stick inside the dead zone is reported as a return to center, and the return of
+  the held stick is then not reported. Bind each pad's index, or read `GetAxis()`, which is not affected.
 - **Gamepad rumble** is not implemented. Only input is wired up, there is no `XInputSetState` path.
 - **A gamepad plugged in mid-session** takes up to a second to be noticed, because empty XInput slots are
   expensive to sample and are therefore only retried once a second.

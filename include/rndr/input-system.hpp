@@ -229,6 +229,7 @@ public:
     [[nodiscard]] bool IsDown() const;
     [[nodiscard]] bool WasPressed() const;
     [[nodiscard]] bool WasReleased() const;
+    [[nodiscard]] f32 GetAxis() const;
 
     enum class CallbackFlags : u8
     {
@@ -372,6 +373,7 @@ private:
     bool m_was_pressed = false;
     bool m_was_released = false;
     bool m_is_release_pending = false;
+    f32 m_axis = 0.0f;
 
     ButtonCallback m_button_callback;
     KeyCallback m_key_callback;
@@ -635,6 +637,7 @@ private:
     void BeginFrame();
     void ReleaseHeldInputs(const InputEvent& event);
     void DispatchEvents();
+    void UpdateAxes();
     void UpdateTimers(f32 delta_seconds);
 
     bool DispatchKeyEvent(const KeyEvent& event, InputAction& action);
@@ -667,6 +670,7 @@ private:
     Opal::DynamicArray<InputEvent> m_event_queue;
     Modifiers m_current_modifiers = Modifiers::None;
     f32 m_default_dead_zone = 0.2f;
+    f32 m_raw_gamepad_axes[k_max_gamepads][k_gamepad_axis_count] = {};
 };
 
 }  // namespace Rndr

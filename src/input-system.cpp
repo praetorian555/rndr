@@ -183,6 +183,7 @@ Rndr::InputAction::InputAction(InputAction&& other) noexcept
       m_was_pressed(other.m_was_pressed),
       m_was_released(other.m_was_released),
       m_is_release_pending(other.m_is_release_pending),
+      m_axis(other.m_axis),
       m_button_callback(std::move(other.m_button_callback)),
       m_key_callback(std::move(other.m_key_callback)),
       m_mouse_button_callback(std::move(other.m_mouse_button_callback)),
@@ -210,6 +211,7 @@ Rndr::InputAction& Rndr::InputAction::operator=(InputAction&& other) noexcept
     m_was_pressed = other.m_was_pressed;
     m_was_released = other.m_was_released;
     m_is_release_pending = other.m_is_release_pending;
+    m_axis = other.m_axis;
     m_button_callback = std::move(other.m_button_callback);
     m_key_callback = std::move(other.m_key_callback);
     m_mouse_button_callback = std::move(other.m_mouse_button_callback);
@@ -251,6 +253,11 @@ bool Rndr::InputAction::WasPressed() const
 bool Rndr::InputAction::WasReleased() const
 {
     return m_was_released;
+}
+
+Rndr::f32 Rndr::InputAction::GetAxis() const
+{
+    return m_axis;
 }
 
 bool Rndr::InputAction::IsPolledOnly() const
@@ -407,6 +414,7 @@ void Rndr::InputAction::ResetState()
     m_was_pressed = false;
     m_was_released = false;
     m_is_release_pending = false;
+    m_axis = 0.0f;
 }
 
 void Rndr::InputAction::ResetBinding(Binding& binding)
@@ -1014,6 +1022,13 @@ void Rndr::InputSystem::DispatchEvents()
     {
         ReleaseHeldInputs(event);
 
+        const GamepadAxisEvent* axis_event = std::get_if<GamepadAxisEvent>(&event);
+        if (axis_event != nullptr && axis_event->gamepad_index < k_max_gamepads)
+        {
+            m_raw_gamepad_axes[axis_event->gamepad_index][static_cast<u8>(axis_event->axis)] = axis_event->raw_value;
+            UpdateAxes();
+        }
+
         // Walk contexts from top to bottom.
         for (auto it = m_contexts.end() - 1; it >= m_contexts.begin(); --it)
         {
@@ -1069,6 +1084,61 @@ void Rndr::InputSystem::DispatchEvents()
         }
     }
     m_event_queue.Clear();
+    UpdateAxes();
+}
+
+void Rndr::InputSystem::UpdateAxes()
+{
+    for (auto& context : m_contexts)
+    {
+        for (InputAction& action : context->m_actions)
+        {
+            action.m_axis = 0.0f;
+        }
+    }
+
+    bool is_consumed[k_max_gamepads][k_gamepad_axis_count] = {};
+    for (auto it = m_contexts.end() - 1; it >= m_contexts.begin(); --it)
+    {
+        InputContext& context = it->Get();
+        if (!context.IsEnabled())
+        {
+            continue;
+        }
+
+        for (InputAction& action : context.m_actions)
+        {
+            const bool has_axis_callback =
+                !!(action.m_callback_flags & InputAction::CallbackFlags::GamepadAxis) && action.m_gamepad_axis_callback;
+            for (const InputAction::Binding& binding : action.m_bindings)
+            {
+                if (binding.type != InputAction::BindingType::GamepadAxis)
+                {
+                    continue;
+                }
+
+                const InputAction::GamepadAxisBinding& ga = binding.gamepad_axis;
+                const u8 axis_index = static_cast<u8>(ga.axis);
+                for (u8 gamepad_index = 0; gamepad_index < k_max_gamepads; ++gamepad_index)
+                {
+                    if (is_consumed[gamepad_index][axis_index] || !MatchesGamepadIndex(ga.gamepad_index, gamepad_index))
+                    {
+                        continue;
+                    }
+                    const f32 value = ApplyDeadZone(m_raw_gamepad_axes[gamepad_index][axis_index], ResolveDeadZone(ga.dead_zone));
+                    if (value == 0.0f)
+                    {
+                        continue;
+                    }
+                    if (value * value > action.m_axis * action.m_axis)
+                    {
+                        action.m_axis = value;
+                    }
+                    is_consumed[gamepad_index][axis_index] = action.IsPolledOnly() || has_axis_callback;
+                }
+            }
+        }
+    }
 }
 
 void Rndr::InputSystem::UpdateTimers(f32 delta_seconds)
@@ -1392,6 +1462,14 @@ bool Rndr::InputSystem::DispatchGamepadAxisEvent(const GamepadAxisEvent& event, 
             }
 
             const f32 value = ApplyDeadZone(event.raw_value, ResolveDeadZone(ga.dead_zone));
+            if (action.IsPolledOnly())
+            {
+                if (value != 0.0f)
+                {
+                    return true;
+                }
+                continue;
+            }
             if (value == 0.0f && ga.last_dispatched_value == 0.0f)
             {
                 // Inside the dead zone and already reported as centered. Leave the event unconsumed

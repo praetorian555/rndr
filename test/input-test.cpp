@@ -3592,6 +3592,179 @@ TEST_CASE("Polled action: its state survives adding and removing others", "[inpu
     REQUIRE_FALSE(context.GetAction("Any")->IsDown());
 }
 
+TEST_CASE("Polled axis: it follows the stick and stays between events", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    input_system.SetDefaultDeadZone(0.5f);
+    context.AddAction("Move").GetValue().Bind(Rndr::GamepadAxis::LeftStickX);
+    context.AddAction("Aim").GetValue().Bind(Rndr::GamepadAxis::RightStickX, 0.0f);
+    const Rndr::InputAction* move = context.GetAction("Move");
+    const Rndr::InputAction* aim = context.GetAction("Aim");
+    REQUIRE(move->GetAxis() == 0.0f);
+
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickX, -0.75f);
+    REQUIRE(move->GetAxis() == 0.0f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(move->GetAxis() == -0.5f);
+    REQUIRE(aim->GetAxis() == 0.0f);
+    REQUIRE_FALSE(move->IsDown());
+    REQUIRE_FALSE(move->WasPressed());
+
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(move->GetAxis() == -0.5f);
+
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickX, 0.25f);
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::RightStickX, 0.25f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(move->GetAxis() == 0.0f);
+    REQUIRE(aim->GetAxis() == 0.25f);
+}
+
+TEST_CASE("Polled axis: the largest of several bindings and pads", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Any").GetValue()
+        .Bind(Rndr::GamepadAxis::LeftStickX, 0.0f)
+        .Bind(Rndr::GamepadAxis::RightTrigger, 0.0f);
+    Rndr::InputContext second_context(Opal::StringUtf8("Second"));
+    second_context.AddAction("PlayerTwo").GetValue().Bind(Rndr::GamepadAxis::LeftStickY, 0.0f, 1);
+    input_system.PushContext(second_context);
+    const Rndr::InputAction* any = context.GetAction("Any");
+    const Rndr::InputAction* player_two = second_context.GetAction("PlayerTwo");
+
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickX, 0.25f);
+    input_system.OnGamepadAxis(1, Rndr::GamepadAxis::LeftStickX, -0.75f);
+    input_system.OnGamepadAxis(2, Rndr::GamepadAxis::RightTrigger, 0.5f);
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickY, 1.0f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(any->GetAxis() == -0.75f);
+    REQUIRE(player_two->GetAxis() == 0.0f);
+
+    input_system.OnGamepadAxis(1, Rndr::GamepadAxis::LeftStickX, 0.0f);
+    input_system.OnGamepadAxis(1, Rndr::GamepadAxis::LeftStickY, -1.0f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(any->GetAxis() == 0.5f);
+    REQUIRE(player_two->GetAxis() == -1.0f);
+
+    input_system.OnGamepadAxis(2, Rndr::GamepadAxis::RightTrigger, 0.0f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(any->GetAxis() == 0.25f);
+}
+
+TEST_CASE("Polled axis: an action with a callback has it before the call", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    Rndr::f32 axis_in_callback = -99.0f;
+    context.AddAction("Move").GetValue()
+        .OnGamepadAxis([&](Rndr::GamepadAxis, Rndr::f32, Rndr::u8)
+        {
+            axis_in_callback = context.GetAction("Move")->GetAxis();
+        })
+        .Bind(Rndr::GamepadAxis::LeftStickX, 0.0f);
+
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickX, 0.5f);
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickX, 0.75f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(axis_in_callback == 0.75f);
+
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickX, 0.0f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(axis_in_callback == 0.0f);
+}
+
+TEST_CASE("Polled axis: a context above hides the stick outside its dead zone", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    int callback_count = 0;
+    Rndr::f32 received_value = -99.0f;
+    context.AddAction("Move").GetValue().Bind(Rndr::GamepadAxis::LeftStickX, 0.0f);
+    context.AddAction("Look").GetValue()
+        .OnGamepadAxis([&](Rndr::GamepadAxis, Rndr::f32 value, Rndr::u8)
+        {
+            ++callback_count;
+            received_value = value;
+        })
+        .Bind(Rndr::GamepadAxis::RightStickX, 0.0f);
+    const Rndr::InputAction* move = context.GetAction("Move");
+    const Rndr::InputAction* look = context.GetAction("Look");
+
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickX, 1.0f);
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::RightStickX, 1.0f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(move->GetAxis() == 1.0f);
+    REQUIRE(look->GetAxis() == 1.0f);
+    REQUIRE(callback_count == 1);
+
+    Rndr::InputContext menu_context(Opal::StringUtf8("Menu"));
+    menu_context.AddAction("Scroll").GetValue()
+        .Bind(Rndr::GamepadAxis::LeftStickX, 0.5f)
+        .Bind(Rndr::GamepadAxis::RightStickX, 0.5f);
+    const Rndr::InputAction* scroll = menu_context.GetAction("Scroll");
+    input_system.PushContext(menu_context);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(scroll->GetAxis() == 1.0f);
+    REQUIRE(move->GetAxis() == 0.0f);
+    REQUIRE(look->GetAxis() == 0.0f);
+
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::RightStickX, 0.75f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(callback_count == 1);
+
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::RightStickX, 0.0f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(callback_count == 2);
+    REQUIRE(received_value == 0.0f);
+
+    REQUIRE(input_system.PopContext());
+    REQUIRE(scroll->GetAxis() == 0.0f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(move->GetAxis() == 1.0f);
+}
+
+TEST_CASE("Polled axis: a held stick is back once its context is enabled", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Move").GetValue().Bind(Rndr::GamepadAxis::LeftStickX);
+    const Rndr::InputAction* move = context.GetAction("Move");
+
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickX, 1.0f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(move->GetAxis() == 1.0f);
+
+    context.SetEnabled(false);
+    REQUIRE(move->GetAxis() == 0.0f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(move->GetAxis() == 0.0f);
+
+    context.SetEnabled(true);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(move->GetAxis() == 1.0f);
+
+    context.SetEnabled(false);
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickX, 0.0f);
+    input_system.ProcessSystemEvents(0.0f);
+    context.SetEnabled(true);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(move->GetAxis() == 0.0f);
+}
+
+TEST_CASE("Polled axis: losing the window's focus keeps it", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Move").GetValue().Bind(Rndr::GamepadAxis::LeftStickX);
+
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickX, 1.0f);
+    input_system.OnWindowFocusLost(g_fake_window);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(context.GetAction("Move")->GetAxis() == 1.0f);
+}
+
 TEST_CASE("Losing the window's focus releases keys and mouse buttons", "[input]")
 {
     Rndr::InputSystem input_system;
