@@ -1451,6 +1451,11 @@ bool Rndr::InputSystem::DispatchGamepadButtonEvent(const GamepadButtonEvent& eve
 
 bool Rndr::InputSystem::DispatchGamepadAxisEvent(const GamepadAxisEvent& event, InputAction& action)
 {
+    if (event.gamepad_index >= k_max_gamepads)
+    {
+        return false;
+    }
+
     for (InputAction::Binding& binding : action.m_bindings)
     {
         if (binding.type == InputAction::BindingType::GamepadAxis)
@@ -1470,7 +1475,8 @@ bool Rndr::InputSystem::DispatchGamepadAxisEvent(const GamepadAxisEvent& event, 
                 }
                 continue;
             }
-            if (value == 0.0f && ga.last_dispatched_value == 0.0f)
+            f32& last_dispatched_value = ga.last_dispatched_values[event.gamepad_index];
+            if (value == 0.0f && last_dispatched_value == 0.0f)
             {
                 // Inside the dead zone and already reported as centered. Leave the event unconsumed
                 // so a lower context with a smaller dead zone still gets a chance at it.
@@ -1480,7 +1486,7 @@ bool Rndr::InputSystem::DispatchGamepadAxisEvent(const GamepadAxisEvent& event, 
             if (!!(action.m_callback_flags & InputAction::CallbackFlags::GamepadAxis) && action.m_gamepad_axis_callback)
             {
                 // A value of 0 here is the one-shot "returned to center" report.
-                ga.last_dispatched_value = value;
+                last_dispatched_value = value;
                 action.m_gamepad_axis_callback(event.axis, value, event.gamepad_index);
                 return true;
             }

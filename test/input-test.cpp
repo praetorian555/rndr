@@ -2639,6 +2639,45 @@ TEST_CASE("Gamepad axis: returning to center reports zero exactly once", "[input
     REQUIRE(callback_count == 2);
 }
 
+TEST_CASE("Gamepad axis: each pad returns to center on its own", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+
+    input_system.SetDefaultDeadZone(0.5f);
+
+    int callback_counts[2] = {};
+    Rndr::f32 received_values[2] = {-99.0f, -99.0f};
+
+    context.AddAction("MoveX").GetValue()
+        .OnGamepadAxis([&](Rndr::GamepadAxis, Rndr::f32 value, Rndr::u8 gamepad_index)
+        {
+            callback_counts[gamepad_index]++;
+            received_values[gamepad_index] = value;
+        })
+        .Bind(Rndr::GamepadAxis::LeftStickX);
+
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickX, 1.0f);
+    input_system.OnGamepadAxis(1, Rndr::GamepadAxis::LeftStickX, 0.25f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(callback_counts[0] == 1);
+    REQUIRE(received_values[0] == 1.0f);
+    REQUIRE(callback_counts[1] == 0);
+
+    input_system.OnGamepadAxis(1, Rndr::GamepadAxis::LeftStickX, 0.75f);
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickX, 0.0f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(callback_counts[0] == 2);
+    REQUIRE(received_values[0] == 0.0f);
+    REQUIRE(received_values[1] == 0.5f);
+
+    input_system.OnGamepadAxis(1, Rndr::GamepadAxis::LeftStickX, 0.0f);
+    input_system.ProcessSystemEvents(0.0f);
+    REQUIRE(callback_counts[0] == 2);
+    REQUIRE(callback_counts[1] == 2);
+    REQUIRE(received_values[1] == 0.0f);
+}
+
 TEST_CASE("Gamepad axis: binding to a specific index ignores other pads", "[input]")
 {
     Rndr::InputSystem input_system;

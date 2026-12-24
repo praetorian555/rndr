@@ -467,7 +467,7 @@ With a dead zone of 0.2, a raw 0.6 reports 0.5 and a raw 1.0 still reports 1.0.
 Returning to center is reported once. When an axis moves from outside the dead zone to inside it, the
 binding fires a single callback with a value of 0 and then stays quiet until the axis leaves the dead
 zone again. Without that, a released stick would leave whatever it was driving stuck at the last
-non-zero value.
+non-zero value. A binding for any gamepad does this for each gamepad on its own.
 
 ## Event Flow
 
@@ -495,9 +495,6 @@ non-zero value.
   focus.
 - **Simultaneous combos are order-dependent.** `BindCombo` with `timeout == 0` requires keys in the declared order.
 - **Horizontal mouse wheel (`WheelX`)** is defined in the `MouseAxis` enum but there is no corresponding `SystemMessageHandler` event, so it cannot be bound.
-- **Two pads on one axis callback.** An axis binding for any pad remembers one last value, not one for each pad. While one
-  stick is held, movement of another pad's stick inside the dead zone is reported as a return to center, and the return of
-  the held stick is then not reported. Bind each pad's index, or read `GetAxis()`, which is not affected.
 - **Gamepad rumble** is not implemented. Only input is wired up, there is no `XInputSetState` path.
 - **A gamepad plugged in mid-session** takes up to a second to be noticed, because empty XInput slots are
   expensive to sample and are therefore only retried once a second.

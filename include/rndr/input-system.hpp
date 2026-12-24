@@ -294,10 +294,10 @@ private:
         f32 dead_zone = -1.0f;
         u8 gamepad_index = k_any_gamepad;
 
-        // Last value handed to the callback. A stick returning to center lands inside the dead zone,
+        // Last value handed to the callback for each gamepad. A stick returning to center lands inside the dead zone,
         // which would otherwise dispatch nothing and leave the callback stuck on the last non-zero
         // value. Tracking it lets the binding fire exactly one zero on the way in, then stay quiet.
-        f32 last_dispatched_value = 0.0f;
+        f32 last_dispatched_values[k_max_gamepads] = {};
     };
 
     struct HoldBinding
