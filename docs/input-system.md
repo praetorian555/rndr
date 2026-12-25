@@ -365,7 +365,8 @@ if (jump->WasPressed()) { /* ... */ }
 | `WasPressed()` | when the action went down in the last `ProcessSystemEvents()` |
 | `WasReleased()` | when the action went up in the last `ProcessSystemEvents()` |
 
-`GetAxis()` gives the position of the sticks and triggers the action is bound to; see [Axes](#axes).
+`GetValue()` gives one number for all the inputs of the action, whatever the devices; see [Values](#values). `GetAxis()` gives
+the position of the sticks and triggers alone; see [Axes](#axes).
 
 The state changes in `ProcessSystemEvents()`, before the callbacks of the same event, and each edge lasts until the next
 call. A tap shorter than a frame reports both edges, with `IsDown()` false.
@@ -383,10 +384,48 @@ What each binding gives:
 | Hold | from the moment its duration has passed until the key is released |
 | Combo | from its last key's press until that key is released |
 | Gamepad axis | never: it has a position instead, from `GetAxis()`. A trigger can be bound as a button too |
-| Mouse axis, wheel, text | never: these are for callbacks only |
+| Mouse axis, wheel | never: they have a movement instead, from `GetValue()` of a delta action |
+| Text | never: it is for callbacks only |
 
 An action bound to several inputs goes down with the first and up with the last. An auto-repeat press never takes an
 action down, though it starts a hold whose key was already held when the action first saw it.
+
+### Values
+
+`GetValue()` hides the device: the code that reads an action does not know whether a key, a stick or the mouse moved it. Each
+input is bound with `BindValue()` and a scale. An action has one of two kinds of value, chosen when it is added:
+
+| `Rndr::InputValueKind` | `GetValue()` is | A key, a button, a stick or a trigger gives | Mouse movement and the wheel give |
+|---|---|---|---|
+| `Held` (the default) | how far the action is pushed, in `[-1, 1]` | its scale, times the position of a stick | nothing: they are refused |
+| `Delta` | how much it moved in the last `ProcessSystemEvents()` | the same, times `delta_seconds` | the distance moved, times the scale |
+
+```cpp
+context.AddAction("MoveForward").GetValue()
+    .BindValue(Rndr::Key::W, 1.0f)
+    .BindValue(Rndr::Key::S, -1.0f)
+    .BindValue(Rndr::GamepadAxis::LeftStickY);
+context.AddAction("Turn", Rndr::InputValueKind::Delta).GetValue()
+    .BindValue(Rndr::MouseAxis::X, 0.1f)
+    .BindValue(Rndr::GamepadAxis::RightStickX, 180.0f);
+
+input_system.ProcessSystemEvents(delta_seconds);
+
+position += forward * context.GetAction("MoveForward")->GetValue() * speed * delta_seconds;
+yaw += context.GetAction("Turn")->GetValue();
+```
+
+- The scales of a delta action turn its inputs into one unit, here degrees: 0.1 for each unit the mouse moves, 180 in a second
+  for a stick at its edge.
+- **A held value is multiplied by the frame's time by its reader, a delta never.** The mouse already gives a distance, so time
+  would make a turn depend on the frame rate. That is why a held action refuses the mouse, with an error in the log.
+- **The inputs add up**, so `W` and `S` together are 0. A held value is then limited to `[-1, 1]`; a delta has no limit.
+- An input bound with `Bind()` counts with a scale of 1, so a jump reads 1 while its key is held. A key tapped within one
+  frame reads 0: `WasPressed()` sees it.
+- Of several pads that one binding matches, the one furthest from its center counts, as for `GetAxis()`.
+- Two actions for the two directions of a movement, such as `MoveForward` and `MoveRight`, give a vector longer than 1 on the
+  diagonal of a keyboard. The reader limits its length.
+- `BindValue(GamepadAxis, ...)` takes the scale first and then the dead zone. `Bind(GamepadAxis, ...)` takes the dead zone.
 
 ### Axes
 
@@ -402,13 +441,18 @@ position.x += context.GetAction("MoveX")->GetAxis() * speed * delta_seconds;
 action with no gamepad axis. It keeps its value until the stick moves. Of several axes, or several pads the binding
 matches, the one furthest from its center counts, so a second pad lying idle does not disturb the first.
 
-Keys and buttons do not move it. A game that takes both adds them itself, from `IsDown()`.
+Keys and buttons do not move it, and scales do not change it. An action that takes both is read with
+[`GetValue()`](#values).
 
 ### What It Consumes
 
 An action with no callback at all is polled only. It consumes presses and releases of the inputs it is bound to, so a menu
 context of polled actions hides them from the contexts below, and of two polled actions on one key in a context, only the
 first added goes down. An action with a callback consumes as it always did, when a callback is called.
+
+A polled delta action consumes the mouse axes it is bound to, each on its own: with `Turn` on `X` and `LookUp` on `Y`, both
+get their part of one movement, and a context that takes only `X` leaves `Y` to the ones below. A callback consumes the whole
+movement, as it always did. A polled held action consumes no mouse movement.
 
 An axis is consumed while it is outside the dead zone of the action that takes it, and `GetAxis()` is then 0 in every action
 after it. Inside that dead zone it goes on to the contexts below, so a callback there still hears that the stick came back
@@ -423,7 +467,8 @@ An action never misses the end of what it holds:
   after the next `ProcessSystemEvents()`. A hold in progress is cancelled. An input still held when the context is enabled
   again counts from its next press.
 - An axis is the exception: `GetAxis()` is 0 as soon as the context is disabled, and has the stick's position again after
-  the first `ProcessSystemEvents()` with the context enabled, whether the stick has moved or not.
+  the first `ProcessSystemEvents()` with the context enabled, whether the stick has moved or not. `GetValue()` follows the
+  inputs it is made of, and what the mouse moved is gone at once.
 - `PopContext()` clears the state of the context's actions, with no `WasReleased()`. The context has to be alive then.
 - A window that loses the focus releases keys and mouse buttons, through `SystemMessageHandler::OnWindowFocusLost()`, and
   clears the modifiers, since the system reports none of their releases to it. Callbacks bound to `Released` are not
@@ -526,7 +571,7 @@ non-zero value. A binding for any gamepad does this for each gamepad on its own.
 2. The `InputSystem` translates them from the legacy `InputPrimitive` enum to the new typed enums (`Key`, `MouseButton`, etc.) and queues them.
 3. Modifier key state (Ctrl, Shift, Alt) is tracked on press/release.
 4. `ProcessSystemEvents(delta_seconds)` dispatches all queued events and updates time-dependent state:
-   - The edges of every action, `WasPressed()` and `WasReleased()`, are cleared.
+   - The edges of every action, `WasPressed()` and `WasReleased()`, and what the mouse moved are cleared.
    - A release first ends the polled state of every action that holds the input, in every context.
    - Events are dispatched to contexts top-to-bottom, past those whose user does not have the device. The first context that
      handles an event consumes it.

@@ -3804,6 +3804,300 @@ TEST_CASE("Polled axis: losing the window's focus keeps it", "[input]")
     REQUIRE(context.GetAction("Move")->GetAxis() == 1.0f);
 }
 
+TEST_CASE("Held value: keys, buttons and sticks add up between -1 and 1", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Move").GetValue()
+        .BindValue(Rndr::Key::W)
+        .BindValue(Rndr::Key::S, -1.0f)
+        .BindValue(Rndr::Key::A, 0.25f)
+        .BindValue(Rndr::MouseButton::Left, 0.5f)
+        .BindValue(Rndr::GamepadButton::DPadUp, 1.0f, 1)
+        .BindValue(Rndr::GamepadAxis::LeftStickY, -1.0f, 0.5f);
+    const Rndr::InputAction* move = context.GetAction("Move");
+    REQUIRE(move->GetValue() == 0.0f);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    REQUIRE(move->GetValue() == 0.0f);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == 1.0f);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == 1.0f);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::S, false);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == 0.0f);
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == -1.0f);
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::S, false);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::A, false);
+    input_system.OnMouseButtonDown(g_fake_window, Rndr::InputPrimitive::Mouse_LeftButton, Rndr::Vector2i{});
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == 0.75f);
+
+    input_system.OnGamepadButtonDown(0, Rndr::GamepadButton::DPadUp);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == 0.75f);
+    input_system.OnGamepadButtonDown(1, Rndr::GamepadButton::DPadUp);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == 1.0f);
+
+    input_system.OnGamepadButtonUp(1, Rndr::GamepadButton::DPadUp);
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickY, 0.75f);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == 0.25f);
+    REQUIRE(move->GetAxis() == 0.5f);
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickY, 0.25f);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == 0.75f);
+}
+
+TEST_CASE("Held value: a plain binding counts as 1", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Jump").GetValue()
+        .Bind(Rndr::Key::Space, Rndr::Trigger::Released)
+        .Bind(Rndr::GamepadAxis::RightTrigger, 0.0f);
+    const Rndr::InputAction* jump = context.GetAction("Jump");
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Space, false);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(jump->GetValue() == 1.0f);
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::Space, false);
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::RightTrigger, 0.5f);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(jump->GetValue() == 0.5f);
+}
+
+TEST_CASE("Held value: a modifier is needed for the press", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Zoom").GetValue().BindValue(Rndr::Key::W, -0.5f, Rndr::Modifiers::Ctrl);
+    const Rndr::InputAction* zoom = context.GetAction("Zoom");
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(zoom->GetValue() == 0.0f);
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::LeftCtrl, false);
+    input_system.ProcessSystemEvents(0.5f);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(zoom->GetValue() == -0.5f);
+}
+
+TEST_CASE("Held value: mouse movement is refused and goes to the context below", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Turn", Rndr::InputValueKind::Delta).GetValue().BindValue(Rndr::MouseAxis::X);
+    Rndr::InputContext top_context(Opal::StringUtf8("Top"));
+    top_context.AddAction("Refused").GetValue().BindValue(Rndr::Key::W, 0.5f).BindValue(Rndr::MouseAxis::X, 2.0f);
+    top_context.AddAction("Callback only").GetValue().Bind(Rndr::MouseAxis::X);
+    input_system.PushContext(top_context);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.OnMouseMove(g_fake_window, 3.0f, 0.0f, Rndr::Vector2i{});
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(top_context.GetAction("Refused")->GetValue() == 0.5f);
+    REQUIRE(top_context.GetAction("Callback only")->GetValue() == 0.0f);
+    REQUIRE(context.GetAction("Turn")->GetValue() == 3.0f);
+}
+
+TEST_CASE("Delta value: the mouse moves it by distance, the rest by time", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Turn", Rndr::InputValueKind::Delta).GetValue()
+        .BindValue(Rndr::MouseAxis::X, 0.5f)
+        .BindValue(Rndr::GamepadAxis::RightStickX, 180.0f, 0.0f)
+        .BindValue(Rndr::Key::E, 90.0f)
+        .BindValue(Rndr::Key::Q, -90.0f);
+    const Rndr::InputAction* turn = context.GetAction("Turn");
+
+    input_system.OnMouseMove(g_fake_window, 3.0f, 0.0f, Rndr::Vector2i{});
+    input_system.OnMouseMove(g_fake_window, 5.0f, 0.0f, Rndr::Vector2i{});
+    input_system.ProcessSystemEvents(0.25f);
+    REQUIRE(turn->GetValue() == 4.0f);
+    input_system.ProcessSystemEvents(0.25f);
+    REQUIRE(turn->GetValue() == 0.0f);
+
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::RightStickX, 0.5f);
+    input_system.ProcessSystemEvents(0.25f);
+    REQUIRE(turn->GetValue() == 22.5f);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(turn->GetValue() == 45.0f);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::Q, false);
+    input_system.OnMouseMove(g_fake_window, 2.0f, 0.0f, Rndr::Vector2i{});
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(turn->GetValue() == 1.0f);
+}
+
+TEST_CASE("Delta value: the same turn in one second at any frame rate", "[input]")
+{
+    for (const int frame_count : {1, 4, 64})
+    {
+        Rndr::InputSystem input_system;
+        Rndr::InputContext& context = input_system.GetCurrentContext();
+        context.AddAction("Turn", Rndr::InputValueKind::Delta).GetValue()
+            .BindValue(Rndr::MouseAxis::X, 0.25f)
+            .BindValue(Rndr::GamepadAxis::RightStickX, 180.0f, 0.0f);
+        const Rndr::f32 delta_seconds = 1.0f / static_cast<Rndr::f32>(frame_count);
+
+        Rndr::f32 turned = 0.0f;
+        input_system.OnGamepadAxis(0, Rndr::GamepadAxis::RightStickX, 1.0f);
+        for (int frame = 0; frame < frame_count; ++frame)
+        {
+            input_system.OnMouseMove(g_fake_window, 128.0f * delta_seconds, 0.0f, Rndr::Vector2i{});
+            input_system.ProcessSystemEvents(delta_seconds);
+            turned += context.GetAction("Turn")->GetValue();
+        }
+        INFO("frames " << frame_count);
+        REQUIRE(turned == 212.0f);
+    }
+}
+
+TEST_CASE("Delta value: the mouse wheel", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Below", Rndr::InputValueKind::Delta).GetValue().BindValue(Rndr::MouseAxis::WheelY);
+    Rndr::InputContext top_context(Opal::StringUtf8("Top"));
+    top_context.AddAction("Zoom", Rndr::InputValueKind::Delta).GetValue().BindValue(Rndr::MouseAxis::WheelY, -2.0f);
+    input_system.PushContext(top_context);
+
+    input_system.OnMouseWheel(g_fake_window, 1.0f, Rndr::Vector2i{});
+    input_system.OnMouseWheel(g_fake_window, 0.5f, Rndr::Vector2i{});
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(top_context.GetAction("Zoom")->GetValue() == -3.0f);
+    REQUIRE(context.GetAction("Below")->GetValue() == 0.0f);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(top_context.GetAction("Zoom")->GetValue() == 0.0f);
+}
+
+TEST_CASE("Delta value: one movement gives each axis to its own action", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    Rndr::f32 callback_x = 0.0f;
+    Rndr::f32 callback_y = 0.0f;
+    context.AddAction("Pointer").GetValue()
+        .OnMousePosition([&](Rndr::MouseAxis axis, Rndr::f32 delta)
+        {
+            (axis == Rndr::MouseAxis::X ? callback_x : callback_y) += delta;
+        })
+        .Bind(Rndr::MouseAxis::X)
+        .Bind(Rndr::MouseAxis::Y);
+    Rndr::InputContext look_context(Opal::StringUtf8("Look"));
+    look_context.AddAction("Turn", Rndr::InputValueKind::Delta).GetValue().BindValue(Rndr::MouseAxis::X);
+    input_system.PushContext(look_context);
+
+    input_system.OnMouseMove(g_fake_window, 3.0f, 7.0f, Rndr::Vector2i{});
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(look_context.GetAction("Turn")->GetValue() == 3.0f);
+    REQUIRE(callback_x == 0.0f);
+    REQUIRE(callback_y == 7.0f);
+
+    look_context.AddAction("Look up", Rndr::InputValueKind::Delta).GetValue().BindValue(Rndr::MouseAxis::Y, -1.0f);
+    input_system.OnMouseMove(g_fake_window, 3.0f, 7.0f, Rndr::Vector2i{});
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(look_context.GetAction("Turn")->GetValue() == 3.0f);
+    REQUIRE(look_context.GetAction("Look up")->GetValue() == -7.0f);
+    REQUIRE(callback_x == 0.0f);
+    REQUIRE(callback_y == 7.0f);
+}
+
+TEST_CASE("Delta value: an action with a callback has it before the call", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    Rndr::f32 value_in_callback = -99.0f;
+    context.AddAction("Turn", Rndr::InputValueKind::Delta).GetValue()
+        .OnMousePosition([&](Rndr::MouseAxis, Rndr::f32) { value_in_callback = context.GetAction("Turn")->GetValue(); })
+        .BindValue(Rndr::MouseAxis::X, 2.0f);
+
+    input_system.OnMouseMove(g_fake_window, 3.0f, 0.0f, Rndr::Vector2i{});
+    input_system.OnMouseMove(g_fake_window, 1.0f, 0.0f, Rndr::Vector2i{});
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(value_in_callback == 8.0f);
+    REQUIRE(context.GetAction("Turn")->GetValue() == 8.0f);
+}
+
+TEST_CASE("Values: disabling the context makes them 0 at once", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    context.AddAction("Move").GetValue().BindValue(Rndr::Key::W).BindValue(Rndr::GamepadAxis::LeftStickY, 0.5f, 0.0f);
+    context.AddAction("Turn", Rndr::InputValueKind::Delta).GetValue().BindValue(Rndr::MouseAxis::X);
+    const Rndr::InputAction* move = context.GetAction("Move");
+    const Rndr::InputAction* turn = context.GetAction("Turn");
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickY, -1.0f);
+    input_system.OnMouseMove(g_fake_window, 3.0f, 0.0f, Rndr::Vector2i{});
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == 0.5f);
+    REQUIRE(turn->GetValue() == 3.0f);
+
+    context.SetEnabled(false);
+    REQUIRE(move->GetValue() == 0.0f);
+    REQUIRE(turn->GetValue() == 0.0f);
+    input_system.OnMouseMove(g_fake_window, 3.0f, 0.0f, Rndr::Vector2i{});
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == 0.0f);
+    REQUIRE(turn->GetValue() == 0.0f);
+
+    context.SetEnabled(true);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == -0.5f);
+    REQUIRE(turn->GetValue() == 0.0f);
+}
+
+TEST_CASE("Values: they follow the user's devices, the window and the focus", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    REQUIRE(context.SetUser(0));
+    context.AddAction("Move").GetValue().BindValue(Rndr::Key::W).BindValue(Rndr::GamepadAxis::LeftStickY, 0.5f, 0.0f);
+    context.AddAction("Turn", Rndr::InputValueKind::Delta).GetValue()
+        .BindValue(Rndr::MouseAxis::X)
+        .ForWindow(&g_fake_window);
+    const Rndr::InputAction* move = context.GetAction("Move");
+    const Rndr::InputAction* turn = context.GetAction("Turn");
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickY, -0.5f);
+    input_system.OnMouseMove(g_fake_window, 3.0f, 0.0f, Rndr::Vector2i{});
+    input_system.OnMouseMove(g_fake_window2, 5.0f, 0.0f, Rndr::Vector2i{});
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == 0.75f);
+    REQUIRE(turn->GetValue() == 3.0f);
+
+    SECTION("a device taken away")
+    {
+        REQUIRE(input_system.SetUserDevices(0, Rndr::InputDevices::Gamepad0));
+        REQUIRE(move->GetValue() == -0.25f);
+        REQUIRE(turn->GetValue() == 0.0f);
+        REQUIRE(input_system.SetUserDevices(0, Rndr::InputDevices::None));
+        REQUIRE(move->GetValue() == 0.0f);
+    }
+
+    SECTION("the focus lost")
+    {
+        input_system.OnWindowFocusLost(g_fake_window);
+        input_system.ProcessSystemEvents(0.5f);
+        REQUIRE(move->GetValue() == -0.25f);
+        REQUIRE(turn->GetValue() == 0.0f);
+    }
+}
+
 TEST_CASE("Input users: each hears only its own devices", "[input]")
 {
     Rndr::InputSystem input_system;

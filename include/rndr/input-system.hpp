@@ -214,6 +214,12 @@ constexpr u8 k_any_input_user = 0xFF;
 namespace Rndr
 {
 
+enum class InputValueKind : u8
+{
+    Held,
+    Delta,
+};
+
 // Callback Types /////////////////////////////////////////////////////////////////////////////////
 
 using ButtonCallback = std::function<void(Trigger trigger, bool is_repeat)>;
@@ -252,6 +258,7 @@ public:
     [[nodiscard]] bool WasPressed() const;
     [[nodiscard]] bool WasReleased() const;
     [[nodiscard]] f32 GetAxis() const;
+    [[nodiscard]] f32 GetValue() const;
 
     enum class CallbackFlags : u8
     {
@@ -300,6 +307,7 @@ private:
     struct MouseAxisBinding
     {
         MouseAxis axis;
+        f32 movement = 0.0f;
     };
 
     struct GamepadButtonBinding
@@ -320,6 +328,7 @@ private:
         // which would otherwise dispatch nothing and leave the callback stuck on the last non-zero
         // value. Tracking it lets the binding fire exactly one zero on the way in, then stay quiet.
         f32 last_dispatched_values[k_max_gamepads] = {};
+        f32 position = 0.0f;
     };
 
     struct HoldBinding
@@ -350,6 +359,7 @@ private:
     {
         BindingType type;
         bool is_down = false;
+        f32 scale = 1.0f;
         union
         {
             KeyBinding key;
@@ -372,7 +382,7 @@ private:
 
     [[nodiscard]] bool IsPolledOnly() const;
 
-    void BeginFrame();
+    void BeginFrame(f32 delta_seconds);
     void SetBindingDown(Binding& binding, bool is_down);
     void PressBinding(Binding& binding);
     void PressAnyKeyBinding(Binding& binding, Key key);
@@ -397,6 +407,8 @@ private:
     bool m_was_released = false;
     bool m_is_release_pending = false;
     f32 m_axis = 0.0f;
+    InputValueKind m_value_kind = InputValueKind::Held;
+    f32 m_delta_seconds = 0.0f;
 
     ButtonCallback m_button_callback;
     KeyCallback m_key_callback;
@@ -452,6 +464,12 @@ public:
     // Gamepad axis binding. A dead zone of -1 means "use the InputSystem default".
     InputActionBuilder& Bind(GamepadAxis axis, f32 dead_zone = -1.0f, u8 gamepad_index = k_any_gamepad);
 
+    InputActionBuilder& BindValue(Key key, f32 scale = 1.0f, Modifiers modifiers = Modifiers::None);
+    InputActionBuilder& BindValue(MouseButton button, f32 scale = 1.0f);
+    InputActionBuilder& BindValue(MouseAxis axis, f32 scale = 1.0f);
+    InputActionBuilder& BindValue(GamepadButton button, f32 scale = 1.0f, u8 gamepad_index = k_any_gamepad);
+    InputActionBuilder& BindValue(GamepadAxis axis, f32 scale = 1.0f, f32 dead_zone = -1.0f, u8 gamepad_index = k_any_gamepad);
+
     // Hold binding. Fires a single callback after key is held for duration_seconds.
     InputActionBuilder& BindHold(Key key, f32 duration_seconds);
 
@@ -465,6 +483,8 @@ public:
     InputActionBuilder& ForWindow(const GenericWindow* window);
 
 private:
+    void SetLastScale(f32 scale);
+
     Opal::Ref<InputAction> m_action;
 };
 
@@ -497,7 +517,7 @@ public:
      * @return Builder for chaining callback and binding configuration, or ErrorCode::InvalidArgument when the
      * context already contains an action with this name.
      */
-    Opal::Expected<InputActionBuilder, ErrorCode> AddAction(Opal::StringViewUtf8 name);
+    Opal::Expected<InputActionBuilder, ErrorCode> AddAction(Opal::StringViewUtf8 name, InputValueKind value_kind = InputValueKind::Held);
 
     /**
      * Removes an action by name.
@@ -664,7 +684,7 @@ private:
     using InputEvent = std::variant<KeyEvent, MouseButtonEvent, MouseMoveEvent, MouseWheelEvent, CharacterEvent, GamepadButtonEvent,
                                     GamepadAxisEvent, FocusLostEvent>;
 
-    void BeginFrame();
+    void BeginFrame(f32 delta_seconds);
     void ReleaseHeldInputs(const InputEvent& event);
     void DispatchEvents();
     void UpdateAxes();
@@ -672,7 +692,7 @@ private:
 
     bool DispatchKeyEvent(const KeyEvent& event, InputAction& action);
     bool DispatchMouseButtonEvent(const MouseButtonEvent& event, InputAction& action);
-    bool DispatchMouseMoveEvent(const MouseMoveEvent& event, InputAction& action);
+    bool DispatchMouseMoveEvent(MouseMoveEvent& event, InputAction& action);
     bool DispatchMouseWheelEvent(const MouseWheelEvent& event, InputAction& action);
     bool DispatchCharacterEvent(const CharacterEvent& event, InputAction& action);
     bool DispatchGamepadButtonEvent(const GamepadButtonEvent& event, InputAction& action);

@@ -1,6 +1,7 @@
 #include <utility>
 
 #include "opal/container/ref.h"
+#include "opal/math-base.h"
 
 #include "rndr/input-system.hpp"
 #include "rndr/log.hpp"
@@ -9,7 +10,7 @@
 
 Rndr::InputAction::Binding::Binding() : type(BindingType::Key), key{} {}
 
-Rndr::InputAction::Binding::Binding(const Binding& other) : type(other.type), is_down(other.is_down)
+Rndr::InputAction::Binding::Binding(const Binding& other) : type(other.type), is_down(other.is_down), scale(other.scale)
 {
     switch (type)
     {
@@ -55,6 +56,7 @@ Rndr::InputAction::Binding& Rndr::InputAction::Binding::operator=(const Binding&
     }
     type = other.type;
     is_down = other.is_down;
+    scale = other.scale;
     switch (type)
     {
         case BindingType::Key:
@@ -87,7 +89,7 @@ Rndr::InputAction::Binding& Rndr::InputAction::Binding::operator=(const Binding&
     return *this;
 }
 
-Rndr::InputAction::Binding::Binding(Binding&& other) noexcept : type(other.type), is_down(other.is_down)
+Rndr::InputAction::Binding::Binding(Binding&& other) noexcept : type(other.type), is_down(other.is_down), scale(other.scale)
 {
     switch (type)
     {
@@ -132,6 +134,7 @@ Rndr::InputAction::Binding& Rndr::InputAction::Binding::operator=(Binding&& othe
     }
     type = other.type;
     is_down = other.is_down;
+    scale = other.scale;
     switch (type)
     {
         case BindingType::Key:
@@ -184,6 +187,8 @@ Rndr::InputAction::InputAction(InputAction&& other) noexcept
       m_was_released(other.m_was_released),
       m_is_release_pending(other.m_is_release_pending),
       m_axis(other.m_axis),
+      m_value_kind(other.m_value_kind),
+      m_delta_seconds(other.m_delta_seconds),
       m_button_callback(std::move(other.m_button_callback)),
       m_key_callback(std::move(other.m_key_callback)),
       m_mouse_button_callback(std::move(other.m_mouse_button_callback)),
@@ -212,6 +217,8 @@ Rndr::InputAction& Rndr::InputAction::operator=(InputAction&& other) noexcept
     m_was_released = other.m_was_released;
     m_is_release_pending = other.m_is_release_pending;
     m_axis = other.m_axis;
+    m_value_kind = other.m_value_kind;
+    m_delta_seconds = other.m_delta_seconds;
     m_button_callback = std::move(other.m_button_callback);
     m_key_callback = std::move(other.m_key_callback);
     m_mouse_button_callback = std::move(other.m_mouse_button_callback);
@@ -260,13 +267,44 @@ Rndr::f32 Rndr::InputAction::GetAxis() const
     return m_axis;
 }
 
+Rndr::f32 Rndr::InputAction::GetValue() const
+{
+    const bool is_delta = m_value_kind == InputValueKind::Delta;
+    f32 held = 0.0f;
+    f32 moved = 0.0f;
+    for (const Binding& binding : m_bindings)
+    {
+        if (binding.type == BindingType::MouseAxis)
+        {
+            moved += binding.mouse_axis.movement * binding.scale;
+        }
+        else if (binding.type == BindingType::GamepadAxis)
+        {
+            held += binding.gamepad_axis.position * binding.scale;
+        }
+        else if (binding.is_down)
+        {
+            held += binding.scale;
+        }
+    }
+    return is_delta ? moved + held * m_delta_seconds : Opal::Clamp(held, -1.0f, 1.0f);
+}
+
 bool Rndr::InputAction::IsPolledOnly() const
 {
     return m_callback_flags == CallbackFlags::None;
 }
 
-void Rndr::InputAction::BeginFrame()
+void Rndr::InputAction::BeginFrame(f32 delta_seconds)
 {
+    m_delta_seconds = delta_seconds;
+    for (Binding& binding : m_bindings)
+    {
+        if (binding.type == BindingType::MouseAxis)
+        {
+            binding.mouse_axis.movement = 0.0f;
+        }
+    }
     m_was_pressed = false;
     m_was_released = m_is_release_pending;
     m_is_release_pending = false;
@@ -386,7 +424,7 @@ void Rndr::InputAction::ReleaseKeysAndMouseButtons()
 {
     for (Binding& binding : m_bindings)
     {
-        if (binding.type != BindingType::GamepadButton)
+        if (binding.type != BindingType::GamepadButton && binding.type != BindingType::GamepadAxis)
         {
             ResetBinding(binding);
             SetBindingDown(binding, false);
@@ -461,6 +499,14 @@ void Rndr::InputAction::ResetBinding(Binding& binding)
     else if (binding.type == BindingType::GamepadButton)
     {
         binding.gamepad_button.held_gamepads = 0;
+    }
+    else if (binding.type == BindingType::MouseAxis)
+    {
+        binding.mouse_axis.movement = 0.0f;
+    }
+    else if (binding.type == BindingType::GamepadAxis)
+    {
+        binding.gamepad_axis.position = 0.0f;
     }
 }
 
@@ -585,6 +631,55 @@ Rndr::InputActionBuilder& Rndr::InputActionBuilder::Bind(GamepadAxis axis, f32 d
     return *this;
 }
 
+Rndr::InputActionBuilder& Rndr::InputActionBuilder::BindValue(Key key, f32 scale, Modifiers modifiers)
+{
+    Bind(key, Trigger::Pressed, modifiers);
+    SetLastScale(scale);
+    return *this;
+}
+
+Rndr::InputActionBuilder& Rndr::InputActionBuilder::BindValue(MouseButton button, f32 scale)
+{
+    Bind(button, Trigger::Pressed);
+    SetLastScale(scale);
+    return *this;
+}
+
+Rndr::InputActionBuilder& Rndr::InputActionBuilder::BindValue(MouseAxis axis, f32 scale)
+{
+    if (m_action->m_value_kind != InputValueKind::Delta)
+    {
+        RNDR_LOG_ERROR("Input action '{}' has a held value, which mouse movement cannot give; add it with InputValueKind::Delta",
+                       m_action->m_name);
+        return *this;
+    }
+    Bind(axis);
+    SetLastScale(scale);
+    return *this;
+}
+
+Rndr::InputActionBuilder& Rndr::InputActionBuilder::BindValue(GamepadButton button, f32 scale, u8 gamepad_index)
+{
+    Bind(button, Trigger::Pressed, gamepad_index);
+    SetLastScale(scale);
+    return *this;
+}
+
+Rndr::InputActionBuilder& Rndr::InputActionBuilder::BindValue(GamepadAxis axis, f32 scale, f32 dead_zone, u8 gamepad_index)
+{
+    Bind(axis, dead_zone, gamepad_index);
+    SetLastScale(scale);
+    return *this;
+}
+
+void Rndr::InputActionBuilder::SetLastScale(f32 scale)
+{
+    if (!m_action->m_bindings.IsEmpty())
+    {
+        m_action->m_bindings.Back().GetValue().scale = scale;
+    }
+}
+
 Rndr::InputActionBuilder& Rndr::InputActionBuilder::BindHold(Key key, f32 duration_seconds)
 {
     RNDR_ASSERT(duration_seconds > 0.0f, "Hold duration must be positive");
@@ -655,7 +750,8 @@ const Opal::StringUtf8& Rndr::InputContext::GetName() const
     return m_name;
 }
 
-Opal::Expected<Rndr::InputActionBuilder, Rndr::ErrorCode> Rndr::InputContext::AddAction(Opal::StringViewUtf8 name)
+Opal::Expected<Rndr::InputActionBuilder, Rndr::ErrorCode> Rndr::InputContext::AddAction(Opal::StringViewUtf8 name,
+                                                                                                InputValueKind value_kind)
 {
     using ResultType = Opal::Expected<InputActionBuilder, ErrorCode>;
     if (ContainsAction(name))
@@ -665,6 +761,7 @@ Opal::Expected<Rndr::InputActionBuilder, Rndr::ErrorCode> Rndr::InputContext::Ad
     }
     InputAction action;
     OPAL_TRY_LET(action.m_name, name.ToString());
+    action.m_value_kind = value_kind;
     if (m_actions.PushBack(std::move(action)) != Opal::ErrorCode::Success)
     {
         return ResultType(ErrorCode::OutOfMemory);
@@ -877,7 +974,7 @@ bool Rndr::InputSystem::PopContext()
 
 void Rndr::InputSystem::ProcessSystemEvents(f32 delta_seconds)
 {
-    BeginFrame();
+    BeginFrame(delta_seconds);
     DispatchEvents();
     UpdateTimers(delta_seconds);
 }
@@ -1059,13 +1156,13 @@ void Rndr::InputSystem::OnWindowFocusLost(const GenericWindow& /*window*/)
 
 // Event dispatching //////////////////////////////////////////////////////////////////////////////
 
-void Rndr::InputSystem::BeginFrame()
+void Rndr::InputSystem::BeginFrame(f32 delta_seconds)
 {
     for (auto& context : m_contexts)
     {
         for (InputAction& action : context->m_actions)
         {
-            action.BeginFrame();
+            action.BeginFrame(delta_seconds);
         }
     }
 }
@@ -1103,7 +1200,7 @@ void Rndr::InputSystem::ReleaseHeldInputs(const InputEvent& event)
 
 void Rndr::InputSystem::DispatchEvents()
 {
-    for (const InputEvent& event : m_event_queue)
+    for (InputEvent& event : m_event_queue)
     {
         ReleaseHeldInputs(event);
 
@@ -1181,6 +1278,13 @@ void Rndr::InputSystem::UpdateAxes()
         for (InputAction& action : context->m_actions)
         {
             action.m_axis = 0.0f;
+            for (InputAction::Binding& binding : action.m_bindings)
+            {
+                if (binding.type == InputAction::BindingType::GamepadAxis)
+                {
+                    binding.gamepad_axis.position = 0.0f;
+                }
+            }
         }
     }
 
@@ -1197,14 +1301,14 @@ void Rndr::InputSystem::UpdateAxes()
         {
             const bool has_axis_callback =
                 !!(action.m_callback_flags & InputAction::CallbackFlags::GamepadAxis) && action.m_gamepad_axis_callback;
-            for (const InputAction::Binding& binding : action.m_bindings)
+            for (InputAction::Binding& binding : action.m_bindings)
             {
                 if (binding.type != InputAction::BindingType::GamepadAxis)
                 {
                     continue;
                 }
 
-                const InputAction::GamepadAxisBinding& ga = binding.gamepad_axis;
+                InputAction::GamepadAxisBinding& ga = binding.gamepad_axis;
                 const u8 axis_index = static_cast<u8>(ga.axis);
                 for (u8 gamepad_index = 0; gamepad_index < k_max_gamepads; ++gamepad_index)
                 {
@@ -1221,6 +1325,10 @@ void Rndr::InputSystem::UpdateAxes()
                     if (value * value > action.m_axis * action.m_axis)
                     {
                         action.m_axis = value;
+                    }
+                    if (value * value > ga.position * ga.position)
+                    {
+                        ga.position = value;
                     }
                     is_consumed[gamepad_index][axis_index] = action.IsPolledOnly() || has_axis_callback;
                 }
@@ -1427,35 +1535,46 @@ bool Rndr::InputSystem::DispatchMouseButtonEvent(const MouseButtonEvent& event, 
     return false;
 }
 
-bool Rndr::InputSystem::DispatchMouseMoveEvent(const MouseMoveEvent& event, InputAction& action)
+bool Rndr::InputSystem::DispatchMouseMoveEvent(MouseMoveEvent& event, InputAction& action)
 {
     if (action.m_window != nullptr && action.m_window != event.window)
     {
         return false;
     }
 
-    bool consumed = false;
+    const bool is_delta = action.m_value_kind == InputValueKind::Delta;
+    const bool has_callback = !!(action.m_callback_flags & InputAction::CallbackFlags::MousePosition) && action.m_mouse_position_callback;
+    bool is_consumed = false;
 
-    for (const InputAction::Binding& binding : action.m_bindings)
+    for (InputAction::Binding& binding : action.m_bindings)
     {
-        if (binding.type == InputAction::BindingType::MouseAxis)
+        if (binding.type != InputAction::BindingType::MouseAxis ||
+            (binding.mouse_axis.axis != MouseAxis::X && binding.mouse_axis.axis != MouseAxis::Y))
         {
-            if (!!(action.m_callback_flags & InputAction::CallbackFlags::MousePosition) && action.m_mouse_position_callback)
-            {
-                if (binding.mouse_axis.axis == MouseAxis::X && event.delta_x != 0.0f)
-                {
-                    action.m_mouse_position_callback(MouseAxis::X, event.delta_x);
-                    consumed = true;
-                }
-                else if (binding.mouse_axis.axis == MouseAxis::Y && event.delta_y != 0.0f)
-                {
-                    action.m_mouse_position_callback(MouseAxis::Y, event.delta_y);
-                    consumed = true;
-                }
-            }
+            continue;
+        }
+        const MouseAxis axis = binding.mouse_axis.axis;
+        f32& delta = axis == MouseAxis::X ? event.delta_x : event.delta_y;
+        if (delta == 0.0f)
+        {
+            continue;
+        }
+        if (is_delta)
+        {
+            binding.mouse_axis.movement += delta;
+        }
+        if (has_callback)
+        {
+            action.m_mouse_position_callback(axis, delta);
+            is_consumed = true;
+        }
+        else if (is_delta && action.IsPolledOnly())
+        {
+            delta = 0.0f;
+            is_consumed = event.delta_x == 0.0f && event.delta_y == 0.0f;
         }
     }
-    return consumed;
+    return is_consumed;
 }
 
 bool Rndr::InputSystem::DispatchMouseWheelEvent(const MouseWheelEvent& event, InputAction& action)
@@ -1465,12 +1584,21 @@ bool Rndr::InputSystem::DispatchMouseWheelEvent(const MouseWheelEvent& event, In
         return false;
     }
 
-    for (const InputAction::Binding& binding : action.m_bindings)
+    const bool is_delta = action.m_value_kind == InputValueKind::Delta;
+    for (InputAction::Binding& binding : action.m_bindings)
     {
         if (binding.type == InputAction::BindingType::MouseAxis)
         {
             if (binding.mouse_axis.axis == MouseAxis::WheelY)
             {
+                if (is_delta)
+                {
+                    binding.mouse_axis.movement += event.delta_wheel;
+                }
+                if (is_delta && action.IsPolledOnly())
+                {
+                    return true;
+                }
                 if (!!(action.m_callback_flags & InputAction::CallbackFlags::MouseWheel) && action.m_mouse_wheel_callback)
                 {
                     action.m_mouse_wheel_callback(0.0f, event.delta_wheel);
