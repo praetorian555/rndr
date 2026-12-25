@@ -1,6 +1,6 @@
 # Input System
 
-The input system handles keyboard, mouse, gamepad, and text input through a stack-based context model. It is defined in `include/rndr/input-system.hpp` and implemented in `src/input-system.cpp`.
+The input system handles keyboard, mouse, gamepad, and text input through a stack-based context model. It is defined in `include/rndr/input-system.hpp` and implemented in `src/input-system.cpp`, with the names of inputs in `src/input-source.cpp`.
 
 ## Core Concepts
 
