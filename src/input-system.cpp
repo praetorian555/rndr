@@ -290,6 +290,11 @@ Rndr::f32 Rndr::InputAction::GetValue() const
     return is_delta ? moved + held * m_delta_seconds : Opal::Clamp(held, -1.0f, 1.0f);
 }
 
+Rndr::InputValueKind Rndr::InputAction::GetValueKind() const
+{
+    return m_value_kind;
+}
+
 bool Rndr::InputAction::IsPolledOnly() const
 {
     return m_callback_flags == CallbackFlags::None;
@@ -672,6 +677,24 @@ Rndr::InputActionBuilder& Rndr::InputActionBuilder::BindValue(GamepadAxis axis, 
     return *this;
 }
 
+Rndr::InputActionBuilder& Rndr::InputActionBuilder::BindValue(InputSource source, f32 scale, f32 dead_zone, Modifiers modifiers)
+{
+    switch (source.kind)
+    {
+        case InputSourceKind::Key:
+            return BindValue(static_cast<Key>(source.code), scale, modifiers);
+        case InputSourceKind::MouseButton:
+            return BindValue(static_cast<MouseButton>(source.code), scale);
+        case InputSourceKind::MouseAxis:
+            return BindValue(static_cast<MouseAxis>(source.code), scale);
+        case InputSourceKind::GamepadButton:
+            return BindValue(static_cast<GamepadButton>(source.code), scale);
+        case InputSourceKind::GamepadAxis:
+            return BindValue(static_cast<GamepadAxis>(source.code), scale, dead_zone);
+    }
+    return *this;
+}
+
 void Rndr::InputActionBuilder::SetLastScale(f32 scale)
 {
     if (!m_action->m_bindings.IsEmpty())
@@ -751,7 +774,7 @@ const Opal::StringUtf8& Rndr::InputContext::GetName() const
 }
 
 Opal::Expected<Rndr::InputActionBuilder, Rndr::ErrorCode> Rndr::InputContext::AddAction(Opal::StringViewUtf8 name,
-                                                                                                InputValueKind value_kind)
+                                                                                        InputValueKind value_kind)
 {
     using ResultType = Opal::Expected<InputActionBuilder, ErrorCode>;
     if (ContainsAction(name))

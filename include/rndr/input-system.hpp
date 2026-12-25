@@ -7,7 +7,9 @@
 #include "opal/container/array-view.h"
 #include "opal/container/dynamic-array.h"
 #include "opal/container/expected.h"
+#include "opal/container/optional.h"
 #include "opal/container/scope-ptr.h"
+#include "opal/container/string-view.h"
 #include "opal/container/string.h"
 #include "opal/enum-flags.h"
 
@@ -220,6 +222,33 @@ enum class InputValueKind : u8
     Delta,
 };
 
+enum class InputSourceKind : u8
+{
+    Key,
+    MouseButton,
+    MouseAxis,
+    GamepadButton,
+    GamepadAxis,
+};
+
+struct InputSource
+{
+    InputSourceKind kind = InputSourceKind::Key;
+    u16 code = 0;
+
+    constexpr InputSource() = default;
+    constexpr InputSource(Key key) : kind(InputSourceKind::Key), code(static_cast<u16>(key)) {}
+    constexpr InputSource(MouseButton button) : kind(InputSourceKind::MouseButton), code(static_cast<u16>(button)) {}
+    constexpr InputSource(MouseAxis axis) : kind(InputSourceKind::MouseAxis), code(static_cast<u16>(axis)) {}
+    constexpr InputSource(GamepadButton button) : kind(InputSourceKind::GamepadButton), code(static_cast<u16>(button)) {}
+    constexpr InputSource(GamepadAxis axis) : kind(InputSourceKind::GamepadAxis), code(static_cast<u16>(axis)) {}
+
+    constexpr bool operator==(const InputSource& other) const = default;
+};
+
+[[nodiscard]] RNDR_API Opal::Optional<InputSource> FindInputSource(Opal::StringViewUtf8 name);
+[[nodiscard]] RNDR_API Opal::StringViewUtf8 GetInputSourceName(InputSource source);
+
 // Callback Types /////////////////////////////////////////////////////////////////////////////////
 
 using ButtonCallback = std::function<void(Trigger trigger, bool is_repeat)>;
@@ -259,6 +288,7 @@ public:
     [[nodiscard]] bool WasReleased() const;
     [[nodiscard]] f32 GetAxis() const;
     [[nodiscard]] f32 GetValue() const;
+    [[nodiscard]] InputValueKind GetValueKind() const;
 
     enum class CallbackFlags : u8
     {
@@ -469,6 +499,7 @@ public:
     InputActionBuilder& BindValue(MouseAxis axis, f32 scale = 1.0f);
     InputActionBuilder& BindValue(GamepadButton button, f32 scale = 1.0f, u8 gamepad_index = k_any_gamepad);
     InputActionBuilder& BindValue(GamepadAxis axis, f32 scale = 1.0f, f32 dead_zone = -1.0f, u8 gamepad_index = k_any_gamepad);
+    InputActionBuilder& BindValue(InputSource source, f32 scale = 1.0f, f32 dead_zone = -1.0f, Modifiers modifiers = Modifiers::None);
 
     // Hold binding. Fires a single callback after key is held for duration_seconds.
     InputActionBuilder& BindHold(Key key, f32 duration_seconds);

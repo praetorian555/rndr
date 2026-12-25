@@ -155,7 +155,7 @@ BUILDER_MODULE(Rndr, m, t)
     m.public_deps = {"opal::Opal", "imgui::Imgui", "StbImage"};
 
     m.public_deps.push_back("RndrLog");
-    m.sources.Add("src", {"time.cpp", "input-system.cpp", "projection-camera.cpp", "file.cpp", "bitmap.cpp", "fly-camera.cpp",
+    m.sources.Add("src", {"time.cpp", "input-system.cpp", "input-source.cpp", "projection-camera.cpp", "file.cpp", "bitmap.cpp", "fly-camera.cpp",
                           "frames-per-second-counter.cpp", "trace.cpp", "projections.cpp", "application.cpp",
                           "platform-application.cpp", "pixel-format.cpp"});
     if ((canvas || forge) && shader_compiler)

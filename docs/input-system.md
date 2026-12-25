@@ -427,6 +427,24 @@ yaw += context.GetAction("Turn")->GetValue();
   diagonal of a keyboard. The reader limits its length.
 - `BindValue(GamepadAxis, ...)` takes the scale first and then the dead zone. `Bind(GamepadAxis, ...)` takes the dead zone.
 
+### Names of Inputs
+
+Every input has a name, for a file of bindings or a screen that shows them:
+
+```cpp
+const Opal::Optional<Rndr::InputSource> source = Rndr::FindInputSource("Keyboard.W");
+if (source.HasValue())
+{
+    context.AddAction("MoveForward").GetValue().BindValue(source.GetValue(), 1.0f);
+}
+const Opal::StringViewUtf8 name = Rndr::GetInputSourceName(Rndr::GamepadAxis::LeftStickY);
+```
+
+An `InputSource` is any one of `Key`, `MouseButton`, `MouseAxis`, `GamepadButton` and `GamepadAxis`. Its name is `Keyboard.`,
+`Mouse.` or `Gamepad.` and the enumerator, upper and lower case as it is: `Keyboard.Digit_1`, `Mouse.Left`, `Mouse.X`,
+`Gamepad.A`. A trigger is an axis under its own name, `Gamepad.LeftTrigger`, and a button as `Gamepad.LeftTriggerButton`. The
+horizontal wheel has no name, since it cannot be bound.
+
 ### Axes
 
 ```cpp
@@ -597,5 +615,5 @@ non-zero value. A binding for any gamepad does this for each gamepad on its own.
 - **Gamepad rumble** is not implemented. Only input is wired up, there is no `XInputSetState` path.
 - **A gamepad plugged in mid-session** takes up to a second to be noticed, because empty XInput slots are
   expensive to sample and are therefore only retried once a second.
-- **Rebinding/serialization** is not implemented. The API is designed to support it in the future (actions are named, bindings are data-describable).
+- **Rebinding/serialization** is not implemented. The API is designed to support it in the future (actions and inputs are named, bindings are data-describable).
 - **Not thread-safe.** All input system operations must happen on the same thread.

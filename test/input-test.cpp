@@ -4098,6 +4098,97 @@ TEST_CASE("Values: they follow the user's devices, the window and the focus", "[
     }
 }
 
+TEST_CASE("Input sources: each has a name of its own that finds it", "[input]")
+{
+    const auto require_named = [](Rndr::InputSource source, const char* name)
+    {
+        INFO(name);
+        REQUIRE(Rndr::GetInputSourceName(source) == name);
+        const Opal::Optional<Rndr::InputSource> found = Rndr::FindInputSource(name);
+        REQUIRE(found.HasValue());
+        REQUIRE(found.GetValue() == source);
+    };
+    require_named(Rndr::Key::W, "Keyboard.W");
+    require_named(Rndr::Key::Digit_1, "Keyboard.Digit_1");
+    require_named(Rndr::Key::Apostrophe, "Keyboard.Apostrophe");
+    require_named(Rndr::MouseButton::Left, "Mouse.Left");
+    require_named(Rndr::MouseButton::X1, "Mouse.X1");
+    require_named(Rndr::MouseAxis::X, "Mouse.X");
+    require_named(Rndr::MouseAxis::WheelY, "Mouse.WheelY");
+    require_named(Rndr::GamepadButton::A, "Gamepad.A");
+    require_named(Rndr::GamepadButton::LeftTrigger, "Gamepad.LeftTriggerButton");
+    require_named(Rndr::GamepadAxis::LeftTrigger, "Gamepad.LeftTrigger");
+    require_named(Rndr::GamepadAxis::LeftStickY, "Gamepad.LeftStickY");
+
+    const auto count_named = [](Rndr::InputSourceKind kind)
+    {
+        int count = 0;
+        for (Rndr::u16 code = 0; code < 256; ++code)
+        {
+            Rndr::InputSource source;
+            source.kind = kind;
+            source.code = code;
+            const Opal::StringViewUtf8 name = Rndr::GetInputSourceName(source);
+            if (name.IsEmpty())
+            {
+                continue;
+            }
+            ++count;
+            const Opal::Optional<Rndr::InputSource> found = Rndr::FindInputSource(name);
+            REQUIRE(found.HasValue());
+            REQUIRE(found.GetValue() == source);
+        }
+        return count;
+    };
+    REQUIRE(count_named(Rndr::InputSourceKind::Key) == 118);
+    REQUIRE(count_named(Rndr::InputSourceKind::MouseButton) == 5);
+    REQUIRE(count_named(Rndr::InputSourceKind::MouseAxis) == 3);
+    REQUIRE(count_named(Rndr::InputSourceKind::GamepadButton) == Rndr::k_gamepad_button_count);
+    REQUIRE(count_named(Rndr::InputSourceKind::GamepadAxis) == Rndr::k_gamepad_axis_count);
+
+    for (const char* name : {"", "W", "keyboard.W", "Keyboard.", "Keyboard.w", "Keyboard.Ww", "Mouse.WheelX", "Gamepad.LeftStick"})
+    {
+        INFO(name);
+        REQUIRE_FALSE(Rndr::FindInputSource(name).HasValue());
+    }
+    REQUIRE(Rndr::GetInputSourceName(Rndr::MouseAxis::WheelX).IsEmpty());
+}
+
+TEST_CASE("Input sources: a value bound by one acts as the input it names", "[input]")
+{
+    Rndr::InputSystem input_system;
+    Rndr::InputContext& context = input_system.GetCurrentContext();
+    const auto find = [](const char* name) { return Rndr::FindInputSource(name).GetValue(); };
+    context.AddAction("Move").GetValue()
+        .BindValue(find("Keyboard.W"), 0.5f, -1.0f, Rndr::Modifiers::Shift)
+        .BindValue(find("Mouse.Left"), 0.25f)
+        .BindValue(find("Gamepad.DPadUp"))
+        .BindValue(find("Gamepad.LeftStickY"), -1.0f, 0.5f);
+    context.AddAction("Turn", Rndr::InputValueKind::Delta).GetValue().BindValue(find("Mouse.X"), 2.0f);
+    const Rndr::InputAction* move = context.GetAction("Move");
+    REQUIRE(move->GetValueKind() == Rndr::InputValueKind::Held);
+    REQUIRE(context.GetAction("Turn")->GetValueKind() == Rndr::InputValueKind::Delta);
+
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.OnMouseButtonDown(g_fake_window, Rndr::InputPrimitive::Mouse_LeftButton, Rndr::Vector2i{});
+    input_system.OnMouseMove(g_fake_window, 3.0f, 0.0f, Rndr::Vector2i{});
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == 0.25f);
+    REQUIRE(context.GetAction("Turn")->GetValue() == 6.0f);
+
+    input_system.OnButtonUp(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.5f);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::LeftShift, false);
+    input_system.OnButtonDown(g_fake_window, Rndr::InputPrimitive::W, false);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == 0.75f);
+
+    input_system.OnGamepadButtonDown(0, Rndr::GamepadButton::DPadUp);
+    input_system.OnGamepadAxis(0, Rndr::GamepadAxis::LeftStickY, 1.0f);
+    input_system.ProcessSystemEvents(0.5f);
+    REQUIRE(move->GetValue() == 0.75f);
+}
+
 TEST_CASE("Input users: each hears only its own devices", "[input]")
 {
     Rndr::InputSystem input_system;
